@@ -25,6 +25,14 @@ import paymentWebhookRoutes from './routes/paymentWebhooks.js';
 import testDataResetRoutes from './routes/testDataReset.js';
 
 const app = express();
+const configuredTrustProxyHops = process.env.TRUST_PROXY_HOPS;
+const trustProxyHops = configuredTrustProxyHops === undefined
+  ? (process.env.NODE_ENV === 'production' ? 1 : 0)
+  : Number(configuredTrustProxyHops);
+if (!Number.isSafeInteger(trustProxyHops) || trustProxyHops < 0) {
+  throw new Error('TRUST_PROXY_HOPS must be a non-negative integer.');
+}
+app.set('trust proxy', trustProxyHops);
 app.use(requestContext);
 
 const allowedOrigins = new Set([

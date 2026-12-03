@@ -31,6 +31,7 @@ test('health liveness is non-cacheable and does not depend on the database', asy
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal(body.status, 'ok');
     assert.equal(body.service, 'voix-erp-api');
+    assert.ok(Number.isInteger(body.uptimeSeconds) && body.uptimeSeconds >= 0);
     assert.equal(body.requestId, response.headers.get('x-request-id'));
   });
 });
@@ -41,8 +42,11 @@ test('readiness reports database health without exposing SQLite errors', async (
     const response = await fetch(`${origin}/health/ready`);
     const body = await response.json();
     assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.deepEqual(body.checks, { database: 'ok' });
     assert.equal(body.status, 'ready');
+    assert.ok(Number.isInteger(body.uptimeSeconds) && body.uptimeSeconds >= 0);
+    assert.equal(body.requestId, response.headers.get('x-request-id'));
   });
 
   const unavailableDatabase = { prepare: () => { throw new Error('private database path'); } };
@@ -50,8 +54,10 @@ test('readiness reports database health without exposing SQLite errors', async (
     const response = await fetch(`${origin}/health/ready`);
     const body = await response.json();
     assert.equal(response.status, 503);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal(body.status, 'not_ready');
     assert.deepEqual(body.checks, { database: 'unavailable' });
+    assert.equal(body.requestId, response.headers.get('x-request-id'));
     assert.equal(JSON.stringify(body).includes('private database path'), false);
   });
 });

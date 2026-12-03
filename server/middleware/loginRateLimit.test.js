@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import express from 'express';
+import { requestContext } from './requestContext.js';
+import { createLoginRateLimiter } from './loginRateLimit.js';
+
+async function withTestServer(app, run) {
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+
+  try {
+    await run(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    await new Promise((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
+  }
+}
+
+function createLoginTestApp(limiter) {
+  const app = express();
+  app.use(requestContext);
+  app.use(express.json());
+  app.post('/login', limiter.middleware, (req, res) => {
+    if (req.body.password === 'correct') {
+      limiter.clearAttempts(req);
+      return res.json({ status: 'authenticated' });
+    }
+    return res.status(401).json({ message: 'Invalid credentials.' });
+  });
+  return app;
+}
+
+test('login limiter blocks repeated guesses per IP and returns a bounded retry delay', async () => {
+  let now = 10_000;
+  const limiter = createLoginRateLimiter({ maxAttemptsPerAccount: 2, maxAttemptsPerIp: 2, windowMs: 60_000, now: () => now });
+  const app = createLoginTestApp(limiter);
+
+  await withTestServer(app, async (origin) => {
+    const first = await fetch(`${origin}/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'Admin', password: 'wrong-one' })
+    });
+    const second = await fetch(`${origin}/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'wrong-two' })
+    });
+    const blocked = await fetch(`${origin}/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'other-user', password: 'wrong-three' })
+    });
+    const body = await blocked.json();
+
+    assert.equal(first.status, 401);
+    assert.equal(second.status, 401);
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.headers.get('retry-after'), '60');
+    assert.equal(body.retryAfterSeconds, 60);
+    assert.equal(body.requestId, blocked.headers.get('x-request-id'));
+
+    now += 60_001;
+    const afterWindow = await fetch(`${origin}/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'other-user', password: 'wrong-four' })
+    });
+    assert.equal(afterWindow.status, 401);
+  });
+});
+
+test('an account bucket throttles repeated guesses without prematurely locking a shared office IP', async () => {
+  const limiter = createLoginRateLimiter({
+    maxAttemptsPerAccount: 2,
+    maxAttemptsPerIp: 3,
+    windowMs: 60_000
+  });
+  const app = createLoginTestApp(limiter);
+
+  await withTestServer(app, async (origin) => {
+    const post = (username, password) => fetch(`${origin}/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+
+    assert.equal((await post('employee-one', 'wrong-one')).status, 401);
+    assert.equal((await post('employee-one', 'wrong-two')).status, 401);
+    const accountBlocked = await post('employee-one', 'wrong-three');
+    assert.equal(accountBlocked.status, 429);
+    assert.equal((await post('employee-two', 'wrong-one')).status, 401);
+  });
+});
+
+test('a successful login clears the account and IP attempt buckets', async () => {
+  const limiter = createLoginRateLimiter({ maxAttemptsPerAccount: 3, windowMs: 60_000 });
+  const app = createLoginTestApp(limiter);
+
+  await withTestServer(app, async (origin) => {
+    const post = (password) => fetch(`${origin}/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'staff-user', password })
+    });
+
+    assert.equal((await post('wrong-one')).status, 401);
+    assert.equal((await post('wrong-two')).status, 401);
+    assert.equal((await post('correct')).status, 200);
+    assert.equal((await post('wrong-after-login')).status, 401);
+  });
+});
+
+test('login attempt storage stays bounded when usernames are churned', () => {
+  const limiter = createLoginRateLimiter({ maxAttemptsPerAccount: 3, maxBuckets: 100 });
+  const response = {
+    setHeader() { return this; },
+    status() { return this; },
+    json() { return this; }
+  };
+
+  for (let index = 0; index < 300; index += 1) {
+    limiter.middleware({ ip: '127.0.0.1', body: { username: `user-${index}` } }, response, () => {});
+  }
+
+  assert.ok(limiter.bucketCount <= 100);
+});

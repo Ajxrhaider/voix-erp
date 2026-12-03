@@ -1,0 +1,95 @@
+import { createHash } from 'node:crypto';
+
+const DEFAULT_MAX_ATTEMPTS_PER_ACCOUNT = 10;
+const DEFAULT_MAX_ATTEMPTS_PER_IP = 50;
+const DEFAULT_WINDOW_MS = 15 * 60 * 1000;
+const DEFAULT_MAX_BUCKETS = 20_000;
+
+function getRequestKeys(req) {
+  const ipAddress = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 128);
+  const username = typeof req.body?.username === 'string'
+    ? req.body.username.trim().toLowerCase().slice(0, 128)
+    : '';
+  const usernameHash = createHash('sha256').update(username || '<missing>').digest('hex');
+
+  // The IP bucket prevents attempts from bypassing throttling by cycling through
+  // usernames; the second bucket limits repeated guesses against one account.
+  return [`ip:${ipAddress}`, `ip-user:${ipAddress}:${usernameHash}`];
+}
+
+export function createLoginRateLimiter({
+  maxAttemptsPerAccount = DEFAULT_MAX_ATTEMPTS_PER_ACCOUNT,
+  maxAttemptsPerIp = DEFAULT_MAX_ATTEMPTS_PER_IP,
+  windowMs = DEFAULT_WINDOW_MS,
+  maxBuckets = DEFAULT_MAX_BUCKETS,
+  now = Date.now
+} = {}) {
+  const safeMaxAttemptsPerAccount = Number.isInteger(maxAttemptsPerAccount) && maxAttemptsPerAccount > 0
+    ? maxAttemptsPerAccount
+    : DEFAULT_MAX_ATTEMPTS_PER_ACCOUNT;
+  const safeMaxAttemptsPerIp = Number.isInteger(maxAttemptsPerIp) && maxAttemptsPerIp > 0
+    ? maxAttemptsPerIp
+    : DEFAULT_MAX_ATTEMPTS_PER_IP;
+  const safeWindowMs = Number.isFinite(windowMs) && windowMs > 0
+    ? windowMs
+    : DEFAULT_WINDOW_MS;
+  const safeMaxBuckets = Number.isInteger(maxBuckets) && maxBuckets >= 100
+    ? maxBuckets
+    : DEFAULT_MAX_BUCKETS;
+  const attempts = new Map();
+
+  const pruneExpired = (timestamp) => {
+    for (const [key, bucket] of attempts) {
+      if (bucket.resetAt <= timestamp) attempts.delete(key);
+    }
+  };
+
+  const clearAttempts = (req) => {
+    for (const key of getRequestKeys(req)) attempts.delete(key);
+  };
+
+  const storeAttempt = (key, timestamp) => {
+    const current = attempts.get(key);
+    const bucket = current && current.resetAt > timestamp
+      ? { count: current.count + 1, resetAt: current.resetAt }
+      : { count: 1, resetAt: timestamp + safeWindowMs };
+
+    // Refresh insertion order and keep memory bounded under username/IP churn.
+    attempts.delete(key);
+    while (attempts.size >= safeMaxBuckets) {
+      const oldestKey = attempts.keys().next().value;
+      if (oldestKey === undefined) break;
+      attempts.delete(oldestKey);
+    }
+    attempts.set(key, bucket);
+    return bucket;
+  };
+
+  const middleware = (req, res, next) => {
+    const timestamp = now();
+    pruneExpired(timestamp);
+    const keys = getRequestKeys(req);
+    const [ipKey, accountKey] = keys;
+    const blockedBucket = [
+      { bucket: attempts.get(ipKey), limit: safeMaxAttemptsPerIp },
+      { bucket: attempts.get(accountKey), limit: safeMaxAttemptsPerAccount }
+    ].find(({ bucket, limit }) => bucket && bucket.resetAt > timestamp && bucket.count >= limit)?.bucket;
+
+    if (blockedBucket) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((blockedBucket.resetAt - timestamp) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSeconds));
+      return res.status(429).json({
+        message: 'Too many sign-in attempts. Try again shortly.',
+        retryAfterSeconds,
+        requestId: req.requestId || null
+      });
+    }
+
+    for (const key of keys) storeAttempt(key, timestamp);
+    return next();
+  };
+
+  return { middleware, clearAttempts, get bucketCount() { return attempts.size; } };
+}
+
+export const loginRateLimiter = createLoginRateLimiter();
