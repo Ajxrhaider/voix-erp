@@ -13,7 +13,8 @@ const parseMaterials = (value) => {
 };
 
 export default function WorkOrders() {
-  const { workOrders, inventory, teams, authFetch, refreshSystemData } = useContext(AppContext);
+  const { workOrders, inventory, teams, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
+  const canCompleteWorkOrders = hasRole(['NOC', 'HOD NOC', 'Fiber', 'HOD Fiber']);
   const [isMatReqModalOpen, setIsMatReqModalOpen] = useState(false);
   const [isFulfillModalOpen, setIsFulfillModalOpen] = useState(false);
   const [activeWO, setActiveWO] = useState(null);
@@ -138,7 +139,9 @@ export default function WorkOrders() {
               {wo.status !== 'Fulfilled' && (
                 <div className="flex flex-col xl:flex-row gap-2 mt-4 pt-4 border-t border-slate-200">
                   <button onClick={() => handleOpenReq(wo)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 px-3 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 w-full shadow-sm"><PackagePlus className="w-3.5 h-3.5"/> Request Materials</button>
+                  {canCompleteWorkOrders && (
                   <button onClick={() => { setActiveWO(wo); setFulfillData({ leftover_materials: [], return_to_inventory: true }); setSelectedItem(''); setSelectedQty(''); setIsFulfillModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 w-full shadow-sm"><CheckSquare className="w-3.5 h-3.5"/> Mark Fulfilled</button>
+                )}
                 </div>
               )}
             </div>

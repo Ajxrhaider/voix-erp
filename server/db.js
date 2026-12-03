@@ -157,6 +157,52 @@ db.exec(`
     updated_by_label TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS invoice_sequences (
+    invoice_year INTEGER PRIMARY KEY,
+    next_number INTEGER NOT NULL CHECK(next_number >= 1)
+  );
+  CREATE TABLE IF NOT EXISTS invoices (
+    id TEXT PRIMARY KEY,
+    invoice_number TEXT NOT NULL UNIQUE,
+    customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL,
+    customer_name TEXT NOT NULL,
+    customer_email TEXT,
+    customer_phone TEXT,
+    customer_address TEXT,
+    company_name TEXT NOT NULL,
+    company_address TEXT,
+    company_email TEXT,
+    company_tax_id TEXT,
+    invoice_date DATE NOT NULL,
+    due_date DATE NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'NGN' CHECK(currency = 'NGN'),
+    subtotal_kobo INTEGER NOT NULL CHECK(subtotal_kobo >= 0),
+    vat_rate_bps INTEGER NOT NULL CHECK(vat_rate_bps IN (0, 750)),
+    vat_kobo INTEGER NOT NULL CHECK(vat_kobo >= 0),
+    total_kobo INTEGER NOT NULL CHECK(total_kobo >= 0),
+    vat_exempt INTEGER NOT NULL DEFAULT 0 CHECK(vat_exempt IN (0, 1)),
+    vat_exempt_reason TEXT,
+    notes TEXT,
+    status TEXT NOT NULL DEFAULT 'issued' CHECK(status IN ('issued', 'void')),
+    created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_by_label TEXT,
+    voided_at DATETIME,
+    voided_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    void_reason TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    CHECK(due_date >= invoice_date)
+  );
+  CREATE TABLE IF NOT EXISTS invoice_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_id TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    line_number INTEGER NOT NULL CHECK(line_number >= 1),
+    description TEXT NOT NULL,
+    quantity_milli INTEGER NOT NULL CHECK(quantity_milli > 0),
+    unit_price_kobo INTEGER NOT NULL CHECK(unit_price_kobo >= 0),
+    line_subtotal_kobo INTEGER NOT NULL CHECK(line_subtotal_kobo >= 0),
+    UNIQUE(invoice_id, line_number)
+  );
+  CREATE INDEX IF NOT EXISTS idx_invoices_customer_date ON invoices(customer_id, invoice_date DESC);
   CREATE TABLE IF NOT EXISTS payment_webhook_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     provider TEXT NOT NULL,
@@ -324,6 +370,31 @@ db.exec(`
     is_read INTEGER DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS customer_payment_reminder_preferences (
+    customer_id TEXT PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+    email_enabled INTEGER NOT NULL DEFAULT 0 CHECK(email_enabled IN (0, 1)),
+    consented_email TEXT,
+    consent_recorded_at DATETIME,
+    consent_recorded_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    consent_source TEXT CHECK(consent_source IS NULL OR consent_source IN ('written', 'verbal', 'customer_request')),
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS customer_payment_reminder_outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    due_date DATE NOT NULL,
+    days_before INTEGER NOT NULL CHECK(days_before IN (7, 3, 1)),
+    recipient_email TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'sending', 'sent', 'failed', 'cancelled')),
+    attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count >= 0),
+    last_attempt_at DATETIME,
+    sent_at DATETIME,
+    last_error TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(customer_id, due_date, days_before)
+  );
+  CREATE INDEX IF NOT EXISTS idx_customer_payment_reminder_outbox_status
+    ON customer_payment_reminder_outbox(status, last_attempt_at, id);
   CREATE TABLE IF NOT EXISTS import_archives (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     original_name TEXT NOT NULL,

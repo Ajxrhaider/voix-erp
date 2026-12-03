@@ -6,15 +6,23 @@ const isActiveTicket = (ticket) => !['closed', 'resolved', 'converted to work or
 const isActiveWorkOrder = (workOrder) => !['fulfilled', 'closed', 'cancelled', 'canceled'].includes(String(workOrder.status || '').trim().toLowerCase());
 
 export default function Dashboard() {
-  const { user, customers, sales, deployments, tickets, workOrders, ledger, hasRole } = useContext(AppContext);
+  const { user, customers, customerSummary, sales, salesSummary, deployments, deploymentSummary, tickets, workOrders, ledger, revenueSummary, hasRole } = useContext(AppContext);
 
   const kpis = {
-    activeSubscribers: (customers || []).filter(c => c.status === 'Active').length,
+    activeSubscribers: customerSummary
+      ? Number(customerSummary.active_subscribers || 0)
+      : (customers || []).filter(c => c.status === 'Active').length,
     openTickets: (tickets || []).filter(isActiveTicket).length,
     activeWorkOrders: (workOrders || []).filter(isActiveWorkOrder).length,
-    pendingDeployments: (deployments || []).filter(d => d.status !== 'Completed').length,
-    pipelineValue: (sales || []).filter(s => s.stage !== 'Closing/Won' && s.stage !== 'Lost').reduce((sum, s) => sum + (s.amount || 0), 0),
-    grossIncome: (ledger || []).filter(l => l.type === 'Income').reduce((sum, l) => sum + (l.gross_amount || 0), 0),
+    pendingDeployments: deploymentSummary
+      ? Number(deploymentSummary.pending_count || 0)
+      : (deployments || []).filter(d => d.status !== 'Completed').length,
+    pipelineValue: salesSummary
+      ? Number(salesSummary.pipeline_value || 0)
+      : (sales || []).filter(s => s.stage !== 'Closing/Won' && s.stage !== 'Lost').reduce((sum, s) => sum + (s.amount || 0), 0),
+    grossIncome: revenueSummary
+      ? Number(revenueSummary.gross_income_kobo || 0) / 100
+      : (ledger || []).filter(l => l.type === 'Income').reduce((sum, l) => sum + (l.gross_amount || 0), 0),
   };
 
   return (

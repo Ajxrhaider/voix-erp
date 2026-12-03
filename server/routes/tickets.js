@@ -18,8 +18,16 @@ import {
 } from '../services/customerDowntime.js';
 
 const router = express.Router();
-const CAN_DISPATCH_WORK_ORDER = ['NOC', 'HOD NOC', 'HOD Fiber', 'Management', 'GM', 'Dev'];
-const CAN_APPLY_DOWNTIME_CREDIT = ['Customer Service', 'Accounting', 'Admin', 'NOC', 'HOD NOC', 'HOD Fiber', 'Management', 'GM', 'Dev'];
+const CAN_VIEW_TICKETS = ['Customer Service', 'NOC', 'HOD NOC', 'HOD Fiber'];
+const CAN_CREATE_TICKETS = ['Customer Service', 'NOC'];
+const CAN_ESCALATE_TICKETS = ['Customer Service', 'NOC', 'HOD NOC'];
+const CAN_CLOSE_TICKETS = ['Customer Service', 'NOC', 'HOD NOC'];
+const CAN_VIEW_WORK_ORDERS = ['Customer Service', 'NOC', 'HOD NOC', 'Fiber', 'HOD Fiber'];
+const CAN_COMPLETE_WORK_ORDERS = ['NOC', 'HOD NOC', 'Fiber', 'HOD Fiber'];
+const CAN_ACCESS_CC_REPORTS = ['Customer Service'];
+const CAN_DISPATCH_WORK_ORDER = ['NOC', 'HOD NOC', 'HOD Fiber'];
+const CAN_APPLY_DOWNTIME_CREDIT = ['Customer Service', 'Accounting', 'Admin', 'NOC', 'HOD NOC', 'HOD Fiber'];
+const TICKET_STATUS_OVERRIDE_ROLES = new Set(['Management', 'GM', 'Dev']);
 const DISPATCHABLE_TICKET_STATUSES = new Set(['open', 'escalated', 'on hold']);
 const ESCALATABLE_TICKET_STATUSES = new Set(['open', 'on hold']);
 
@@ -35,32 +43,56 @@ function validIsoDate(value) {
   return date.toISOString().slice(0, 10) === value ? value : null;
 }
 
-router.get('/', authenticateToken, (_req, res) => {
+router.get('/', authenticateToken, requireRoles(CAN_VIEW_TICKETS), (_req, res) => {
   const tickets = db.prepare(`
-    SELECT tickets.*, scope_group.name AS scope_group_name,
+    SELECT tickets.id, tickets.external_ref, tickets.scope_group_id, tickets.customer_name,
+      tickets.title, tickets.description, tickets.category, tickets.priority, tickets.status,
+      tickets.customer_ip, tickets.query_type, tickets.location, tickets.resolution_datetime,
+      tickets.mttr, tickets.resolution_by, tickets.customer_feedback, tickets.closure_notes,
+      tickets.is_full_outage, tickets.outage_start_at, tickets.outage_restored_at,
       count(DISTINCT ticket_links.customer_id) AS affected_customer_count
     FROM tickets
     LEFT JOIN ticket_customer_links AS ticket_links ON ticket_links.ticket_id = tickets.id
-    LEFT JOIN customer_groups AS scope_group ON scope_group.id = tickets.scope_group_id
     GROUP BY tickets.id
     ORDER BY tickets.created_at DESC, tickets.id DESC
   `).all();
+  res.setHeader('Cache-Control', 'private, no-store');
   res.json(tickets.map((ticket) => {
     const scopeGroupIds = db.prepare('SELECT group_id FROM ticket_scope_groups WHERE ticket_id = ? ORDER BY created_at, group_id')
       .all(ticket.id).map((row) => row.group_id);
     const effectiveScopeIds = scopeGroupIds.length ? scopeGroupIds : (ticket.scope_group_id ? [ticket.scope_group_id] : []);
-    const scopeGroupPaths = effectiveScopeIds.map((id) => getCustomerGroupPath(id)).filter(Boolean);
+    const scopeGroupPath = effectiveScopeIds.map((id) => getCustomerGroupPath(id)).filter(Boolean).join('; ');
+    const downtimeStats = getTicketDowntimeStats(ticket);
     return {
-      ...ticket,
-      ...getTicketDowntimeStats(ticket),
-      scope_group_ids: effectiveScopeIds,
-      scope_group_paths: scopeGroupPaths,
-      scope_group_path: scopeGroupPaths.join('; ')
+      id: ticket.id,
+      external_ref: ticket.external_ref,
+      customer_name: ticket.customer_name,
+      title: ticket.title,
+      description: ticket.description,
+      category: ticket.category,
+      priority: ticket.priority,
+      status: ticket.status,
+      customer_ip: ticket.customer_ip,
+      query_type: ticket.query_type,
+      location: ticket.location,
+      resolution_datetime: ticket.resolution_datetime,
+      mttr: ticket.mttr,
+      resolution_by: ticket.resolution_by,
+      customer_feedback: ticket.customer_feedback,
+      closure_notes: ticket.closure_notes,
+      is_full_outage: ticket.is_full_outage,
+      outage_start_at: ticket.outage_start_at,
+      outage_restored_at: ticket.outage_restored_at,
+      affected_customer_count: ticket.affected_customer_count,
+      scope_group_path: scopeGroupPath,
+      downtime_seconds: downtimeStats.downtime_seconds,
+      downtime_record_count: downtimeStats.downtime_record_count,
+      downtime_credit_applied_count: downtimeStats.downtime_credit_applied_count
     };
   }));
 });
 
-router.post('/', authenticateToken, (req, res) => {
+router.post('/', authenticateToken, requireRoles(CAN_CREATE_TICKETS), (req, res) => {
   const {
     customer_id, customer_name, title, description, category, priority,
     date_received, time_received, customer_ip, query_type, location,
@@ -159,7 +191,7 @@ router.post('/', authenticateToken, (req, res) => {
   }
 });
 
-router.patch('/:id/escalate', authenticateToken, (req, res) => {
+router.patch('/:id/escalate', authenticateToken, requireRoles(CAN_ESCALATE_TICKETS), (req, res) => {
   const ticket = db.prepare('SELECT * FROM tickets WHERE id = ?').get(req.params.id);
   if (!ticket) return res.status(404).json({ message: 'Ticket not found.' });
   if (String(ticket.status || '').trim().toLowerCase() === 'escalated') {
@@ -251,11 +283,16 @@ router.post('/:id/convert-to-work-order', authenticateToken, requireRoles(CAN_DI
   res.status(201).json({ id: result.id });
 });
 
-router.get('/work-orders/list', authenticateToken, (_req, res) => {
-  res.json(db.prepare('SELECT * FROM work_orders ORDER BY created_at DESC').all());
+router.get('/work-orders/list', authenticateToken, requireRoles(CAN_VIEW_WORK_ORDERS), (_req, res) => {
+  const workOrders = db.prepare(`
+    SELECT id, ticket_id, deployment_id, team_id, objective, location, assigned_materials, status
+    FROM work_orders ORDER BY created_at DESC, id DESC
+  `).all();
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json(workOrders);
 });
 
-router.patch('/work-orders/:id/complete', authenticateToken, (req, res) => {
+router.patch('/work-orders/:id/complete', authenticateToken, requireRoles(CAN_COMPLETE_WORK_ORDERS), (req, res) => {
   const leftoverMaterials = Array.isArray(req.body.leftover_materials) ? req.body.leftover_materials : [];
   const returnToInventory = req.body.return_to_inventory === true || req.body.return_to_inventory === 1;
   const itemsToReturn = [];
@@ -340,12 +377,25 @@ router.patch('/work-orders/:id/complete', authenticateToken, (req, res) => {
   res.json({ message: 'Work order fulfilled.' });
 });
 
-router.patch('/:id/close', authenticateToken, (req, res) => {
+router.patch('/:id/close', authenticateToken, requireRoles(CAN_CLOSE_TICKETS), (req, res) => {
   const ticket = db.prepare('SELECT * FROM tickets WHERE id = ?').get(req.params.id);
   if (!ticket) return res.status(404).json({ message: 'Ticket not found.' });
   const requestedStatus = req.body.status || 'Closed';
   if (!['Closed', 'Resolved'].includes(requestedStatus)) {
     return res.status(400).json({ message: 'Ticket status must be Closed or Resolved.' });
+  }
+
+  const currentStatus = String(ticket.status || '').trim().toLowerCase();
+  if (currentStatus === 'closed') return res.status(409).json({ message: 'Closed tickets cannot be edited.' });
+  let userRoles = [];
+  try {
+    userRoles = Array.isArray(req.user.roles) ? req.user.roles : JSON.parse(req.user.roles || '[]');
+  } catch {
+    userRoles = [];
+  }
+  const canOverrideTicketStatus = userRoles.some((role) => TICKET_STATUS_OVERRIDE_ROLES.has(role));
+  if (!canOverrideTicketStatus && (currentStatus !== 'resolved' || requestedStatus !== 'Closed')) {
+    return res.status(403).json({ message: 'Customer Service and NOC can close resolved tickets; management is required to resolve an open ticket.' });
   }
 
   const isFullOutage = req.body.is_full_outage === undefined
@@ -448,11 +498,17 @@ router.post('/:id/apply-downtime-credit', authenticateToken, requireRoles(CAN_AP
   }
 });
 
-router.get('/cc-reports', authenticateToken, (_req, res) => {
-  res.json(db.prepare('SELECT * FROM customer_care_reports ORDER BY created_at DESC').all());
+router.get('/cc-reports', authenticateToken, requireRoles(CAN_ACCESS_CC_REPORTS), (_req, res) => {
+  const reports = db.prepare(`
+    SELECT id, fullname, report_date, channels_json, interaction_log,
+      ticketing_json, financial_json, social_json, summary_json
+    FROM customer_care_reports ORDER BY created_at DESC, id DESC
+  `).all();
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json(reports);
 });
 
-router.post('/cc-reports', authenticateToken, (req, res) => {
+router.post('/cc-reports', authenticateToken, requireRoles(CAN_ACCESS_CC_REPORTS), (req, res) => {
   const reportDate = validIsoDate(req.body.report_date);
   if (!reportDate) return res.status(400).json({ message: 'Enter a valid report date.' });
 

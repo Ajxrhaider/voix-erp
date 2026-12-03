@@ -10,6 +10,7 @@ export default function Inventory() {
   const [errorMessage, setErrorMessage] = useState('');
 
   const pendingIssuances = requisitions.filter(r => r.approval_stage === 'Pending Inventory' && r.type === 'Materials');
+  const canViewFinancialInventory = hasRole(['Accounting', 'Admin', 'Inventory', 'Management', 'GM', 'Dev']);
 
   const readResponse = async (response, fallback) => {
     const body = await response.json().catch(() => ({}));
@@ -84,10 +85,12 @@ export default function Inventory() {
             <tr>
               <th className="p-3 text-slate-900 font-bold">Item ID</th>
               <th className="p-3 text-slate-900 font-bold">Hardware / Material Name</th>
-              <th className="p-3 text-slate-900 font-bold">Category</th>
+              {canViewFinancialInventory && <th className="p-3 text-slate-900 font-bold">Category</th>}
               <th className="p-3 text-right text-slate-900 font-bold">Stock Qty</th>
-              <th className="p-3 text-right text-slate-900 font-bold">Unit Cost</th>
-              <th className="p-3 text-center text-slate-900 font-bold">Status</th>
+              {canViewFinancialInventory && <>
+                <th className="p-3 text-right text-slate-900 font-bold">Unit Cost</th>
+                <th className="p-3 text-center text-slate-900 font-bold">Status</th>
+              </>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -95,15 +98,17 @@ export default function Inventory() {
               <tr key={item.id} className="hover:bg-slate-50 transition">
                 <td className="p-3 font-mono font-bold text-slate-600 whitespace-nowrap">{item.id}</td>
                 <td className="p-3 font-bold text-slate-900">{item.item_name}</td>
-                <td className="p-3 text-xs text-slate-700">{item.category}</td>
+                {canViewFinancialInventory && <td className="p-3 text-xs text-slate-700">{item.category}</td>}
                 <td className="p-3 text-right font-mono font-bold text-lg text-slate-900">{item.qty}</td>
-                <td className="p-3 text-right font-mono text-slate-700 whitespace-nowrap">₦{item.unit_cost.toLocaleString()}</td>
-                <td className="p-3 text-center whitespace-nowrap">
-                  {item.qty <= item.min_alert_qty ? <span className="px-2 py-1 bg-red-100 text-red-900 rounded text-[10px] font-bold">LOW STOCK</span> : <span className="px-2 py-1 bg-emerald-100 text-emerald-900 rounded text-[10px] font-bold">HEALTHY</span>}
-                </td>
+                {canViewFinancialInventory && <>
+                  <td className="p-3 text-right font-mono text-slate-700 whitespace-nowrap">₦{Number(item.unit_cost || 0).toLocaleString()}</td>
+                  <td className="p-3 text-center whitespace-nowrap">
+                    {item.qty <= item.min_alert_qty ? <span className="px-2 py-1 bg-red-100 text-red-900 rounded text-[10px] font-bold">LOW STOCK</span> : <span className="px-2 py-1 bg-emerald-100 text-emerald-900 rounded text-[10px] font-bold">HEALTHY</span>}
+                  </td>
+                </>}
               </tr>
             ))}
-            {inventory.length === 0 && <tr><td colSpan="6" className="p-8 text-center text-slate-600 font-medium">No items in inventory.</td></tr>}
+            {inventory.length === 0 && <tr><td colSpan={canViewFinancialInventory ? 6 : 3} className="p-8 text-center text-slate-600 font-medium">No items in inventory.</td></tr>}
           </tbody>
         </table>
       </div>

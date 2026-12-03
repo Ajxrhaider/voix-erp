@@ -1,34 +1,14 @@
 import React, { useContext } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AppContext } from '../../context/AppContext';
+import { MODULE_NAV_ITEMS, hasModuleAccess } from '../../utils/moduleAccess.js';
 import { X } from 'lucide-react';
 
 export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen }) {
   const location = useLocation();
   const { user } = useContext(AppContext);
 
-  const allNavItems = [
-    { name: 'Dashboard', path: '/', roles: ['All'] },
-    { name: 'Sales Pipeline', path: '/sales', roles: ['Sales', 'Management', 'GM', 'Dev'] },
-    { name: 'Deployments', path: '/deployments', roles: ['Sales', 'NOC', 'HOD NOC', 'Fiber', 'HOD Fiber', 'Management', 'GM', 'Dev'] },
-    { name: 'CRM Profiles', path: '/customers', roles: ['Customer Service', 'Management', 'GM', 'Accounting', 'Admin', 'Dev'] },
-    { name: 'Customer Service', path: '/cs', roles: ['Customer Service', 'NOC', 'Management', 'GM', 'Dev'] },
-    { name: 'NOC Desk', path: '/noc', roles: ['NOC', 'HOD NOC', 'Management', 'GM', 'Dev'] },
-    { name: 'Fiber Teams', path: '/fiber', roles: ['Fiber', 'HOD Fiber', 'NOC', 'Management', 'GM', 'Dev'] },
-    { name: 'Work Orders', path: '/work-orders', roles: ['Fiber', 'HOD Fiber', 'NOC', 'Customer Service', 'Management', 'Dev'] },
-    { name: 'Inventory', path: '/inventory', roles: ['Inventory', 'Accounting', 'Management', 'GM', 'Dev'] },
-    { name: 'Requisitions', path: '/requisitions', roles: ['All'] },
-    { name: 'Accounting', path: '/accounting', roles: ['Accounting', 'Management', 'GM', 'Dev'] },
-    { name: 'HR Directory', path: '/hr', roles: ['HR', 'Management', 'GM', 'Dev'] },
-    { name: 'Management', path: '/management', roles: ['Management', 'GM', 'Dev'] },
-    { name: 'IT Admin', path: '/admin', roles: ['Admin', 'Dev', 'Management', 'GM'] },
-  ];
-
-  const allowedLinks = allNavItems.filter(item => 
-    item.roles.includes('All') || 
-    (user && user.roles?.some(r => item.roles.includes(r))) || 
-    (user && (user.roles?.includes('Management') || user.roles?.includes('GM') || user.roles?.includes('Dev')))
-  );
+  const allowedLinks = MODULE_NAV_ITEMS.filter((item) => hasModuleAccess(user?.roles, item.path));
 
   return (
     <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-950 border-r border-slate-800 h-screen flex flex-col transform transition-transform duration-300 ease-in-out shadow-2xl md:shadow-none ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>

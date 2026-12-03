@@ -4,6 +4,14 @@ import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
 
 const router = express.Router();
+const ERP_READ_ROLES = [
+  'GM', 'Management', 'HR', 'Accounting', 'HOD NOC', 'NOC', 'HOD Fiber', 'Fiber',
+  'Customer Service', 'Sales', 'Inventory', 'Dev', 'Admin'
+];
+const CAN_VIEW_INVENTORY = ERP_READ_ROLES;
+const CAN_VIEW_INVENTORY_COSTS = ['Accounting', 'Admin', 'Inventory', 'Management', 'GM', 'Dev'];
+const CAN_VIEW_REQUISITIONS = ERP_READ_ROLES;
+const CAN_VIEW_REQUISITION_AMOUNTS = ['Accounting', 'HR', 'Admin', 'Management', 'GM', 'Dev'];
 const APPROVAL_ROLES = {
   'Pending Accounting': ['Accounting'],
   'Pending HR': ['HR'],
@@ -43,8 +51,20 @@ function parseMaterials(materials) {
   return normalized;
 }
 
-router.get('/', authenticateToken, (_req, res) => {
-  res.json(db.prepare('SELECT * FROM inventory ORDER BY item_name ASC').all());
+router.get('/', authenticateToken, requireRoles(CAN_VIEW_INVENTORY), (req, res) => {
+  const roles = userRoles(req.user);
+  const canViewCosts = roles.some((role) => CAN_VIEW_INVENTORY_COSTS.includes(role));
+  const inventory = canViewCosts
+    ? db.prepare(`
+      SELECT id, item_name, category, qty, unit_cost, min_alert_qty
+      FROM inventory ORDER BY item_name COLLATE NOCASE, id
+    `).all()
+    : db.prepare(`
+      SELECT id, item_name, qty
+      FROM inventory ORDER BY item_name COLLATE NOCASE, id
+    `).all();
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json(inventory);
 });
 
 router.post('/', authenticateToken, requireRoles(['Accounting', 'Admin']), (req, res) => {
@@ -107,11 +127,34 @@ router.post('/', authenticateToken, requireRoles(['Accounting', 'Admin']), (req,
   }
 });
 
-router.get('/requisitions', authenticateToken, (_req, res) => {
-  res.json(db.prepare('SELECT * FROM requisitions ORDER BY created_at DESC').all());
+router.get('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIONS), (req, res) => {
+  const requisitions = db.prepare(`
+    SELECT id, type, requested_by, department, purpose, amount, materials_list,
+      approval_stage, work_order_id
+    FROM requisitions
+    WHERE approval_stage NOT IN ('Completed', 'Rejected')
+    ORDER BY created_at DESC, id DESC
+  `).all();
+  const roles = userRoles(req.user);
+  const canViewAllAmounts = roles.some((role) => CAN_VIEW_REQUISITION_AMOUNTS.includes(role));
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json(requisitions.map((requisition) => {
+    const projected = {
+      id: requisition.id,
+      type: requisition.type,
+      requested_by: requisition.requested_by,
+      department: requisition.department,
+      purpose: requisition.purpose,
+      materials_list: requisition.materials_list,
+      approval_stage: requisition.approval_stage,
+      work_order_id: requisition.work_order_id
+    };
+    if (canViewAllAmounts || requisition.requested_by === req.user.id) projected.amount = requisition.amount;
+    return projected;
+  }));
 });
 
-router.post('/requisitions', authenticateToken, (req, res) => {
+router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIONS), (req, res) => {
   const type = req.body.type;
   const purpose = String(req.body.purpose || '').trim();
   const amount = req.body.amount === undefined || req.body.amount === '' ? 0 : Number(req.body.amount);

@@ -39,6 +39,7 @@ export default function Tickets() {
   const closingDowntimeSeconds = closingTicket?.is_full_outage
     ? getElapsedDowntimeSeconds(closingTicket.outage_start_at, closingTicket.outage_restored_at)
     : null;
+  const canOverrideTicketStatus = hasRole(['Management']);
 
   const readResponse = async (response, fallback) => {
     const body = await response.json().catch(() => ({}));
@@ -180,7 +181,7 @@ export default function Tickets() {
                 </td>
                 <td className="p-3 text-right whitespace-nowrap">
                   <div className="flex items-center justify-end gap-1.5">
-                    {isDispatchableTicket(t) && hasRole(['NOC', 'Management', 'Dev', 'HOD NOC']) && (
+                    {isDispatchableTicket(t) && hasRole(['NOC', 'Management', 'Dev', 'HOD NOC', 'HOD Fiber']) && (
                       <button onClick={() => { setErrorMessage(''); setConvertingTicket(t); setWoData({ team_id: '', objective: t.description || t.query_type || '', location: t.location || '' }); }} disabled={isSaving} className="bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1.5 rounded text-[10px] font-bold shadow-sm transition disabled:opacity-50" title="Convert to Work Order">Convert WO</button>
                     )}
                     {canEscalateTicket(t) && hasRole(['NOC', 'Management', 'Dev', 'HOD NOC']) && (
@@ -192,7 +193,7 @@ export default function Tickets() {
                       && hasRole(['Customer Service', 'Accounting', 'Admin', 'NOC', 'HOD NOC', 'HOD Fiber', 'Management', 'GM', 'Dev']) && (
                         <button onClick={() => setReviewingDowntimeTicket(t)} disabled={isSaving} className="bg-violet-700 hover:bg-violet-600 text-white px-2.5 py-1.5 rounded text-[10px] font-bold shadow-sm transition disabled:opacity-50" title="Review subscription-cycle totals before applying audited due-date extensions">Review downtime</button>
                     )}
-                    {t.status !== 'Closed' && (t.status === 'Resolved' || hasRole(['Management', 'Dev', 'NOC'])) && (
+                    {t.status !== 'Closed' && (t.status === 'Resolved' || canOverrideTicketStatus) && (
                       <button onClick={() => {
                         setErrorMessage('');
                         setClosingTicket({
@@ -275,7 +276,7 @@ export default function Tickets() {
             <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Close Ticket: {closingTicket.id}</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCloseTicket} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-sm">
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Query Status</label><select required value={closingTicket.status} onChange={e => setClosingTicket({...closingTicket, status: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option value="Resolved">Resolved</option><option value="Closed">Closed</option></select></div>
+              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Query Status</label><select required disabled={!canOverrideTicketStatus} value={closingTicket.status} onChange={e => setClosingTicket({...closingTicket, status: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold">{canOverrideTicketStatus ? <><option value="Resolved">Resolved</option><option value="Closed">Closed</option></> : <option value="Closed">Closed</option>}</select></div>
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Resolution Date/Time</label><input type="datetime-local" value={closingTicket.resolution_datetime || ''} onChange={e => setClosingTicket({...closingTicket, resolution_datetime: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
               <div className="sm:col-span-2 rounded-lg border border-rose-200 bg-rose-50 p-3">
                 <label className="flex items-start gap-2 text-xs font-bold text-rose-900">

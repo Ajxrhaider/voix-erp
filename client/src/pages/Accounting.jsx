@@ -1,6 +1,7 @@
 import React, { useState, useContext, useMemo, useEffect } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import InvoiceGenerator from '../components/Accounting/InvoiceGenerator';
 import * as XLSX from 'xlsx';
 import { Download, LoaderCircle } from 'lucide-react';
 
@@ -283,7 +284,7 @@ export default function Accounting() {
     <ModuleLayout
       title="Accounting & Revenue"
       subtitle="ISP Revenue Ledger • 7.5% Auto-VAT • Subscription Expirations"
-      headerActions={hasRole(['Accounting', 'Management', 'GM', 'Dev']) && (
+      headerActions={activeTab !== 'invoices' && hasRole(['Accounting', 'Management', 'GM', 'Dev']) && (
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
           <button onClick={() => setIsModalOpen(true)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">+ Post Income Entry</button>
           <button onClick={exportToExcel} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">Export Excel (.xlsx)</button>
@@ -295,8 +296,13 @@ export default function Accounting() {
         <button onClick={() => setActiveTab('due-register')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'due-register' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>⏰ Renewal Register</button>
         <button onClick={() => setActiveTab('monthly')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'monthly' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📅 Monthly VAT Summary</button>
         {canViewFinancialReports && <button onClick={() => setActiveTab('aging')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'aging' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📉 Aged Receivables</button>}
+        {hasRole(['Accounting', 'Admin', 'Management', 'GM', 'Dev']) && <button onClick={() => setActiveTab('invoices')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'invoices' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>🧾 Invoice Generator</button>}
       </div>
 
+      {activeTab === 'invoices' ? (
+        <InvoiceGenerator authFetch={authFetch} hasRole={hasRole} />
+      ) : (
+        <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6 w-full">
         <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
           <p className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider">Gross Revenue Received</p>
@@ -564,6 +570,8 @@ export default function Accounting() {
             </form>
           </div>
         </div>
+      )}
+        </>
       )}
     </ModuleLayout>
   );

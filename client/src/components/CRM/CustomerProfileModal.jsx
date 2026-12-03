@@ -10,6 +10,7 @@ import {
   Mail,
   MapPin,
   Phone,
+  ShieldCheck,
   Ticket,
   UserRound,
   X
@@ -64,13 +65,23 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
   const [identity, setIdentity] = React.useState(null);
   const [identityLoading, setIdentityLoading] = React.useState(false);
   const [identitySaving, setIdentitySaving] = React.useState(false);
+  const [identityVerifying, setIdentityVerifying] = React.useState(false);
   const [identityDraft, setIdentityDraft] = React.useState('');
   const [identityConsent, setIdentityConsent] = React.useState(false);
+  const [identityVerificationConsent, setIdentityVerificationConsent] = React.useState(false);
   const [identityError, setIdentityError] = React.useState('');
   const [identityMessage, setIdentityMessage] = React.useState('');
   const [receiptDownloadingId, setReceiptDownloadingId] = React.useState(null);
   const [receiptError, setReceiptError] = React.useState('');
-  const canManageIdentity = Boolean(hasRole?.(['Customer Service', 'HR', 'Admin']));
+  const [reminderPreferences, setReminderPreferences] = React.useState(null);
+  const [reminderPreferencesLoading, setReminderPreferencesLoading] = React.useState(false);
+  const [reminderPreferencesSaving, setReminderPreferencesSaving] = React.useState(false);
+  const [reminderEnabledDraft, setReminderEnabledDraft] = React.useState(false);
+  const [reminderConsentSource, setReminderConsentSource] = React.useState('');
+  const [reminderPreferenceError, setReminderPreferenceError] = React.useState('');
+  const [reminderPreferenceMessage, setReminderPreferenceMessage] = React.useState('');
+  const canManageIdentity = Boolean(hasRole?.(['Customer Service', 'HR', 'Admin', 'Management', 'GM', 'Dev']));
+  const canManagePaymentReminders = Boolean(hasRole?.(['Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']));
   const canViewReceipts = Boolean(hasRole?.(['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev']));
   const customerId = profile?.id;
 
@@ -90,7 +101,74 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
     }
   }, [customerId, canManageIdentity, request]);
 
-  useEffect(() => { loadIdentity(); }, [loadIdentity]);
+  useEffect(() => {
+    setIdentity(null);
+    setIdentityDraft('');
+    setIdentityConsent(false);
+    setIdentityVerificationConsent(false);
+    loadIdentity();
+  }, [loadIdentity]);
+
+  const loadReminderPreferences = useCallback(async () => {
+    if (!customerId || !canManagePaymentReminders) return;
+    setReminderPreferencesLoading(true);
+    setReminderPreferenceError('');
+    try {
+      const response = await request(`/api/crm/customers/${encodeURIComponent(customerId)}/payment-reminder-preferences`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'Payment reminder preferences could not be loaded.');
+      setReminderPreferences(data);
+      setReminderEnabledDraft(data.email_reminders_enabled === true);
+      setReminderConsentSource(data.email_reminders_enabled === true && data.email_matches_current === true ? data.consent_source || '' : '');
+    } catch (error) {
+      setReminderPreferenceError(error.message || 'Payment reminder preferences could not be loaded.');
+    } finally {
+      setReminderPreferencesLoading(false);
+    }
+  }, [customerId, canManagePaymentReminders, request]);
+
+  useEffect(() => {
+    setReminderPreferences(null);
+    setReminderEnabledDraft(false);
+    setReminderConsentSource('');
+    setReminderPreferenceMessage('');
+    loadReminderPreferences();
+  }, [loadReminderPreferences]);
+
+  const handleSaveReminderPreferences = async (event) => {
+    event.preventDefault();
+    setReminderPreferenceError('');
+    setReminderPreferenceMessage('');
+    if (reminderEnabledDraft && (!reminderConsentSource || !reminderPreferences?.customer_email_present)) {
+      setReminderPreferenceError(!reminderPreferences?.customer_email_present
+        ? 'Add a valid customer email address before recording consent.'
+        : 'Select how the customer gave consent.');
+      return;
+    }
+
+    setReminderPreferencesSaving(true);
+    try {
+      const response = await request(`/api/crm/customers/${encodeURIComponent(customerId)}/payment-reminder-preferences`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email_reminders_enabled: reminderEnabledDraft,
+          consent_confirmed: reminderEnabledDraft,
+          consent_source: reminderConsentSource
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'Payment reminder preference could not be saved.');
+      setReminderPreferences(data.preferences);
+      setReminderEnabledDraft(data.preferences.email_reminders_enabled === true);
+      setReminderConsentSource(data.preferences.consent_source || '');
+      setReminderPreferenceMessage(data.message || 'Payment reminder preference saved.');
+    } catch (error) {
+      setReminderPreferenceError(error.message || 'Payment reminder preference could not be saved.');
+    } finally {
+      setReminderPreferencesSaving(false);
+    }
+  };
 
   const handleSaveIdentity = async (event) => {
     event.preventDefault();
@@ -117,12 +195,40 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
       if (!response.ok) throw new Error(data.message || 'NIN could not be saved.');
       setIdentityDraft('');
       setIdentityConsent(false);
+      setIdentityVerificationConsent(false);
       setIdentityMessage(data.message || 'NIN securely stored.');
       await loadIdentity();
     } catch (error) {
       setIdentityError(error.message || 'NIN could not be saved.');
     } finally {
       setIdentitySaving(false);
+    }
+  };
+
+  const handleVerifyIdentity = async () => {
+    setIdentityError('');
+    setIdentityMessage('');
+    if (!identityVerificationConsent) {
+      setIdentityError('Confirm that the customer consented to a NIMC verification request.');
+      return;
+    }
+
+    setIdentityVerifying(true);
+    try {
+      const response = await request(`/api/crm/customers/${encodeURIComponent(customerId)}/nin/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ consent: true })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'NIMC verification could not be completed.');
+      setIdentityVerificationConsent(false);
+      setIdentityMessage(data.message || 'NIMC verification completed.');
+      await loadIdentity();
+    } catch (error) {
+      setIdentityError(error.message || 'NIMC verification could not be completed.');
+    } finally {
+      setIdentityVerifying(false);
     }
   };
 
@@ -161,12 +267,19 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
   const legacySupport = profileData?.legacy_support || [];
   const deployments = profileData?.deployments || [];
   const due = dueStatus(profile.next_due_date);
+  const reminderConsentEnabled = reminderPreferences?.email_reminders_enabled === true;
+  const reminderEmailMatchesCurrent = reminderPreferences?.email_matches_current === true;
+  const reminderPreferenceChanged = reminderEnabledDraft !== reminderConsentEnabled
+    || (reminderEnabledDraft && !reminderEmailMatchesCurrent);
+  const reminderConsentNeedsRefresh = reminderEnabledDraft && (!reminderConsentEnabled || !reminderEmailMatchesCurrent);
+  const reminderSaveDisabled = reminderPreferencesLoading || reminderPreferencesSaving || !reminderPreferenceChanged
+    || (reminderEnabledDraft && (!reminderPreferences?.customer_email_present || (reminderConsentNeedsRefresh && !reminderConsentSource)));
   const totalSubscriptionPayments = payments
     .filter((payment) => payment.type === 'Income' && /subscription|bandwidth/i.test(`${payment.category || ''} ${payment.description || ''}`))
     .reduce((total, payment) => total + Number(payment.gross_amount || 0), 0);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-2 sm:p-4" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section role="dialog" aria-modal="true" aria-labelledby="customer-profile-title" className="max-h-[94vh] w-full max-w-6xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
         <div className="sticky top-0 z-10 flex flex-col gap-3 border-b border-slate-200 bg-white/95 px-4 py-4 backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
@@ -238,6 +351,67 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
             </div>
           </section>
 
+          {canManagePaymentReminders && (
+            <section aria-label="Customer payment reminder email consent" className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-black text-slate-900"><Mail className="h-4 w-4 text-voix-700" /> Payment reminder emails</h3>
+                  <p className="mt-1 max-w-2xl text-xs text-slate-600">Record or withdraw the customer’s explicit consent for automated subscription email reminders. The schedule is 7, 3 and 1 day before the due date.</p>
+                </div>
+                <span className={`w-fit rounded-full px-2.5 py-1 text-[10px] font-bold ${reminderPreferencesLoading ? 'bg-white text-slate-600' : reminderConsentEnabled && reminderEmailMatchesCurrent ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
+                  {reminderPreferencesLoading ? 'Loading…' : reminderConsentEnabled && reminderEmailMatchesCurrent ? 'Consent active' : reminderConsentEnabled ? 'Email changed — reconfirm' : 'Not opted in'}
+                </span>
+              </div>
+              {reminderPreferenceError && <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-900">{reminderPreferenceError}</p>}
+              {reminderPreferenceMessage && <p role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-900">{reminderPreferenceMessage}</p>}
+              {reminderPreferences && (
+                <>
+                  <div className="mt-3 space-y-2 text-xs text-slate-700">
+                    {reminderPreferences.email_reminders_enabled && !reminderEmailMatchesCurrent && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">The email address changed after consent was recorded. No reminder will be sent until consent is confirmed for the current address.</p>}
+                    {!reminderPreferences.delivery_enabled && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">Outbound email delivery is disabled. Consent can be recorded now, but no email will be sent until the backend reminder flag and SMTP transport are configured.</p>}
+                    <p>Reminders are sent only to active customers with a valid, consented email address. A changed due date or withdrawn consent cancels queued messages. No payment link, SMS or WhatsApp message is sent.</p>
+                    {reminderPreferences.consent_recorded_at && <p className="text-[11px] text-slate-500">Last consent record: {formatDate(reminderPreferences.consent_recorded_at)} · Source: {(reminderPreferences.consent_source || 'not recorded').replaceAll('_', ' ')}</p>}
+                  </div>
+                  <form onSubmit={handleSaveReminderPreferences} className="mt-4 space-y-3 border-t border-slate-200 pt-4">
+                    <label className="flex items-start gap-2 text-xs leading-relaxed text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={reminderEnabledDraft}
+                        disabled={!reminderPreferences.customer_email_present && !reminderConsentEnabled}
+                        onChange={(event) => {
+                          const enabled = event.target.checked;
+                          setReminderEnabledDraft(enabled);
+                          setReminderPreferenceMessage('');
+                          if (enabled && (!reminderConsentEnabled || !reminderEmailMatchesCurrent)) setReminderConsentSource('');
+                        }}
+                        className="mt-0.5 accent-voix-700"
+                      />
+                      <span>The customer has explicitly consented to automated payment reminders at the current email address ({profile.email || 'no email on file'}).</span>
+                    </label>
+                    {reminderConsentNeedsRefresh && reminderEnabledDraft && (
+                      <label className="block max-w-sm text-xs font-semibold text-slate-700">
+                        How was consent recorded?
+                        <select required value={reminderConsentSource} onChange={(event) => setReminderConsentSource(event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900">
+                          <option value="">Choose consent source…</option>
+                          <option value="written">Written consent</option>
+                          <option value="verbal">Verbal consent</option>
+                          <option value="customer_request">Customer requested reminders</option>
+                        </select>
+                      </label>
+                    )}
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="text-[11px] text-slate-500">Saving an opt-out disables queued reminders. Opting in records the staff member, time and consent source in the audit log.</p>
+                      <button type="submit" disabled={reminderSaveDisabled} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50">
+                        {reminderPreferencesSaving && <LoaderCircle className="h-4 w-4 animate-spin" />}
+                        {reminderPreferencesSaving ? 'Saving…' : reminderEnabledDraft ? 'Save email consent' : 'Withdraw email consent'}
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
+            </section>
+          )}
+
           {canManageIdentity && (
             <section aria-label="Customer identity and NIN" className="rounded-xl border border-slate-200 bg-slate-50 p-4">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -251,9 +425,21 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
               </div>
               {identityError && <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-900">{identityError}</p>}
               {identityMessage && <p role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-900">{identityMessage}</p>}
-              {identity?.nin_on_file && <p className="mt-2 text-[11px] text-slate-600">Consent recorded {formatDate(identity.consent_recorded_at)} by {identity.consent_recorded_by || 'staff'} · Status: <strong>{identity.verification_status}</strong></p>}
+              {identity?.nin_on_file && <p className="mt-2 text-[11px] text-slate-600">Storage consent recorded {formatDate(identity.consent_recorded_at)} by {identity.consent_recorded_by || 'staff'} · Verification status: <strong>{String(identity.verification_status || 'unverified').replaceAll('_', ' ')}</strong>{identity.verified_at ? ` · Verified ${formatDate(identity.verified_at)}` : ''}</p>}
               {identity && !identity.storage_available && <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Secure NIN storage is not configured. Set a 32-byte NIN_ENCRYPTION_KEY before collecting identity information.</p>}
-              <p className="mt-2 text-[11px] text-slate-500">Live NIN verification is unavailable until a licensed provider and authorization are configured. Do not describe an unverified record as verified.</p>
+              {identity?.nin_on_file && <p className={`mt-2 text-[11px] ${identity.verification_available ? 'text-emerald-800' : 'text-slate-500'}`}>{identity.verification_note || 'NIMC eNVS verification is not configured.'} {identity.verification_available ? 'Only an exact NIN match is marked verified; demographic response data is not stored.' : 'Do not describe an unverified record as verified.'}</p>}
+              {identity?.nin_on_file && identity.verification_available && !identityDraft && (
+                <div className="mt-3 flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <label className="flex items-start gap-2 text-xs text-emerald-950">
+                    <input type="checkbox" checked={identityVerificationConsent} onChange={(event) => setIdentityVerificationConsent(event.target.checked)} className="mt-0.5 accent-emerald-700" />
+                    <span>The customer consents to this NIN being sent to NIMC eNVS for verification. Consent is required for each lookup and is audited.</span>
+                  </label>
+                  <button type="button" onClick={handleVerifyIdentity} disabled={identityVerifying || !identityVerificationConsent} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-800 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50">
+                    {identityVerifying ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                    {identityVerifying ? 'Checking with NIMC…' : 'Verify with NIMC'}
+                  </button>
+                </div>
+              )}
               {identity?.storage_available && (
                 <form onSubmit={handleSaveIdentity} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                   <div>
@@ -265,7 +451,10 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
                       inputMode="numeric"
                       maxLength={13}
                       value={identityDraft}
-                      onChange={(event) => setIdentityDraft(event.target.value)}
+                      onChange={(event) => {
+                        setIdentityDraft(event.target.value);
+                        setIdentityVerificationConsent(false);
+                      }}
                       placeholder="Enter 11-digit NIN"
                       aria-describedby="nin-consent-note"
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-mono focus:border-voix-500 focus:outline-none focus:ring-2 focus:ring-voix-100"

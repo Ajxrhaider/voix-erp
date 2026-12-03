@@ -1,11 +1,15 @@
 import express from 'express';
 import db from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
-import { listAuditLogs } from '../services/auditLog.js';
+import { listAuditLogs, writeAuditLog } from '../services/auditLog.js';
 import { generatePaymentReceiptPdf, paymentReceiptNumber } from '../services/receiptPdf.js';
+import { generateInvoicePdf } from '../services/invoicePdf.js';
 
 const router = express.Router();
 const CAN_VIEW_RECEIPTS = ['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev'];
+const CAN_VIEW_LEDGER = ['Accounting', 'Admin', 'Management', 'GM', 'Dev'];
+const CAN_VIEW_REVENUE_SUMMARY = [...CAN_VIEW_LEDGER, 'HR', 'Sales'];
+const CAN_MANAGE_INVOICES = ['Accounting', 'Admin', 'Management', 'GM', 'Dev'];
 const CAN_VIEW_FINANCIAL_REPORTS = ['Accounting', 'Management', 'GM', 'Dev'];
 
 function validIsoDate(value) {
@@ -19,9 +23,75 @@ function emitChange(req) {
   req.io?.emit('erp-data-changed');
 }
 
-router.get('/ledger', authenticateToken, (_req, res) => {
+function parseInvoiceItems(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 25) {
+    return { error: 'Add between 1 and 25 invoice line items.' };
+  }
+
+  let subtotal = 0n;
+  const items = [];
+  for (const [index, item] of value.entries()) {
+    const description = String(item?.description || '').trim();
+    const quantityText = String(item?.quantity ?? '').trim();
+    const unitPriceKobo = Number(item?.unit_price_kobo);
+    if (!description || description.length > 240) {
+      return { error: `Line ${index + 1} needs a description of 1–240 characters.` };
+    }
+    if (!/^\d{1,6}(?:\.\d{1,3})?$/.test(quantityText)) {
+      return { error: `Line ${index + 1} quantity must be greater than zero and use at most three decimal places.` };
+    }
+    const quantityMilli = Math.round(Number(quantityText) * 1000);
+    if (!Number.isSafeInteger(quantityMilli) || quantityMilli < 1 || quantityMilli > 1_000_000_000) {
+      return { error: `Line ${index + 1} quantity is outside the supported range.` };
+    }
+    if (!Number.isSafeInteger(unitPriceKobo) || unitPriceKobo < 0) {
+      return { error: `Line ${index + 1} unit price must be a non-negative whole number of kobo.` };
+    }
+
+    const lineSubtotal = (BigInt(quantityMilli) * BigInt(unitPriceKobo) + 500n) / 1000n;
+    if (lineSubtotal > BigInt(Number.MAX_SAFE_INTEGER)) {
+      return { error: `Line ${index + 1} total is too large.` };
+    }
+    subtotal += lineSubtotal;
+    if (subtotal > BigInt(Number.MAX_SAFE_INTEGER)) return { error: 'Invoice subtotal is too large.' };
+    items.push({
+      lineNumber: index + 1,
+      description,
+      quantityMilli,
+      unitPriceKobo,
+      lineSubtotalKobo: Number(lineSubtotal)
+    });
+  }
+
+  return { items, subtotalKobo: Number(subtotal) };
+}
+
+router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_REVENUE_SUMMARY), (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   try {
-    return res.json(db.prepare('SELECT * FROM accounting_ledger ORDER BY entry_date DESC, id DESC').all());
+    const grossIncomeKobo = db.prepare(`
+      SELECT coalesce(sum(round(gross_amount * 100)), 0) AS total_kobo
+      FROM accounting_ledger
+      WHERE type = 'Income'
+    `).get().total_kobo;
+    return res.json({ gross_income_kobo: Number(grossIncomeKobo) || 0 });
+  } catch (error) {
+    console.error('Accounting revenue summary could not be loaded:', error.message);
+    return res.status(500).json({ message: 'Accounting revenue summary could not be loaded.' });
+  }
+});
+
+router.get('/ledger', authenticateToken, requireRoles(CAN_VIEW_LEDGER), (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    return res.json(db.prepare(`
+      SELECT id, entry_date, inv_no, customer_name, customer_type, type,
+        category, description, gross_amount, is_vat_exempt, vat_amount,
+        net_amount, payment_mode, duration_months, next_due_date,
+        received_by, approved_by
+      FROM accounting_ledger
+      ORDER BY entry_date DESC, id DESC
+    `).all());
   } catch (error) {
     console.error('Accounting ledger could not be loaded:', error.message);
     return res.status(500).json({ message: 'Accounting ledger could not be loaded.' });
@@ -84,6 +154,217 @@ router.post('/ledger', authenticateToken, requireRoles(['Accounting', 'Managemen
     console.error('Accounting ledger entry could not be posted:', error.message);
     return res.status(500).json({ message: 'Transaction could not be posted to the ledger.' });
   }
+});
+
+router.get('/invoices', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (_req, res) => {
+  try {
+    const invoices = db.prepare(`
+      SELECT id, invoice_number, customer_name, invoice_date, due_date,
+        subtotal_kobo, vat_kobo, total_kobo, status
+      FROM invoices
+      ORDER BY invoice_date DESC, invoice_number DESC
+    `).all();
+    return res.json(invoices);
+  } catch (error) {
+    console.error('Invoice list could not be loaded:', error.message);
+    return res.status(500).json({ message: 'Invoices could not be loaded.' });
+  }
+});
+
+router.post('/invoices', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (req, res) => {
+  const customerId = String(req.body?.customer_id || '').trim();
+  const invoiceDate = validIsoDate(req.body?.invoice_date);
+  const dueDate = validIsoDate(req.body?.due_date);
+  if (!customerId) return res.status(400).json({ message: 'Select a customer for this invoice.' });
+  if (!invoiceDate || !dueDate) return res.status(400).json({ message: 'Enter a valid invoice date and due date.' });
+  if (dueDate < invoiceDate) return res.status(400).json({ message: 'The due date cannot be before the invoice date.' });
+
+  const parsedItems = parseInvoiceItems(req.body?.items);
+  if (parsedItems.error) return res.status(400).json({ message: parsedItems.error });
+  if (parsedItems.subtotalKobo <= 0) return res.status(400).json({ message: 'Invoice total must be greater than zero.' });
+
+  const vatExempt = req.body?.vat_exempt === true;
+  const exemptionReason = String(req.body?.vat_exempt_reason || '').trim();
+  if (vatExempt && (exemptionReason.length < 3 || exemptionReason.length > 250)) {
+    return res.status(400).json({ message: 'Enter a 3–250 character reason for VAT exemption.' });
+  }
+  const notes = String(req.body?.notes || '').trim();
+  if (notes.length > 1000) return res.status(400).json({ message: 'Invoice notes must be 1,000 characters or fewer.' });
+
+  const customer = db.prepare('SELECT id, name, email, phone, address FROM customers WHERE id = ?').get(customerId);
+  if (!customer) return res.status(404).json({ message: 'The selected customer was not found.' });
+
+  const vatRateBps = vatExempt ? 0 : 750;
+  const vatKobo = Number((BigInt(parsedItems.subtotalKobo) * BigInt(vatRateBps) + 5000n) / 10000n);
+  const totalKobo = parsedItems.subtotalKobo + vatKobo;
+  if (!Number.isSafeInteger(totalKobo)) return res.status(400).json({ message: 'Invoice total is outside the supported range.' });
+
+  const companyName = String(process.env.COMPANY_NAME || 'Voix Networks').trim().slice(0, 200);
+  const companyAddress = String(process.env.COMPANY_ADDRESS || '').trim().slice(0, 500) || null;
+  const companyEmail = String(process.env.COMPANY_EMAIL || '').trim().slice(0, 200) || null;
+  const companyTaxId = String(process.env.COMPANY_TAX_ID || '').trim().slice(0, 100) || null;
+  const createdByLabel = req.user.fullname || req.user.username || 'Accounting';
+
+  try {
+    const createInvoice = db.transaction(() => {
+      const invoiceYear = Number(invoiceDate.slice(0, 4));
+      const sequence = db.prepare(`
+        INSERT INTO invoice_sequences (invoice_year, next_number)
+        VALUES (?, 1)
+        ON CONFLICT(invoice_year) DO UPDATE SET next_number = invoice_sequences.next_number + 1
+        RETURNING next_number
+      `).get(invoiceYear).next_number;
+      const invoiceNumber = `INV-${invoiceYear}-${String(sequence).padStart(6, '0')}`;
+
+      db.prepare(`
+        INSERT INTO invoices (
+          id, invoice_number, customer_id, customer_name, customer_email, customer_phone,
+          customer_address, company_name, company_address, company_email, company_tax_id,
+          invoice_date, due_date, currency, subtotal_kobo, vat_rate_bps, vat_kobo,
+          total_kobo, vat_exempt, vat_exempt_reason, notes, status,
+          created_by_user_id, created_by_label
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NGN', ?, ?, ?, ?, ?, ?, ?, 'issued', ?, ?)
+      `).run(
+        invoiceNumber,
+        invoiceNumber,
+        customer.id,
+        customer.name,
+        customer.email || null,
+        customer.phone || null,
+        customer.address || null,
+        companyName,
+        companyAddress,
+        companyEmail,
+        companyTaxId,
+        invoiceDate,
+        dueDate,
+        parsedItems.subtotalKobo,
+        vatRateBps,
+        vatKobo,
+        totalKobo,
+        vatExempt ? 1 : 0,
+        vatExempt ? exemptionReason : null,
+        notes || null,
+        req.user.id,
+        createdByLabel
+      );
+
+      const insertItem = db.prepare(`
+        INSERT INTO invoice_items (
+          invoice_id, line_number, description, quantity_milli,
+          unit_price_kobo, line_subtotal_kobo
+        ) VALUES (?, ?, ?, ?, ?, ?)
+      `);
+      for (const item of parsedItems.items) {
+        insertItem.run(
+          invoiceNumber,
+          item.lineNumber,
+          item.description,
+          item.quantityMilli,
+          item.unitPriceKobo,
+          item.lineSubtotalKobo
+        );
+      }
+
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel: createdByLabel,
+        entityType: 'invoice',
+        entityId: invoiceNumber,
+        action: 'INVOICE_ISSUED',
+        newValue: {
+          invoice_number: invoiceNumber,
+          customer_id: customer.id,
+          invoice_date: invoiceDate,
+          due_date: dueDate,
+          subtotal_kobo: parsedItems.subtotalKobo,
+          vat_kobo: vatKobo,
+          total_kobo: totalKobo,
+          vat_exempt: vatExempt,
+          item_count: parsedItems.items.length
+        }
+      });
+      return invoiceNumber;
+    });
+
+    const invoiceNumber = createInvoice();
+    emitChange(req);
+    return res.status(201).json({
+      message: 'Invoice issued. No payment or receipt was recorded.',
+      invoice: {
+        id: invoiceNumber,
+        invoice_number: invoiceNumber,
+        customer_id: customer.id,
+        customer_name: customer.name,
+        invoice_date: invoiceDate,
+        due_date: dueDate,
+        subtotal_kobo: parsedItems.subtotalKobo,
+        vat_rate_bps: vatRateBps,
+        vat_kobo: vatKobo,
+        total_kobo: totalKobo,
+        vat_exempt: vatExempt ? 1 : 0,
+        status: 'issued'
+      }
+    });
+  } catch (error) {
+    if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
+      return res.status(409).json({ message: 'The invoice could not be issued because a unique value conflicted.' });
+    }
+    console.error('Invoice could not be issued:', error.message);
+    return res.status(500).json({ message: 'Invoice could not be issued.' });
+  }
+});
+
+router.get('/invoices/:id/pdf', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), async (req, res) => {
+  const invoiceId = String(req.params.id || '').trim();
+  if (!/^INV-\d{4}-\d{6,}$/.test(invoiceId)) return res.status(400).json({ message: 'Enter a valid invoice number.' });
+  const invoice = db.prepare('SELECT * FROM invoices WHERE id = ?').get(invoiceId);
+  if (!invoice) return res.status(404).json({ message: 'Invoice not found.' });
+  const items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY line_number').all(invoiceId);
+  try {
+    const pdf = await generateInvoicePdf(invoice, items);
+    const suffix = invoice.status === 'void' ? '-VOID' : '';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${invoice.invoice_number}${suffix}.pdf"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.status(200).send(pdf);
+  } catch (error) {
+    console.error('Invoice PDF generation failed:', error.message);
+    return res.status(500).json({ message: 'Invoice PDF could not be generated.' });
+  }
+});
+
+router.post('/invoices/:id/void', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (req, res) => {
+  const invoiceId = String(req.params.id || '').trim();
+  if (!/^INV-\d{4}-\d{6,}$/.test(invoiceId)) return res.status(400).json({ message: 'Enter a valid invoice number.' });
+  const reason = String(req.body?.reason || '').trim();
+  if (reason.length < 3 || reason.length > 500) return res.status(400).json({ message: 'Enter a 3–500 character reason for voiding this invoice.' });
+  const invoice = db.prepare('SELECT id, invoice_number, status, total_kobo FROM invoices WHERE id = ?').get(invoiceId);
+  if (!invoice) return res.status(404).json({ message: 'Invoice not found.' });
+  if (invoice.status === 'void') return res.status(409).json({ message: 'This invoice is already void.' });
+
+  const actorLabel = req.user.fullname || req.user.username || 'Accounting';
+  const voidInvoice = db.transaction(() => {
+    const result = db.prepare(`
+      UPDATE invoices
+      SET status = 'void', voided_at = CURRENT_TIMESTAMP, voided_by_user_id = ?, void_reason = ?
+      WHERE id = ? AND status = 'issued'
+    `).run(req.user.id, reason, invoiceId);
+    if (!result.changes) return false;
+    writeAuditLog({
+      actorUserId: req.user.id,
+      actorLabel,
+      entityType: 'invoice',
+      entityId: invoiceId,
+      action: 'INVOICE_VOIDED',
+      oldValue: { status: 'issued', total_kobo: invoice.total_kobo },
+      newValue: { status: 'void', reason }
+    });
+    return true;
+  });
+  if (!voidInvoice()) return res.status(409).json({ message: 'This invoice was already changed.' });
+  emitChange(req);
+  return res.json({ message: `${invoice.invoice_number} was marked void.`, invoice_number: invoice.invoice_number, status: 'void' });
 });
 
 router.get('/ledger/:id/receipt.pdf', authenticateToken, requireRoles(CAN_VIEW_RECEIPTS), async (req, res) => {

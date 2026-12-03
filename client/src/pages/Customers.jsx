@@ -349,10 +349,7 @@ export default function Customers() {
       setPaymentData(initialPayment(user));
       setMessage({ type: 'success', text: `Payment recorded. Next due date: ${dateText(body.next_due_date)}.` });
       await refreshSystemData();
-      if (activeProfile) {
-        const updatedCustomer = body.customer || activeProfile;
-        await loadProfile(updatedCustomer);
-      }
+      if (activeProfile) await loadProfile(activeProfile);
     } catch (error) {
       setFormError(error.message || 'Payment could not be recorded.');
     }

@@ -85,9 +85,7 @@ export function getCustomerGroupPath(groupId) {
 
 export function listCustomerGroups() {
   const groups = db.prepare(`
-    SELECT groups.id, groups.parent_id, groups.name, groups.group_type,
-      groups.created_at,
-      (SELECT count(*) FROM customers WHERE group_id = groups.id) AS direct_customer_count
+    SELECT groups.id, groups.parent_id, groups.name, groups.group_type
     FROM customer_groups AS groups
     ORDER BY CASE groups.group_type
       WHEN 'network' THEN 0 WHEN 'line' THEN 1 WHEN 'estate' THEN 2 ELSE 3

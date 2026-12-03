@@ -1,4 +1,4 @@
-import { createCipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 function getNinEncryptionKey() {
   const configured = String(process.env.NIN_ENCRYPTION_KEY || '').trim();
@@ -41,4 +41,22 @@ export function encryptNin(value) {
     authTag: cipher.getAuthTag().toString('base64'),
     last4: nin.slice(-4)
   };
+}
+
+export function decryptNin(record) {
+  if (!record?.nin_ciphertext || !record?.nin_iv || !record?.nin_auth_tag) {
+    throw new Error('Encrypted NIN record is incomplete.');
+  }
+  const decipher = createDecipheriv(
+    'aes-256-gcm',
+    getNinEncryptionKey(),
+    Buffer.from(record.nin_iv, 'base64')
+  );
+  decipher.setAuthTag(Buffer.from(record.nin_auth_tag, 'base64'));
+  const plaintext = Buffer.concat([
+    decipher.update(Buffer.from(record.nin_ciphertext, 'base64')),
+    decipher.final()
+  ]).toString('utf8');
+  if (!/^\d{11}$/.test(plaintext)) throw new Error('Encrypted NIN record is invalid.');
+  return plaintext;
 }

@@ -6,7 +6,9 @@ import { Server } from 'socket.io';
 
 // Import modular feature routes.
 import authRoutes from './routes/auth.js';
+import { privateNoStore } from './middleware/privateNoStore.js';
 import { startPaymentReminderScheduler } from './services/paymentReminders.js';
+import { startCustomerPaymentEmailReminderScheduler } from './services/customerPaymentEmailReminders.js';
 import { startEncryptedDatabaseBackupScheduler } from './services/encryptedDatabaseBackup.js';
 import { startPendingPaymentReceiptScheduler } from './services/paymentReconciliation.js';
 import customerRoutes from './routes/customers.js';
@@ -37,6 +39,7 @@ const isAllowedOrigin = (origin, callback) => {
 };
 
 app.use(cors({ origin: isAllowedOrigin, credentials: true }));
+app.use('/api', privateNoStore);
 app.use(express.json({
   limit: '2mb',
   verify(req, _res, buffer) {
@@ -86,6 +89,7 @@ app.get('/health', (_req, res) => {
 
 const APP_PORT = Number(process.env.PORT) || 5000;
 startPaymentReminderScheduler(io);
+startCustomerPaymentEmailReminderScheduler();
 startEncryptedDatabaseBackupScheduler();
 startPendingPaymentReceiptScheduler();
 server.listen(APP_PORT, '0.0.0.0', () => console.log(`Voix ERP API online on port ${APP_PORT}`));

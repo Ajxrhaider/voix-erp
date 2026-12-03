@@ -108,7 +108,11 @@ test('customer location groups can be built and assigned, and multi-group ticket
   const groupsResponse = await api('/api/crm/customers/customer-groups');
   assert.equal(groupsResponse.status, 200);
   const groups = await groupsResponse.json();
-  assert.equal(groups.find((group) => group.id === houseOne.id)?.path, 'Main 1 / OLT01 / Palm Estate / House 12');
+  const listedHouse = groups.find((group) => group.id === houseOne.id);
+  assert.deepEqual(Object.keys(listedHouse).sort(), ['id', 'parent_id', 'name', 'group_type', 'path'].sort());
+  assert.equal(Object.hasOwn(listedHouse, 'direct_customer_count'), false);
+  assert.equal(Object.hasOwn(listedHouse, 'created_at'), false);
+  assert.equal(listedHouse.path, 'Main 1 / OLT01 / Palm Estate / House 12');
   assert.equal(groups.find((group) => group.id === directEstate.id)?.path, 'Main 1 / Network-side Estate');
 
   const firstCustomer = await createCustomer('Group Customer One', 'VN-GROUP-001', houseOne.id);
@@ -163,11 +167,13 @@ test('customer location groups can be built and assigned, and multi-group ticket
 
   const ticketListResponse = await api('/api/tickets');
   const listedTicket = (await ticketListResponse.json()).find((ticket) => ticket.id === multiGroupTicket.id);
-  assert.deepEqual(new Set(listedTicket.scope_group_paths), new Set([
+  assert.deepEqual(new Set(listedTicket.scope_group_path.split('; ')), new Set([
     'Main 1 / OLT01',
     'Main 1 / OLT01 / Palm Estate',
     'Main 1 / RB01 / Ikeja Gardens'
   ]));
+  assert.equal(Object.hasOwn(listedTicket, 'scope_group_ids'), false);
+  assert.equal(Object.hasOwn(listedTicket, 'scope_group_paths'), false);
   assert.equal(listedTicket.affected_customer_count, 2);
 
   const secondProfileResponse = await api(`/api/crm/customers/${encodeURIComponent(secondCustomer.id)}/profile`);

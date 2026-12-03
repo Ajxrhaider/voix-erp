@@ -3,6 +3,8 @@ import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { Users, FileText, UserPlus, SplitSquareHorizontal } from 'lucide-react';
 
+const FIBER_REPORT_VIEW_ROLES = ['NOC', 'Fiber', 'HOD Fiber'];
+
 const blankReportData = () => ({
   work_order_id: '', report_date: new Date().toISOString().split('T')[0], vehicle_route: '', ticket_no: '',
   time_arrived: '', splicer_name: '', closure_location_gps: '', failure_point_desc: '',
@@ -24,6 +26,7 @@ export default function Fiber() {
   const [reportData, setReportData] = useState(blankReportData);
 
   const fiberStaff = staff.filter(s => (s.roles || []).includes('Fiber') || (s.roles || []).includes('HOD Fiber'));
+  const canViewFiberReports = hasRole(FIBER_REPORT_VIEW_ROLES);
   const selectedReportWorkOrder = workOrders.find(order => order.id === reportData.work_order_id);
   let assignedMaterialIds = new Set();
   try {
@@ -35,6 +38,10 @@ export default function Fiber() {
 
   useEffect(() => {
     if (activeTab !== 'reports') return undefined;
+    if (!canViewFiberReports) {
+      setFiberReports([]);
+      return undefined;
+    }
     let cancelled = false;
     authFetch('/api/teams/fiber-reports')
       .then(async response => {
@@ -45,7 +52,7 @@ export default function Fiber() {
       .then(reports => { if (!cancelled) setFiberReports(reports); })
       .catch(error => { if (!cancelled) setErrorMessage(error.message || 'Could not load fiber reports.'); });
     return () => { cancelled = true; };
-  }, [activeTab, authFetch]);
+  }, [activeTab, authFetch, canViewFiberReports]);
 
   const readResponse = async (response, fallback) => {
     const body = await response.json().catch(() => ({}));
@@ -158,7 +165,10 @@ export default function Fiber() {
       title="Field Operations"
       subtitle="Dynamic routing teams & Official splicing reports"
       icon={<Users className="w-6 h-6" />}
-      tabs={[{ id: 'teams', label: 'Daily Active Teams' }, { id: 'reports', label: 'Fiber Reports' }]}
+      tabs={[
+        { id: 'teams', label: 'Daily Active Teams' },
+        ...(canViewFiberReports ? [{ id: 'reports', label: 'Fiber Reports' }] : [])
+      ]}
       activeTab={activeTab}
       onTabChange={(tab) => { setActiveTab(tab); setErrorMessage(''); }}
       headerActions={hasRole(['HOD Fiber', 'Management', 'GM', 'Dev']) && (
@@ -169,7 +179,7 @@ export default function Fiber() {
       )}
     >
       {errorMessage && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
-      {activeTab === 'teams' ? (
+      {activeTab === 'teams' || !canViewFiberReports ? (
         <div className="erp-readable-list grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 w-full">
           {teams.map(t => (
             <div key={t.id} className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm border-t-4 border-t-blue-500 relative flex flex-col justify-between">

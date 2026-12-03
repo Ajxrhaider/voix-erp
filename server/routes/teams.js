@@ -4,6 +4,9 @@ import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
 
 const router = express.Router();
+const CAN_VIEW_DAILY_TEAMS = ['NOC', 'HOD NOC', 'Fiber', 'HOD Fiber'];
+const CAN_VIEW_TEAM_ROSTER = ['NOC', 'Fiber', 'HOD Fiber'];
+const CAN_VIEW_FIBER_REPORTS = ['NOC', 'Fiber', 'HOD Fiber'];
 const CAN_MANAGE_FIBER = ['HOD Fiber', 'Management', 'GM', 'Dev'];
 
 function emitChange(req) {
@@ -24,10 +27,22 @@ function validMemberIds(value, leaderId = '') {
   return ids;
 }
 
-router.get('/daily', authenticateToken, (_req, res) => {
+router.get('/daily', authenticateToken, requireRoles(CAN_VIEW_DAILY_TEAMS), (req, res) => {
   const today = new Date().toISOString().slice(0, 10);
-  const teams = db.prepare('SELECT * FROM daily_teams WHERE created_date = ? AND is_active = 1 ORDER BY name COLLATE NOCASE').all(today);
-  res.json(teams);
+  const teams = db.prepare(`
+    SELECT id, name, leader_id, member_ids, assigned_vehicle
+    FROM daily_teams
+    WHERE created_date = ? AND is_active = 1
+    ORDER BY name COLLATE NOCASE
+  `).all(today);
+  const roles = Array.isArray(req.user.roles) ? req.user.roles : JSON.parse(req.user.roles || '[]');
+  const canViewRoster = roles.some((role) => [
+    ...CAN_VIEW_TEAM_ROSTER, 'Management', 'GM', 'Dev'
+  ].includes(role));
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json(teams.map((team) => canViewRoster
+    ? team
+    : { id: team.id, name: team.name }));
 });
 
 router.post('/daily', authenticateToken, requireRoles(CAN_MANAGE_FIBER), (req, res) => {
@@ -148,8 +163,15 @@ router.patch('/daily/:id', authenticateToken, requireRoles(CAN_MANAGE_FIBER), (r
   res.json({ message: 'Team restructured successfully.' });
 });
 
-router.get('/fiber-reports', authenticateToken, (_req, res) => {
-  res.json(db.prepare('SELECT * FROM fiber_splicing_reports ORDER BY report_date DESC, created_at DESC').all());
+router.get('/fiber-reports', authenticateToken, requireRoles(CAN_VIEW_FIBER_REPORTS), (_req, res) => {
+  const reports = db.prepare(`
+    SELECT id, work_order_id, report_date, ticket_no, splicer_name, vehicle_route,
+      failure_point_desc, closure_location_gps, otdr_distance_meters, manipulations_made
+    FROM fiber_splicing_reports
+    ORDER BY report_date DESC, created_at DESC, id DESC
+  `).all();
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json(reports);
 });
 
 router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), (req, res) => {
