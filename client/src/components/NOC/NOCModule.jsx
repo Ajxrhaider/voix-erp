@@ -91,7 +91,7 @@ export default function NOCModule() {
           {/* List Work Orders */}
           <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
             <h3 className="font-bold text-slate-800 mb-4">Active Deployments</h3>
-            <div className="space-y-3">
+            <div className="erp-readable-list space-y-3">
               {workOrders.map(wo => (
                 <div key={wo.id} className="p-3 border rounded-lg flex justify-between items-center text-sm">
                   <div>
@@ -118,7 +118,7 @@ export default function NOCModule() {
           {/* Stock Display */}
           <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
             <h3 className="font-bold text-slate-800 mb-4">Warehouse Stock</h3>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="erp-readable-list grid grid-cols-2 gap-3">
               {inventory.map(inv => (
                 <div key={inv.id} className="p-3 border rounded-lg bg-slate-50 text-sm">
                   <p className="font-bold text-slate-800">{inv.item}</p>

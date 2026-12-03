@@ -62,7 +62,7 @@ export default function HR() {
         </div>
       </header>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="erp-readable-list grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
         {kpis.map(k => (
           <div key={k.title} className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
             <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">{k.title}</p>
@@ -72,7 +72,7 @@ export default function HR() {
       </div>
 
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto custom-scrollbar w-full">
-        <table className="w-full text-left text-sm min-w-[700px]">
+        <table className="erp-readable-table w-full text-left text-sm min-w-[700px]">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
               <th className="p-3 text-slate-900 font-bold">Staff ID</th>

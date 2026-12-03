@@ -40,7 +40,7 @@ export default function CustomerDetail({ customerId }) {
           <h3 className="text-white font-bold mb-4 flex items-center gap-2 text-sm">
             <Ticket className="w-4 h-4 text-rose-400" /> Service Query History
           </h3>
-          <div className="space-y-2 max-h-64 overflow-y-auto">
+          <div className="erp-readable-list space-y-2 max-h-64 overflow-y-auto">
             {customerTickets.map(t => (
               <div key={t.id} className="bg-slate-950 p-3 rounded-lg border border-slate-800 flex justify-between items-center">
                 <div>
@@ -60,7 +60,7 @@ export default function CustomerDetail({ customerId }) {
           <h3 className="text-white font-bold mb-4 flex items-center gap-2 text-sm">
             <CreditCard className="w-4 h-4 text-emerald-400" /> Financial Records
           </h3>
-          <div className="space-y-2 max-h-64 overflow-y-auto">
+          <div className="erp-readable-list space-y-2 max-h-64 overflow-y-auto">
             {customerPayments.map(p => (
               <div key={p.id} className="bg-slate-950 p-3 rounded-lg border border-slate-800 flex justify-between items-center">
                 <p className="text-xs font-medium text-slate-300">Subscription Payment</p>

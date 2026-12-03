@@ -109,7 +109,7 @@ export default function WorkOrders() {
       icon={<Wrench className="w-6 h-6" />}
     >
       {errorMessage && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
+      <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
         {workOrders.map(wo => {
           const team = teams.find(t => t.id === wo.team_id);
           const mats = JSON.parse(wo.assigned_materials || '[]');
@@ -128,7 +128,7 @@ export default function WorkOrders() {
                 {mats.length > 0 && (
                   <div className="mt-4 bg-blue-50 border border-blue-200 p-2.5 sm:p-3 rounded-lg w-full overflow-x-auto custom-scrollbar">
                     <p className="text-[10px] font-bold text-blue-900 uppercase tracking-wider mb-1.5 border-b border-blue-200 pb-1">Issued Materials Attached</p>
-                    <ul className="text-[11px] sm:text-xs text-blue-900 space-y-1 font-mono whitespace-nowrap font-bold">
+                    <ul className="erp-readable-list text-[11px] sm:text-xs text-blue-900 space-y-1 font-mono whitespace-nowrap font-bold">
                       {mats.map((m, i) => <li key={i}>• {m.qty}x {m.itemName}</li>)}
                     </ul>
                   </div>
@@ -171,7 +171,7 @@ export default function WorkOrders() {
                 <button type="button" onClick={() => handleAddMaterialToCart(setReqData, reqData, 'materials_list')} className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 sm:py-2 rounded-lg sm:rounded text-xs shadow-sm transition">Add to Request List</button>
                 
                 {reqData.materials_list.length > 0 && (
-                  <ul className="mt-4 text-[11px] sm:text-xs space-y-1.5 font-mono text-slate-900 bg-white p-2 rounded border border-slate-200">
+                  <ul className="erp-readable-list mt-4 text-[11px] sm:text-xs space-y-1.5 font-mono text-slate-900 bg-white p-2 rounded border border-slate-200">
                     {reqData.materials_list.map((m, i) => (
                       <li key={i} className="flex justify-between items-center border-b border-slate-100 pb-1.5 pt-1">
                         <span className="font-bold">{m.itemName} <span className="text-blue-800 bg-blue-50 px-1.5 rounded">x{m.qty}</span></span>
@@ -211,7 +211,7 @@ export default function WorkOrders() {
                 <button type="button" onClick={() => handleAddMaterialToCart(setFulfillData, fulfillData, 'leftover_materials')} className="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-2.5 sm:py-2 rounded-lg sm:rounded text-xs shadow-sm transition">Log Leftover Material</button>
                 
                 {fulfillData.leftover_materials.length > 0 && (
-                  <ul className="mt-4 text-[11px] sm:text-xs space-y-1.5 font-mono text-amber-900 bg-white p-2 rounded border border-amber-200">
+                  <ul className="erp-readable-list mt-4 text-[11px] sm:text-xs space-y-1.5 font-mono text-amber-900 bg-white p-2 rounded border border-amber-200">
                     {fulfillData.leftover_materials.map((m, i) => (
                       <li key={i} className="flex justify-between items-center border-b border-amber-100 pb-1.5 pt-1">
                         <span className="font-bold">{m.itemName} <span className="bg-amber-100 px-1.5 rounded">x{m.qty}</span></span>

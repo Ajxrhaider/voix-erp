@@ -88,7 +88,7 @@ export default function CTOModule() {
             </div>
             <div>
               <label className="text-xs font-bold text-slate-400 block mb-1">Target Installation Tickets from Sales</label>
-              <div className="space-y-2 max-h-32 overflow-y-auto bg-slate-950 p-2 rounded border border-slate-800">
+              <div className="erp-readable-list space-y-2 max-h-32 overflow-y-auto bg-slate-950 p-2 rounded border border-slate-800">
                 {tickets.length === 0 ? <p className="text-xs text-slate-500 p-2">No pending installation tickets.</p> : tickets.map(ticket => (
                   <label key={ticket.id} className="flex items-center space-x-2 text-xs p-1 cursor-pointer">
                     <input type="checkbox" checked={planTickets.includes(ticket.id)} onChange={(e) => setPlanTickets(e.target.checked ? [...planTickets, ticket.id] : planTickets.filter(id => id !== ticket.id))} className="rounded border-slate-800" />
@@ -122,7 +122,7 @@ export default function CTOModule() {
           <h3 className="text-sm font-bold uppercase tracking-widest text-slate-400 flex items-center gap-1.5 mb-4">
             <ClipboardList className="w-4 h-4 text-teal-400" /> Issued Work Orders
           </h3>
-          <div className="space-y-3">
+          <div className="erp-readable-list space-y-3">
             {workOrders.map((wo) => (
               <div key={wo.id} className="bg-slate-950 border border-slate-850 rounded-xl p-4 space-y-3">
                 <div className="flex justify-between">

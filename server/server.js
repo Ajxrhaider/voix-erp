@@ -17,6 +17,7 @@ import teamRoutes from './routes/teams.js';
 import inventoryRoutes from './routes/inventory.js';
 import accountingRoutes from './routes/accounting.js';
 import paymentWebhookRoutes from './routes/paymentWebhooks.js';
+import testDataResetRoutes from './routes/testDataReset.js';
 
 const app = express();
 
@@ -71,6 +72,7 @@ app.use('/api/teams', teamRoutes);
 app.use('/api/inventory', inventoryRoutes);
 app.use('/api/accounting', accountingRoutes);
 app.use('/api/webhooks/payments', paymentWebhookRoutes);
+app.use('/api/admin/test-data-reset', testDataResetRoutes);
 
 // Fallback error handler
 app.use((err, req, res, next) => {

@@ -1,0 +1,2 @@
+﻿Date,Invoice Number,Customer Name,Customer Type,Category,Description,Gross Amount,VAT Exempt,VAT Rate,VAT Amount,Net Amount,Payment Mode,Duration Months,Next Due Date,Received By
+2026-11-12,INV-DEMO-INCOME-0001,SYNTHETIC BETA,FTTH,Monthly Bandwidth Subscription,TEST DATA ONLY - synthetic imported income,107.50,No,7.5,7.50,100.00,Test Transfer,1,2026-12-12,TEST OPERATOR

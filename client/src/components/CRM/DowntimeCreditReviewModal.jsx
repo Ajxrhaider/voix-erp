@@ -93,7 +93,7 @@ export default function DowntimeCreditReviewModal({ ticket, authFetch, onClose, 
               </div>
 
               <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full min-w-[900px] text-left text-xs">
+                <table className="erp-readable-table w-full min-w-[900px] text-left text-xs">
                   <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-600">
                     <tr>
                       <th className="p-3">Affected customer</th>

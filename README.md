@@ -51,6 +51,12 @@ Authenticated sessions expire after **10 minutes without user activity**. Activi
 
 **Persistence warning:** SQLite is a local file. Render free web services use ephemeral storage, so data can be lost on a restart or redeploy. Treat the free-tier setup as a test system only; before storing production customer/payment data, move SQLite onto a persistent disk on a plan that supports it or migrate the backend to a managed persistent database. Configure the encrypted daily backup below on a persistent backup volume and copy it off-host; backups on the same ephemeral disk do not protect production data. Do not commit customer spreadsheets or database files to Git.
 
+### Development/test data reset
+
+The IT Admin Center includes a destructive test-data reset. It is disabled unless `ENABLE_TEST_DATA_RESET=true` and `APP_ENV` is `development`, `test`, `testing`, or `staging`. The active action clears application records, imported-source archives, audit history, and active sessions while preserving all user accounts and roles. It requires an authorized Admin/Dev/Management/GM session, the current password, and the exact confirmation phrase shown in the UI. Existing encrypted backup files are not deleted. The separate “full reset + fresh admin” action is intentionally disabled until explicitly requested.
+
+For a remote test deployment, set both variables on the **backend service connected to the disposable test database** (for example, the Render web service), then redeploy/restart the API; setting them only on a Vercel frontend does not enable the reset. Use `APP_ENV=testing` (or `staging`) and `ENABLE_TEST_DATA_RESET=true` during the test phase, then remove the flag or set it to `false` when testing ends. Never enable it on a database containing production data.
+
 ## Customer records and payment reminders
 
 Customer profiles contain contact and network details, account status, service plan, billing schedule, amount payable/paid, bank received, last/next payment dates, outstanding balance, deployments, linked query/ticket history, and payment/accounting history. Recording a subscription payment writes the ledger entry and updates the customer account in one database transaction.

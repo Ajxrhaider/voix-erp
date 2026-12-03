@@ -260,7 +260,7 @@ export default function CustomerService() {
       {errorMessage && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
       {/* TAB: ACTIVE QUERIES */}
       {activeTab === 'queries' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
+        <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
           {visibleQueryTickets.map(t => (
             <div key={t.id} className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between transition hover:shadow-md">
               <div>
@@ -440,7 +440,7 @@ export default function CustomerService() {
                 <button type="button" onClick={handleAddInteraction} className="bg-slate-200 hover:bg-slate-300 text-slate-900 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 shadow-sm"><Plus className="w-3 h-3"/> Add Entry</button>
               </div>
               <div className="overflow-x-auto custom-scrollbar">
-                <table className="w-full text-left text-xs min-w-[900px]">
+                <table className="erp-readable-table w-full text-left text-xs min-w-[900px]">
                   <thead className="bg-slate-50 border-b border-slate-200">
                     <tr>
                       <th className="p-2 w-8 text-slate-900 font-bold">S/N</th>
@@ -650,7 +650,7 @@ export default function CustomerService() {
                 <h3 className="font-bold text-lg border-b border-slate-300 pb-1 mb-3 text-slate-900">1. Interaction Overview</h3>
                 <p className="text-xs mb-2 text-slate-800">Total volume of customer touchpoints across all primary channels.</p>
                 <div className="overflow-x-auto w-full">
-                  <table className="w-full text-left border-collapse border border-slate-400 min-w-[500px]">
+                  <table className="erp-readable-table w-full text-left border-collapse border border-slate-400 min-w-[500px]">
                     <thead className="bg-slate-100">
                       <tr>
                         <th className="border border-slate-400 p-2 text-slate-900 font-bold">Channel</th>
@@ -683,7 +683,7 @@ export default function CustomerService() {
                 <h3 className="font-bold text-lg border-b border-slate-300 pb-1 mb-3 text-slate-900">2. Customer Interaction Log</h3>
                 <p className="text-xs mb-2 text-slate-800">Detailed record of every customer touchpoint, including identification and specific concerns.</p>
                 <div className="overflow-x-auto w-full">
-                  <table className="w-full text-left border-collapse border border-slate-400 text-xs min-w-[700px]">
+                  <table className="erp-readable-table w-full text-left border-collapse border border-slate-400 text-xs min-w-[700px]">
                     <thead className="bg-slate-100">
                       <tr>
                         <th className="border border-slate-400 p-2 text-slate-900 font-bold">S/N</th>
@@ -716,7 +716,7 @@ export default function CustomerService() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-6 text-slate-900">
                 <div>
                   <h3 className="font-bold text-lg border-b border-slate-300 pb-1 mb-3">3. Ticketing & Issue Tracking</h3>
-                  <ul className="space-y-1.5 text-sm">
+                  <ul className="erp-readable-list space-y-1.5 text-sm">
                     <li><span className="font-bold">New Tickets Raised:</span> {JSON.parse(viewingReport.ticketing_json || '{}').new || 0}</li>
                     <li><span className="font-bold">Tickets Resolved:</span> {JSON.parse(viewingReport.ticketing_json || '{}').resolved || 0}</li>
                     <li><span className="font-bold">Escalated to Technical/Billing:</span> {JSON.parse(viewingReport.ticketing_json || '{}').escalated || 0}</li>
@@ -725,7 +725,7 @@ export default function CustomerService() {
                 </div>
                 <div>
                   <h3 className="font-bold text-lg border-b border-slate-300 pb-1 mb-3">4. Financial Transactions</h3>
-                  <ul className="space-y-1.5 text-sm">
+                  <ul className="erp-readable-list space-y-1.5 text-sm">
                     <li><span className="font-bold">Total Payments Received:</span> {JSON.parse(viewingReport.financial_json || '{}').received || 0}</li>
                     <li><span className="font-bold">Total Value Documented:</span> ₦{Number(JSON.parse(viewingReport.financial_json || '{}').value || 0).toLocaleString()}</li>
                     <li className="pt-2"><span className="font-bold">Payment Methods Used:</span> <br/><span className="uppercase text-slate-700">{JSON.parse(viewingReport.financial_json || '{}').methods || 'N/A'}</span></li>
@@ -736,7 +736,7 @@ export default function CustomerService() {
 
               <div className="mb-6 text-slate-900">
                 <h3 className="font-bold text-lg border-b border-slate-300 pb-1 mb-3">5. Social Media Engagement</h3>
-                <ul className="space-y-1 text-sm">
+                <ul className="erp-readable-list space-y-1 text-sm">
                   <li><span className="font-bold">How many social media posts:</span> {JSON.parse(viewingReport.social_json || '{}').posts || 0}</li>
                   <li><span className="font-bold">Comments/Public Replies:</span> {JSON.parse(viewingReport.social_json || '{}').replies || 0}</li>
                   <li><span className="font-bold">How many likes and followers:</span> {JSON.parse(viewingReport.social_json || '{}').followers || 0}</li>

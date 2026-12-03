@@ -397,7 +397,7 @@ export default function Customers() {
             <h3 className="font-bold">Legacy import report</h3>
             <p className="text-xs text-blue-800">Mapped rows can be re-imported; each original upload is retained unchanged.</p>
           </div>
-          <div className="mt-3 space-y-2">
+          <div className="erp-readable-list mt-3 space-y-2">
             {importSummary.summaries?.map((summary, index) => (
               <div key={`${summary.source}-${index}`} className="rounded-lg border border-blue-100 bg-white/80 px-3 py-2">
                 <p className="font-semibold">{summary.source} <span className="font-normal text-blue-700">· {summary.type}</span></p>
@@ -450,7 +450,7 @@ export default function Customers() {
       </div>
 
       <div className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-        <table className="w-full min-w-[1120px] text-left text-sm">
+        <table className="erp-readable-table w-full min-w-[1120px] text-left text-sm">
           <thead className="border-b border-slate-200 bg-slate-50 text-slate-700">
             <tr>
               <th className="p-3 font-bold">Voix No.</th>

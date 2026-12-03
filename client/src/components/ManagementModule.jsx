@@ -36,7 +36,7 @@ export default function ManagementModule() {
           <Award className="w-4 h-4" /> Performance Evaluation Balanced Scorecard
         </h3>
         <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left text-slate-300 font-mono">
+          <table className="erp-readable-table w-full text-xs text-left text-slate-300 font-mono">
             <thead className="bg-slate-950 text-slate-400 text-[10px] uppercase border-b border-slate-800">
               <tr>
                 <th className="p-3">Staff Node</th>
@@ -72,7 +72,7 @@ export default function ManagementModule() {
         <h3 className="text-sm font-bold text-teal-400 mb-4 flex items-center gap-2">
           <ClipboardCheck className="w-4 h-4" /> Shift Activity Audit Log Trail
         </h3>
-        <div className="space-y-3">
+        <div className="erp-readable-list space-y-3">
           {reports.map(r => (
             <div key={r.id} className="p-4 bg-slate-950 border border-slate-850 rounded-lg flex flex-col md:flex-row justify-between items-start md:items-center gap-4 text-xs font-mono">
               <div className="space-y-1">

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-const selectClass = 'w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100';
+const selectClass = 'w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100';
 
 export default function CustomerGroupScopeSelect({ authFetch, value = [], onChange }) {
   const [groups, setGroups] = useState([]);

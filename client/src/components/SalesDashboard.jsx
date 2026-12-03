@@ -97,7 +97,7 @@ export default function SalesDashboard() {
                   <span className="font-bold text-white uppercase tracking-tight text-[10px]">{stage}</span>
                   <span className="px-2 py-0.5 rounded-full bg-slate-950 border border-slate-800 text-[10px] font-mono text-teal-400">{filteredDeals.length}</span>
                 </div>
-                <div className="space-y-2 flex-1 overflow-y-auto max-h-60 pr-1">
+                <div className="erp-readable-list space-y-2 flex-1 overflow-y-auto max-h-60 pr-1">
                   {filteredDeals.map(deal => (
                     <div key={deal.id} className="bg-slate-950 border border-slate-850 rounded-lg p-2.5 space-y-2 hover:border-slate-700 transition">
                       <div>
@@ -163,7 +163,7 @@ export default function SalesDashboard() {
         {/* Deployments Processing Queue Dashboard */}
         <div className="xl:col-span-8 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3 flex flex-col">
           <h3 className="font-bold text-white uppercase tracking-wider border-b border-slate-800 pb-2 text-[11px]">Active Provisioning and Deployment Terminal</h3>
-          <div className="space-y-2 overflow-y-auto max-h-[430px] flex-1 pr-1">
+          <div className="erp-readable-list space-y-2 overflow-y-auto max-h-[430px] flex-1 pr-1">
             {deployments.map(dep => (
               <div key={dep.id} className="bg-slate-950 border border-slate-850 rounded-xl p-3 flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
                 <div className="space-y-1">
@@ -208,7 +208,7 @@ export default function SalesDashboard() {
           <h3 className="font-bold text-white uppercase tracking-wider border-b border-slate-800 pb-2 text-[11px] flex items-center gap-1.5">
             <Landmark className="w-3.5 h-3.5 text-teal-400" /> Accounting Transaction Ledger
           </h3>
-          <div className="space-y-2 overflow-y-auto max-h-56 pr-1">
+          <div className="erp-readable-list space-y-2 overflow-y-auto max-h-56 pr-1">
             {ledger.map(log => (
               <div key={log.id} className="bg-slate-950 border border-slate-850 rounded-lg p-2 flex justify-between items-center">
                 <div>
@@ -225,7 +225,7 @@ export default function SalesDashboard() {
 
         <div className="xl:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
           <h3 className="font-bold text-white uppercase tracking-wider border-b border-slate-800 pb-2 text-[11px]">Production Customer Profiles</h3>
-          <div className="space-y-2 overflow-y-auto max-h-56 pr-1">
+          <div className="erp-readable-list space-y-2 overflow-y-auto max-h-56 pr-1">
             {customers.map(cust => (
               <div key={cust.id} className="bg-slate-950 border border-slate-850 rounded-lg p-2.5 space-y-1">
                 <div className="flex justify-between items-center">

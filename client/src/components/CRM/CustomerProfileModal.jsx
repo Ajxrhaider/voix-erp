@@ -294,7 +294,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
             ) : queries.length === 0 ? (
               <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-500">No query or ticket history is linked to this customer yet.</p>
             ) : (
-              <div className="space-y-3">
+              <div className="erp-readable-list space-y-3">
                 {queries.map((query) => (
                   <article key={query.id} className="rounded-xl border border-slate-200 bg-white p-4">
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -341,7 +341,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
                   <h4 className="text-xs font-black uppercase tracking-wide text-slate-700">Imported profile-sheet interaction log</h4>
                   <span className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-bold text-violet-800">{legacySupport.length} record{legacySupport.length === 1 ? '' : 's'}</span>
                 </div>
-                <div className="space-y-2">
+                <div className="erp-readable-list space-y-2">
                   {legacySupport.map((event) => (
                     <article key={event.id} className="rounded-lg border border-violet-100 bg-violet-50/50 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -371,7 +371,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
             ) : downtimePeriods.length === 0 ? (
               <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-500">No full-service outage records are linked to this customer yet.</p>
             ) : (
-              <div className="space-y-3">
+              <div className="erp-readable-list space-y-3">
                 {downtimePeriods.map((period) => {
                   const periodRecords = downtimeRecords.filter((record) => record.subscription_period_key === period.subscription_period_key);
                   return (
@@ -392,7 +392,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
                           {period.pending_credit_review_count > 0 && <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-900">{period.pending_credit_review_count} incident{period.pending_credit_review_count === 1 ? '' : 's'} pending review</span>}
                         </div>
                       </div>
-                      <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                      <div className="erp-readable-list mt-3 space-y-2 border-t border-slate-100 pt-3">
                         {periodRecords.map((record) => (
                           <div key={record.id} className="rounded-lg bg-slate-50 p-3 text-xs">
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -432,7 +432,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
               <>
               {receiptError && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-900">{receiptError}</p>}
               <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full min-w-[850px] text-left text-xs">
+                <table className="erp-readable-table w-full min-w-[850px] text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600">
                     <tr>
                       <th className="p-3 font-bold">Date</th>
@@ -494,7 +494,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
                 <span className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-bold text-violet-800">{legacyPayments.length} record{legacyPayments.length === 1 ? '' : 's'}</span>
               </div>
               <p className="mb-3 text-[11px] text-slate-500">Original per-payment rows are shown separately from accounting-ledger totals; blank or unparseable amounts remain available from the archived source file.</p>
-              <div className="space-y-2">
+              <div className="erp-readable-list space-y-2">
                 {legacyPayments.map((payment) => (
                   <article key={payment.id} className="grid grid-cols-1 gap-2 rounded-lg border border-violet-100 bg-violet-50/50 p-3 sm:grid-cols-5 sm:items-center">
                     <div>
@@ -531,7 +531,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
             {deployments.length === 0 ? (
               <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-500">No deployment history is linked to this profile.</p>
             ) : (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="erp-readable-list grid grid-cols-1 gap-3 md:grid-cols-2">
                 {deployments.map((deployment) => (
                   <div key={deployment.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">

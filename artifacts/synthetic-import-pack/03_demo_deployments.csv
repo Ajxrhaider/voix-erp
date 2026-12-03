@@ -1,0 +1,3 @@
+﻿VND,Customer Name,Customer Type,Exact Address,Service Type,Amount Paid,Date of Payment,Payment Method,Status,Priority,Start Date,Email,Notes
+VND-DEMO-0001,SYNTHETIC ALPHA,FTTH,"TEST-ONLY Plot 01, Demo Estate",FTTH 50 Mbps,25000,2026-11-10,TEST ONLY,Completed,Low,2026-11-10,alpha@example.test,Synthetic deployment; no real installation or payment.
+VND-DEMO-0002,SYNTHETIC BUSINESS,Enterprise,"TEST-ONLY Suite 01, Demo Business Park",Business 50 Mbps,0,,,In Progress,Medium,2026-11-11,business@example.test,Synthetic deployment; no real installation or payment.

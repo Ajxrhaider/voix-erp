@@ -43,7 +43,7 @@ export default function ModuleLayout({ title, badgeText, subtitle, icon, headerA
       )}
 
       {kpis && kpis.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 no-print w-full">
+        <div className="erp-readable-list grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 no-print w-full">
           {kpis.map((kpi, idx) => (
             <div key={idx} className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
               <p className="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider">{kpi.title}</p>

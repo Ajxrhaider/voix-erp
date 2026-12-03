@@ -113,7 +113,7 @@ export default function HRModule() {
             <div
               key={e.id}
               onClick={() => handleEmployeeSelection(e)}
-              className={`p-3 rounded-lg border font-mono text-xs cursor-pointer transition-all ${selectedEmpId === e.id ? 'bg-teal-950/40 border-teal-500' : 'bg-slate-950 border-slate-800 hover:border-slate-700'}`}
+              className={`erp-readable-list p-3 rounded-lg border font-mono text-xs cursor-pointer transition-all ${selectedEmpId === e.id ? 'bg-teal-950/40 border-teal-500' : 'bg-slate-950 border-slate-800 hover:border-slate-700'}`}
             >
               <h4 className="font-bold font-sans text-sm text-white truncate">{e.name}</h4>
               <p className="text-slate-400 mt-1">{e.dept}</p>

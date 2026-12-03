@@ -147,7 +147,7 @@ export default function SalesModule() {
           {/* Unified pre-sales ledger workflow visual */}
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 overflow-x-auto">
             <h3 className="font-mono text-xs font-bold tracking-wider text-slate-400 mb-4">PRE-SALES PIPELINE LEDGER STACK</h3>
-            <div className="space-y-3">
+            <div className="erp-readable-list space-y-3">
               {surveyTickets.map(s => (
                 <div key={s.id} className="p-4 bg-slate-950 border border-slate-850 rounded-lg flex flex-col md:flex-row justify-between items-start md:items-center gap-4 text-xs">
                   <div>
