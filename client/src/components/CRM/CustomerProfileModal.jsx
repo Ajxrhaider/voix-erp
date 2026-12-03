@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatDowntimeDateTime, formatDowntimeDuration } from '../../utils/downtime.js';
 import {
   AlertTriangle,
   CalendarClock,
@@ -54,6 +55,8 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
 
   const queries = profileData?.queries || [];
   const payments = profileData?.payments || [];
+  const downtimeRecords = profileData?.downtime_records || [];
+  const downtimePeriods = profileData?.downtime_periods || [];
   const legacyPayments = profileData?.legacy_payments || [];
   const legacySupport = profileData?.legacy_support || [];
   const deployments = profileData?.deployments || [];
@@ -208,6 +211,61 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
                     </article>
                   ))}
                 </div>
+              </div>
+            )}
+          </section>
+
+          <section aria-label="Downtime and subscription-cycle history">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h3 className="flex items-center gap-2 text-sm font-black text-slate-900"><AlertTriangle className="h-4 w-4 text-rose-600" /> Downtime by subscription cycle</h3>
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">{downtimePeriods.length} cycle{downtimePeriods.length === 1 ? '' : 's'}</span>
+            </div>
+            {loading ? (
+              <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">Loading downtime history…</p>
+            ) : downtimePeriods.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-500">No full-service outage records are linked to this customer yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {downtimePeriods.map((period) => {
+                  const periodRecords = downtimeRecords.filter((record) => record.subscription_period_key === period.subscription_period_key);
+                  return (
+                    <article key={period.subscription_period_key} className="rounded-xl border border-slate-200 bg-white p-4">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <p className="text-sm font-bold text-slate-900">Subscription cycle</p>
+                          <p className="mt-1 text-xs text-slate-600">
+                            {period.subscription_start_date ? formatDate(period.subscription_start_date) : 'Start date unavailable'}
+                            {' → '}
+                            {period.subscription_due_date ? formatDate(period.subscription_due_date) : 'Due date unavailable'}
+                          </p>
+                          <p className="mt-1 text-[11px] text-slate-500">Downtime is the union of recorded outage intervals in this payment cycle; overlapping incidents are not double-counted.</p>
+                        </div>
+                        <div className="flex flex-wrap gap-2 text-[10px] font-bold">
+                          <span className="rounded-full bg-rose-50 px-2.5 py-1 text-rose-800">{formatDowntimeDuration(period.total_downtime_seconds)} total · {period.full_downtime_days} complete 24h day{period.full_downtime_days === 1 ? '' : 's'}</span>
+                          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-800">{period.due_date_extension_days} due-date day{period.due_date_extension_days === 1 ? '' : 's'} applied</span>
+                          {period.pending_credit_review_count > 0 && <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-900">{period.pending_credit_review_count} incident{period.pending_credit_review_count === 1 ? '' : 's'} pending review</span>}
+                        </div>
+                      </div>
+                      <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                        {periodRecords.map((record) => (
+                          <div key={record.id} className="rounded-lg bg-slate-50 p-3 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-bold text-slate-900">{record.external_ref || record.ticket_id} · {record.ticket_title || 'Full outage'}</p>
+                              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${record.credit_applied_at ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
+                                {record.credit_applied_at ? 'Applied' : 'Pending review'}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-slate-600">{formatDowntimeDateTime(record.outage_start_at)} → {formatDowntimeDateTime(record.outage_restored_at)} · {formatDowntimeDuration(record.downtime_seconds)} downtime</p>
+                            <p className="mt-1 text-slate-600">Ticket status: <strong className="text-slate-800">{record.ticket_status || '—'}</strong>
+                              {Number(record.credited_days || 0) > 0 && <> · {record.credited_days} due-date day{Number(record.credited_days) === 1 ? '' : 's'} added ({formatDate(record.due_date_before)} → {formatDate(record.due_date_after)})</>}
+                            </p>
+                            {record.credit_applied_at && <p className="mt-1 text-[10px] text-slate-500">Credit applied {formatDowntimeDateTime(record.credit_applied_at)} by {record.credit_applied_by || 'staff'}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </section>

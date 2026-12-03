@@ -182,6 +182,9 @@ db.exec(`
     customer_feedback TEXT,
     closure_notes TEXT,
     ticket_closed_by TEXT,
+    is_full_outage INTEGER DEFAULT 0,
+    outage_start_at TEXT,
+    outage_restored_at TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
   CREATE TABLE IF NOT EXISTS ticket_customer_links (
@@ -195,6 +198,24 @@ db.exec(`
     group_id TEXT NOT NULL REFERENCES customer_groups(id) ON DELETE CASCADE,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY(ticket_id, group_id)
+  );
+  CREATE TABLE IF NOT EXISTS customer_downtime_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    subscription_period_key TEXT NOT NULL,
+    subscription_start_date DATE,
+    subscription_due_date DATE,
+    outage_start_at TEXT NOT NULL,
+    outage_restored_at TEXT NOT NULL,
+    downtime_seconds INTEGER NOT NULL DEFAULT 0,
+    credited_days INTEGER NOT NULL DEFAULT 0,
+    due_date_before DATE,
+    due_date_after DATE,
+    credit_applied_at DATETIME,
+    credit_applied_by TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(ticket_id, customer_id)
   );
   CREATE TABLE IF NOT EXISTS daily_teams (
     id TEXT PRIMARY KEY,
@@ -358,6 +379,9 @@ const migrateSpreadsheetColumns = () => {
   addColumn('tickets', 'customer_feedback', 'TEXT');
   addColumn('tickets', 'closure_notes', 'TEXT');
   addColumn('tickets', 'ticket_closed_by', 'TEXT');
+  addColumn('tickets', 'is_full_outage', 'INTEGER DEFAULT 0');
+  addColumn('tickets', 'outage_start_at', 'TEXT');
+  addColumn('tickets', 'outage_restored_at', 'TEXT');
 
   // Preserve sales/customer contact details and attach imported deployments to profiles.
   addColumn('sales_pipeline', 'customer_type', "TEXT DEFAULT 'FTTH'");
@@ -407,6 +431,9 @@ const migrateSpreadsheetColumns = () => {
     CREATE INDEX IF NOT EXISTS idx_ticket_customer_links_customer ON ticket_customer_links(customer_id);
     CREATE INDEX IF NOT EXISTS idx_ticket_scope_groups_group ON ticket_scope_groups(group_id);
     CREATE INDEX IF NOT EXISTS idx_tickets_scope_group_id ON tickets(scope_group_id);
+    CREATE INDEX IF NOT EXISTS idx_customer_downtime_customer_period
+      ON customer_downtime_records(customer_id, subscription_period_key, outage_start_at);
+    CREATE INDEX IF NOT EXISTS idx_customer_downtime_ticket ON customer_downtime_records(ticket_id);
     CREATE INDEX IF NOT EXISTS idx_legacy_import_rows_archive ON legacy_import_rows(archive_id, sheet_name);
     CREATE INDEX IF NOT EXISTS idx_legacy_customer_payments_customer ON legacy_customer_payments(customer_id, date_paid);
     CREATE INDEX IF NOT EXISTS idx_legacy_customer_support_customer ON legacy_customer_support_history(customer_id, event_date);

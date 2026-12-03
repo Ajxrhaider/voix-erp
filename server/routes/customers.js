@@ -5,6 +5,7 @@ import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { getPaymentReminderDays, notifyPaymentReceived, syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
 import { importLegacyFiles } from '../utils/dataMigration.js';
+import { getCustomerDowntimeHistory, getTicketDowntimeStats } from '../services/customerDowntime.js';
 import {
   CUSTOMER_GROUP_TYPES,
   getCustomerGroupPath,
@@ -219,7 +220,13 @@ router.get('/:id/profile', authenticateToken, (req, res) => {
         .all(ticket.id).map((row) => row.group_id);
       const effectiveGroupIds = groupIds.length ? groupIds : (ticket.scope_group_id ? [ticket.scope_group_id] : []);
       const groupPaths = effectiveGroupIds.map((groupId) => getCustomerGroupPath(groupId)).filter(Boolean);
-      return { ...ticket, scope_group_ids: effectiveGroupIds, scope_group_paths: groupPaths, scope_group_path: groupPaths.join('; ') };
+      return {
+        ...ticket,
+        ...getTicketDowntimeStats(ticket),
+        scope_group_ids: effectiveGroupIds,
+        scope_group_paths: groupPaths,
+        scope_group_path: groupPaths.join('; ')
+      };
     });
 
   const payments = db.prepare(`
@@ -248,8 +255,18 @@ router.get('/:id/profile', authenticateToken, (req, res) => {
     WHERE customer_id = ?
     ORDER BY coalesce(event_date, date(event_date_raw)) DESC, event_time DESC, id DESC
   `).all(customer.id);
+  const downtimeHistory = getCustomerDowntimeHistory(customer.id);
 
-  res.json({ customer, queries, payments, deployments, legacy_payments: legacyPayments, legacy_support: legacySupport });
+  res.json({
+    customer,
+    queries,
+    payments,
+    deployments,
+    legacy_payments: legacyPayments,
+    legacy_support: legacySupport,
+    downtime_records: downtimeHistory.records,
+    downtime_periods: downtimeHistory.periods
+  });
 });
 
 // Create a new customer profile manually.
