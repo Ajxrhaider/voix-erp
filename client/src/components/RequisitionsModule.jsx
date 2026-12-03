@@ -32,7 +32,7 @@ export default function RequisitionsModule() {
 
       <div className="lg:col-span-2 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
         <h3 className="font-bold text-slate-800 mb-4">Recent Requisitions</h3>
-        <div className="space-y-3">
+        <div className="erp-readable-list space-y-3">
           {requisitions.map(req => (
             <div key={req.id} className="flex items-center justify-between p-3 border rounded-lg bg-slate-50">
               <div>

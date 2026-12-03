@@ -90,7 +90,7 @@ export default function MarketerModule() {
           <h3 className="text-sm font-bold uppercase tracking-widest text-slate-400 flex items-center gap-2">
             <ClipboardCheck className="text-emerald-400 w-4 h-4" /> Active Pipeline
           </h3>
-          <div className="grid grid-cols-1 gap-4">
+          <div className="erp-readable-list grid grid-cols-1 gap-4">
             {surveyTickets.map(s => (
               <div key={s.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
                 <div className="flex justify-between items-center pb-2 border-b border-slate-850">

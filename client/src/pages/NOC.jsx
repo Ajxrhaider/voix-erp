@@ -41,7 +41,7 @@ export default function NOC() {
     >
       {errorMessage && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
       <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
-        <table className="w-full text-left text-sm">
+        <table className="erp-readable-table w-full text-left text-sm">
           <thead className="bg-slate-50 border-b">
             <tr>
               <th className="p-3">Ticket ID</th>

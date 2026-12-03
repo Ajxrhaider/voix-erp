@@ -170,7 +170,7 @@ export default function Fiber() {
     >
       {errorMessage && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
       {activeTab === 'teams' ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 w-full">
+        <div className="erp-readable-list grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 w-full">
           {teams.map(t => (
             <div key={t.id} className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm border-t-4 border-t-blue-500 relative flex flex-col justify-between">
               <div>
@@ -184,7 +184,7 @@ export default function Fiber() {
                 <div className="bg-slate-50 p-3 sm:p-4 rounded-lg border border-slate-200">
                   <p className="text-[10px] sm:text-xs font-bold text-slate-600 uppercase mb-2">Team Roster</p>
                   <p className="text-sm font-bold text-blue-700">⭐ {staff.find(s => s.id === t.leader_id)?.fullname || t.leader_id} (Lead)</p>
-                  <div className="text-xs sm:text-sm text-slate-700 mt-2 space-y-1">
+                  <div className="erp-readable-list text-xs sm:text-sm text-slate-700 mt-2 space-y-1">
                     {JSON.parse(t.member_ids || '[]').map(mId => <p key={mId}>• {staff.find(s => s.id === mId)?.fullname || mId}</p>)}
                   </div>
                 </div>
@@ -194,7 +194,7 @@ export default function Fiber() {
           {teams.length === 0 && <p className="text-slate-600 font-medium p-4">No field teams mobilized for today.</p>}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="erp-readable-list space-y-3">
           {fiberReports.map((report) => (
             <article key={report.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -382,7 +382,7 @@ export default function Fiber() {
                 </div>
                 <button type="button" onClick={addReportLeftover} disabled={!selectedReportWorkOrder} className="mt-2 w-full rounded-lg bg-blue-600 py-2 text-xs font-bold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">Add leftover</button>
                 {reportData.leftover_materials.length > 0 && (
-                  <ul className="mt-3 space-y-1 rounded-lg border border-slate-200 bg-white p-2">
+                  <ul className="erp-readable-list mt-3 space-y-1 rounded-lg border border-slate-200 bg-white p-2">
                     {reportData.leftover_materials.map((item, index) => (
                       <li key={`${item.itemId}-${index}`} className="flex items-center justify-between gap-2 py-1 text-xs">
                         <span className="font-semibold text-slate-800">{item.itemName} <span className="font-mono text-blue-800">×{item.qty}</span></span>

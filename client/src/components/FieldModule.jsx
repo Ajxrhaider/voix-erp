@@ -70,7 +70,7 @@ export default function FieldModule() {
 
         <div className="bg-slate-900 border border-slate-850 rounded-2xl p-6 shadow-sm">
           <h4 className="text-xs font-bold uppercase text-slate-400 mb-3 font-mono">Live Warehouse Stock Check</h4>
-          <div className="grid grid-cols-2 gap-3 text-xs">
+          <div className="erp-readable-list grid grid-cols-2 gap-3 text-xs">
             {inventory.map((inv) => (
               <div key={inv.id} className="bg-slate-955 p-2 rounded border border-slate-850">
                 <span className="text-slate-500 text-[10px] truncate block">{inv.item}</span>
@@ -90,7 +90,7 @@ export default function FieldModule() {
             <p>No pending Work Orders for this squad.</p>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="erp-readable-list space-y-4">
             {teamWOs.map(wo => (
               <div key={wo.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-md space-y-4">
                 <div className="flex justify-between items-start pb-3 border-b border-slate-855">
@@ -103,7 +103,7 @@ export default function FieldModule() {
 
                 <div>
                   <span className="text-[10px] text-amber-500 uppercase font-mono block mb-2 font-bold">Materials Allocated:</span>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="erp-readable-list grid grid-cols-2 gap-2">
                     {wo.materialsRequired.map((mat, idx) => (
                       <div key={idx} className="bg-slate-955 p-2 rounded border border-slate-855 flex justify-between text-xs">
                         <span className="text-slate-400 truncate max-w-[120px]" title={mat.item}>{mat.item}</span>

@@ -82,7 +82,7 @@ export default function Dashboard() {
         {hasRole(['HOD Fiber', 'Fiber']) && (
           <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
             <h3 className="font-bold text-lg text-slate-900 mb-4 border-b pb-2">My Field Assignments</h3>
-            <div className="space-y-2">
+            <div className="erp-readable-list space-y-2">
               {(workOrders || []).filter(w => w.status === 'Assigned' || w.status === 'On Site').length === 0 ? (
                 <p className="text-sm text-slate-500">No active splicing jobs assigned to your team today.</p>
               ) : (

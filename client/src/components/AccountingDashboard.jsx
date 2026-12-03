@@ -90,7 +90,7 @@ export default function AccountingDashboard() {
             <h3 className="font-bold text-white uppercase tracking-wider border-b border-slate-800 pb-2 text-[11px] flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-teal-400" /> Pending Requisition Review Array
             </h3>
-            <div className="pt-3 flex-1 overflow-y-auto pr-1 space-y-2">
+            <div className="erp-readable-list pt-3 flex-1 overflow-y-auto pr-1 space-y-2">
               {requisitions.filter(r => r.status === 'Pending').map(req => (
                 <div key={req.id} className="bg-slate-950 border border-slate-850 rounded-lg p-3 flex justify-between items-center">
                   <div>
@@ -111,7 +111,7 @@ export default function AccountingDashboard() {
              <h3 className="font-bold text-white uppercase tracking-wider border-b border-slate-800 pb-2 text-[11px] flex items-center gap-1.5">
               <Box className="w-4 h-4 text-emerald-400" /> Global Inventory State
             </h3>
-            <div className="pt-3 grid grid-cols-2 md:grid-cols-4 gap-3 max-h-48 overflow-y-auto pr-1">
+            <div className="erp-readable-list pt-3 grid grid-cols-2 md:grid-cols-4 gap-3 max-h-48 overflow-y-auto pr-1">
               {inventory.map(item => (
                 <div key={item.id} className="bg-slate-950 border border-slate-850 rounded p-2 text-center">
                   <p className="font-mono text-[9px] text-slate-500 mb-1">{item.id}</p>

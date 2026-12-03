@@ -1,0 +1,4 @@
+﻿Customer Name,Voix Number,Service Type,Service Plan,Payment Schedule,Amount Payable,Amount Paid,Outstanding Balance,Last Payment Date,Next Due Date,Account Status,Email Address,Phone Number,Physical Address,IP Address,MAC Address,Estate Name
+SYNTHETIC ALPHA,VN-DEMO-0001,FTTH,Home 50 Mbps,Monthly,15000,0,15000,01/11/2026,01/12/2026,Suspended,alpha@example.test,,"TEST-ONLY Plot 01, Demo Estate",192.0.2.11,02:00:00:00:00:11,TEST ESTATE
+SYNTHETIC BETA,VN-DEMO-0002,FTTH,Home 100 Mbps,Monthly,20000,20000,0,11/11/2026,11/12/2026,Active,beta@example.test,,"TEST-ONLY Plot 02, Demo Estate",192.0.2.12,02:00:00:00:00:12,TEST ESTATE
+SYNTHETIC BUSINESS,VN-C-DEMO-0001,Enterprise,Business 50 Mbps,Quarterly,80000,80000,0,01/11/2026,01/02/2027,Active,business@example.test,,"TEST-ONLY Suite 01, Demo Business Park",192.0.2.13,02:00:00:00:00:13,TEST BUSINESS PARK

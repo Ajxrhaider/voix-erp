@@ -87,7 +87,7 @@ export default function Deployments() {
       )}
 
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto custom-scrollbar w-full">
-        <table className="w-full text-left text-sm min-w-[1050px]">
+        <table className="erp-readable-table w-full text-left text-sm min-w-[1050px]">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
               <th className="p-3 whitespace-nowrap text-slate-900 font-bold">Customer Name</th>

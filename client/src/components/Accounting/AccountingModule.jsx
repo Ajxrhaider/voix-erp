@@ -89,7 +89,7 @@ export default function AccountingModule() {
 
       <div className="md:col-span-2 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
         <h3 className="font-bold text-slate-800 mb-4">Finance & Requisition Ledger</h3>
-        <div className="space-y-3">
+        <div className="erp-readable-list space-y-3">
           {requisitions.length === 0 ? (
             <p className="text-sm text-slate-500">No active requisitions.</p>
           ) : (

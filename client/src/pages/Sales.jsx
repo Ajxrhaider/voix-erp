@@ -54,7 +54,7 @@ export default function Sales() {
       {errorMessage && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
 
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto custom-scrollbar w-full">
-        <table className="w-full text-left text-sm min-w-[900px]">
+        <table className="erp-readable-table w-full text-left text-sm min-w-[900px]">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
               <th className="p-3 text-slate-900 font-bold">Deal ID</th>

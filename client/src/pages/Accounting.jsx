@@ -330,7 +330,7 @@ export default function Accounting() {
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden w-full">
           {receiptError && <p role="alert" className="border-b border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-900">{receiptError}</p>}
           <div className="overflow-x-auto custom-scrollbar w-full">
-            <table className="w-full text-left text-xs border-collapse font-mono min-w-[1100px]">
+            <table className="erp-readable-table w-full text-left text-xs border-collapse font-mono min-w-[1100px]">
               <thead>
                 <tr className="bg-slate-900 text-white font-sans text-[11px]">
                   <th className="p-2.5 border-r border-slate-800">Date</th><th className="p-2.5 border-r border-slate-800">Invoice #</th><th className="p-2.5 border-r border-slate-800">Customer Name</th><th className="p-2.5 text-center border-r border-slate-800">Type</th><th className="p-2.5 border-r border-slate-800">Category</th><th className="p-2.5 text-right bg-slate-800 border-r border-slate-800">Gross (₦)</th><th className="p-2.5 text-center border-r border-slate-800">VAT Status</th><th className="p-2.5 text-right bg-amber-950/60 border-r border-slate-800">7.5% VAT (₦)</th><th className="p-2.5 text-right bg-emerald-950/60 border-r border-slate-800">Net Revenue (₦)</th><th className="p-2.5 text-center border-r border-slate-800">Next Due</th><th className="p-2.5">Received By</th>{canDownloadReceipts && <th className="p-2.5">Receipt</th>}
@@ -378,7 +378,7 @@ export default function Accounting() {
       {activeTab === 'due-register' && (
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden w-full">
           <div className="overflow-x-auto custom-scrollbar w-full">
-            <table className="w-full text-left text-sm border-collapse min-w-[700px]">
+            <table className="erp-readable-table w-full text-left text-sm border-collapse min-w-[700px]">
               <thead>
                 <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-xs">
                   <th className="p-3">Customer Name</th><th className="p-3">Type</th><th className="p-3">Particulars</th><th className="p-3 font-mono">Next Due Date</th><th className="p-3 text-center">Status</th><th className="p-3 text-right">Last Gross Paid</th>
@@ -430,7 +430,7 @@ export default function Accounting() {
                 ))}
               </div>
               <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                <table className="w-full min-w-[850px] text-left text-xs">
+                <table className="erp-readable-table w-full min-w-[850px] text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600">
                     <tr>
                       <th className="p-3 font-bold">Customer / Voix No.</th>
@@ -474,7 +474,7 @@ export default function Accounting() {
             </select>
           </div>
           <div className="overflow-x-auto custom-scrollbar w-full">
-            <table className="w-full text-left text-sm border-collapse min-w-[700px]">
+            <table className="erp-readable-table w-full text-left text-sm border-collapse min-w-[700px]">
               <thead>
                 <tr className="bg-slate-100 text-slate-800 font-bold border-y border-slate-200 text-xs">
                   <th className="p-3">Stream Category</th><th className="p-3 text-center">Count</th><th className="p-3 text-right">Gross Total (₦)</th><th className="p-3 text-right text-amber-800">7.5% VAT (₦)</th><th className="p-3 text-right font-black">Net Income (₦)</th><th className="p-3 text-right">% Share</th>

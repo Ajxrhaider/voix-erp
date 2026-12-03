@@ -58,14 +58,14 @@ export default function Inventory() {
       {pendingIssuances.length > 0 && hasRole(['Inventory', 'Management', 'GM', 'Dev']) && (
         <div className="mb-6 bg-blue-50 border border-blue-200 rounded-xl p-4 sm:p-5 w-full">
           <h3 className="font-bold text-blue-900 mb-3 flex items-center gap-2"><ArrowRightSquare className="w-5 h-5"/> Pending Material Issuances</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
+          <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
             {pendingIssuances.map(req => (
               <div key={req.id} className="bg-white p-4 rounded-lg shadow-sm border border-blue-200 flex flex-col sm:flex-row justify-between gap-4">
                 <div className="w-full overflow-hidden">
                   <p className="font-mono text-xs font-bold text-slate-600 mb-1">{req.id}</p>
                   <p className="font-bold text-slate-900 text-sm leading-tight">{req.purpose}</p>
                   {req.work_order_id && <p className="text-xs font-bold text-blue-800 mt-1">Linked WO: {req.work_order_id}</p>}
-                  <ul className="mt-2 text-[11px] sm:text-xs font-mono text-slate-800 bg-slate-50 p-2 rounded w-full overflow-x-auto custom-scrollbar whitespace-nowrap border border-slate-200">
+                  <ul className="erp-readable-list mt-2 text-[11px] sm:text-xs font-mono text-slate-800 bg-slate-50 p-2 rounded w-full overflow-x-auto custom-scrollbar whitespace-nowrap border border-slate-200">
                     {JSON.parse(req.materials_list || '[]').map((m, i) => <li key={i} className="mb-1 font-bold">• {m.qty}x {m.itemName}</li>)}
                   </ul>
                 </div>
@@ -79,7 +79,7 @@ export default function Inventory() {
       )}
 
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto custom-scrollbar w-full">
-        <table className="w-full text-left text-sm min-w-[600px]">
+        <table className="erp-readable-table w-full text-left text-sm min-w-[600px]">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
               <th className="p-3 text-slate-900 font-bold">Item ID</th>

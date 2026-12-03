@@ -21,7 +21,7 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen }) {
     { name: 'Accounting', path: '/accounting', roles: ['Accounting', 'Management', 'GM', 'Dev'] },
     { name: 'HR Directory', path: '/hr', roles: ['HR', 'Management', 'GM', 'Dev'] },
     { name: 'Management', path: '/management', roles: ['Management', 'GM', 'Dev'] },
-    { name: 'IT Admin', path: '/admin', roles: ['Dev', 'Management'] },
+    { name: 'IT Admin', path: '/admin', roles: ['Admin', 'Dev', 'Management', 'GM'] },
   ];
 
   const allowedLinks = allNavItems.filter(item => 

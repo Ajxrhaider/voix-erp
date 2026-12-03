@@ -49,7 +49,7 @@ export default function GMDeskModule() {
         {/* Requisitions */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
           <h3 className="text-base font-bold text-white mb-4">Requisition Approvals</h3>
-          <div className="space-y-3 max-h-[350px] overflow-y-auto">
+          <div className="erp-readable-list space-y-3 max-h-[350px] overflow-y-auto">
             {requisitions.map(r => (
               <div key={r.id} className="bg-slate-950 p-4 rounded-xl border border-slate-850">
                 <div className="flex justify-between text-xs">
@@ -74,7 +74,7 @@ export default function GMDeskModule() {
         {/* Daily Reports */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
           <h3 className="text-base font-bold text-white mb-4">Daily Activity Logs</h3>
-          <div className="space-y-3 max-h-[350px] overflow-y-auto">
+          <div className="erp-readable-list space-y-3 max-h-[350px] overflow-y-auto">
             {dailyReports.map(rep => (
               <div key={rep.id} className="bg-slate-950 p-4 rounded-xl border border-slate-850 space-y-2 text-xs">
                 <div className="flex justify-between text-[10px] text-slate-500">

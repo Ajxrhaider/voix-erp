@@ -122,7 +122,7 @@ export default function CRMModule() {
           {/* Profiles selector */}
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 max-h-[600px] overflow-y-auto">
             <h3 className="text-xs font-bold font-mono tracking-widest text-slate-400 mb-3">CRM CORE INDEX</h3>
-            <div className="space-y-2">
+            <div className="erp-readable-list space-y-2">
               {customers.map(c => (
                 <div
                   key={c.id}
@@ -195,7 +195,7 @@ export default function CRMModule() {
       {crmSubTab === 'queries' && (
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 overflow-x-auto">
           <h3 className="font-bold text-sm text-teal-400 mb-4 font-mono">UNIFIED SLA WORKSPACE MATRIX</h3>
-          <table className="w-full text-xs text-left text-slate-300">
+          <table className="erp-readable-table w-full text-xs text-left text-slate-300">
             <thead className="bg-slate-950 text-slate-400 uppercase font-mono text-[10px] border-b border-slate-800">
               <tr>
                 <th className="p-3">Ticket No</th>
@@ -231,7 +231,7 @@ export default function CRMModule() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 lg:col-span-1">
             <h3 className="text-xs font-mono font-bold text-slate-400 mb-3">PROVISIONING WORKLISTS</h3>
-            <div className="space-y-2">
+            <div className="erp-readable-list space-y-2">
               {deployments.map(d => (
                 <div key={d.id} onClick={() => setActiveDeploy(d)} className={`p-3 border rounded-lg cursor-pointer transition-all ${activeDeploy?.id === d.id ? 'bg-teal-950/40 border-teal-500' : 'bg-slate-950 border-slate-800'}`}>
                   <h4 className="font-bold text-xs text-white">{d.customer}</h4>

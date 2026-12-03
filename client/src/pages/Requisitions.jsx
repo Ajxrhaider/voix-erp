@@ -104,7 +104,7 @@ export default function Requisitions() {
       }
     >
       {errorMessage && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
+      <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
         {activeReqs.map(req => (
           <div key={req.id} className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm w-full overflow-hidden flex flex-col justify-between hover:shadow-md transition">
             <div className="flex flex-col sm:flex-row justify-between items-start gap-3 w-full">
@@ -119,7 +119,7 @@ export default function Requisitions() {
                 {req.type === 'Cash' && <p className="font-mono font-bold text-emerald-800 mt-2 text-lg sm:text-base">₦{req.amount.toLocaleString()}</p>}
                 
                 {req.type === 'Materials' && (
-                  <div className="mt-2 bg-slate-50 p-2 sm:p-2.5 rounded-lg text-[11px] sm:text-xs font-mono text-slate-900 border border-slate-200 overflow-x-auto custom-scrollbar w-full whitespace-nowrap">
+                  <div className="erp-readable-list mt-2 bg-slate-50 p-2 sm:p-2.5 rounded-lg text-[11px] sm:text-xs font-mono text-slate-900 border border-slate-200 overflow-x-auto custom-scrollbar w-full whitespace-nowrap">
                     {JSON.parse(req.materials_list || '[]').map((m, i) => <span key={i} className="mr-3 inline-block font-bold bg-white px-2 py-1 rounded border border-slate-200 shadow-sm text-slate-900">• {m.qty}x {m.itemName}</span>)}
                   </div>
                 )}
@@ -186,7 +186,7 @@ export default function Requisitions() {
                     </div>
                     <button type="button" onClick={handleAddMaterial} className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-2 text-xs font-bold text-white hover:bg-blue-500"><PackagePlus className="h-4 w-4" /> Add item</button>
                     {formData.materials_list.length > 0 && (
-                      <ul className="mt-3 space-y-1 rounded-lg border border-slate-200 bg-white p-2">
+                      <ul className="erp-readable-list mt-3 space-y-1 rounded-lg border border-slate-200 bg-white p-2">
                         {formData.materials_list.map((item, index) => (
                           <li key={`${item.itemId}-${index}`} className="flex items-center justify-between gap-2 border-b border-slate-100 py-1.5 text-xs last:border-0">
                             <span className="font-semibold text-slate-800">{item.itemName} <span className="font-mono text-blue-800">×{item.qty}</span></span>

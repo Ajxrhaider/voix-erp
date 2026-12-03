@@ -121,7 +121,7 @@ export default function NOCDashboard() {
           </form>
 
           {/* Active Work Orders Grid */}
-          <div className="pt-4 border-t border-slate-800 flex-1 overflow-y-auto max-h-80 pr-1 space-y-2">
+          <div className="erp-readable-list pt-4 border-t border-slate-800 flex-1 overflow-y-auto max-h-80 pr-1 space-y-2">
             {workOrders.map(wo => (
               <div key={wo.id} className="bg-slate-950 border border-slate-850 rounded-lg p-3 flex justify-between items-center hover:border-slate-700 transition">
                 <div>

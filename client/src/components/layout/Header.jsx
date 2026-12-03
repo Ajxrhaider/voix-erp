@@ -85,7 +85,7 @@ export default function Header({ setIsMobileMenuOpen }) {
                   </button>
                 )}
               </div>
-              <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
+              <div className="erp-readable-list max-h-96 overflow-y-auto divide-y divide-slate-100">
                 {notifications.length === 0 ? (
                   <p className="px-4 py-8 text-center text-sm text-slate-500">You’re all caught up.</p>
                 ) : notifications.map((notification) => (

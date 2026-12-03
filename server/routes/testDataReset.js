@@ -1,0 +1,64 @@
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import db from '../db.js';
+import { authenticateToken, requireRoles } from './auth.js';
+import { isTestDataResetEnabled, resetTestDataPreservingUsers } from '../services/testDataReset.js';
+
+const router = express.Router();
+const RESET_CONFIRMATION = 'WIPE TEST DATA';
+const CAN_RESET = ['Admin', 'Dev', 'Management', 'GM'];
+
+router.get('/status', authenticateToken, requireRoles(CAN_RESET), (_req, res) => {
+  const enabled = isTestDataResetEnabled();
+  res.json({
+    enabled,
+    freshAdminResetEnabled: false,
+    confirmationText: RESET_CONFIRMATION,
+    message: enabled
+      ? 'Test-data reset is enabled for this development/test/staging environment.'
+      : 'Test-data reset is disabled. Use APP_ENV=testing/staging on a production-mode test service (or development/test/testing on a non-production runtime) and set ENABLE_TEST_DATA_RESET=true.'
+  });
+});
+
+router.post('/wipe', authenticateToken, requireRoles(CAN_RESET), (req, res) => {
+  if (!isTestDataResetEnabled()) {
+    return res.status(403).json({ message: 'Test-data reset is disabled for this environment.' });
+  }
+
+  const confirmationText = String(req.body?.confirmationText || '');
+  const currentPassword = String(req.body?.currentPassword || '');
+  if (confirmationText !== RESET_CONFIRMATION) {
+    return res.status(400).json({ message: `Type ${RESET_CONFIRMATION} exactly to confirm.` });
+  }
+  if (!currentPassword) return res.status(400).json({ message: 'Enter your current password to confirm the reset.' });
+
+  const actor = db.prepare('SELECT password, roles, is_active FROM users WHERE id = ?').get(req.user.id);
+  let actorRoles = [];
+  try {
+    actorRoles = JSON.parse(actor?.roles || '[]');
+  } catch {
+    actorRoles = [];
+  }
+  const hasCurrentResetRole = actorRoles.some((role) => CAN_RESET.includes(role));
+  if (!actor || !actor.is_active || !hasCurrentResetRole) {
+    return res.status(403).json({ message: 'Your account no longer has permission to reset test data.' });
+  }
+  if (!bcrypt.compareSync(currentPassword, actor.password)) {
+    return res.status(401).json({ message: 'Current password is incorrect.' });
+  }
+
+  try {
+    const result = resetTestDataPreservingUsers();
+    return res.json({
+      message: 'Test data was cleared. User accounts and roles were preserved; all existing sessions were revoked.',
+      ...result,
+      encryptedBackupFilesPreserved: true,
+      freshAdminResetEnabled: false
+    });
+  } catch (error) {
+    console.error('Test-data reset failed:', error.message);
+    return res.status(500).json({ message: 'The test-data reset failed; no partial reset was committed.' });
+  }
+});
+
+export default router;
