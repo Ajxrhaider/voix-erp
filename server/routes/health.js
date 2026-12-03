@@ -8,6 +8,7 @@ export function createHealthRouter(database) {
     res.json({
       status: 'ok',
       service: 'voix-erp-api',
+      uptimeSeconds: Math.floor(process.uptime()),
       time: new Date().toISOString(),
       requestId: req.requestId || null
     });
@@ -20,6 +21,7 @@ export function createHealthRouter(database) {
       return res.json({
         status: 'ready',
         service: 'voix-erp-api',
+        uptimeSeconds: Math.floor(process.uptime()),
         checks: { database: 'ok' },
         time: new Date().toISOString(),
         requestId: req.requestId || null
@@ -28,6 +30,7 @@ export function createHealthRouter(database) {
       return res.status(503).json({
         status: 'not_ready',
         service: 'voix-erp-api',
+        uptimeSeconds: Math.floor(process.uptime()),
         checks: { database: 'unavailable' },
         requestId: req.requestId || null
       });

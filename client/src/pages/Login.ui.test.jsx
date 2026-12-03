@@ -1,0 +1,83 @@
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { AppContext } from '../context/AppContext.jsx';
+import Login from './Login.jsx';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderLogin(login = vi.fn()) {
+  render(
+    <AppContext.Provider value={{ login }}>
+      <Login />
+    </AppContext.Provider>
+  );
+  return login;
+}
+
+function fillCredentials() {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Username' }), { target: { value: 'staff-user' } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'synthetic-password' } });
+}
+
+describe('sign-in flow', () => {
+  it('prevents duplicate submissions while pending and stores a successful session', async () => {
+    let resolveLogin;
+    const fetchMock = vi.fn(() => new Promise((resolve) => { resolveLogin = resolve; }));
+    vi.stubGlobal('fetch', fetchMock);
+    const login = renderLogin();
+    fillCredentials();
+
+    const form = screen.getByRole('button', { name: 'Sign In' }).closest('form');
+    fireEvent.submit(form);
+    expect(await screen.findByRole('button', { name: 'Signing in…' })).toBeTruthy();
+    fireEvent.submit(form);
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      resolveLogin({
+        ok: true,
+        status: 200,
+        json: async () => ({ token: 'synthetic-session-token', user: { id: 'EMP-UI-LOGIN' } })
+      });
+    });
+    await waitFor(() => expect(login).toHaveBeenCalledWith(
+      'synthetic-session-token',
+      { id: 'EMP-UI-LOGIN' }
+    ));
+  });
+
+  it('shows a retry countdown and request reference after the server rate-limits sign-in', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: false,
+      status: 429,
+      headers: { get: (name) => name.toLowerCase() === 'retry-after' ? '25' : null },
+      json: async () => ({
+        message: 'Too many sign-in attempts. Try again shortly.',
+        retryAfterSeconds: 25,
+        requestId: 'request-test-123'
+      })
+    })));
+    renderLogin();
+    fillCredentials();
+    fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form'));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Reference: request-test-123');
+    const retryButton = screen.getByRole('button', { name: 'Try again in 25s' });
+    expect(retryButton.disabled).toBe(true);
+    expect(screen.getByLabelText('Username').disabled).toBe(true);
+  });
+
+  it('gives a connection-specific message when the API cannot be reached', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    renderLogin();
+    fillCredentials();
+    fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form'));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('Unable to reach the Voix ERP API.');
+  });
+});

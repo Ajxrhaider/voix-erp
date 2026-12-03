@@ -1,11 +1,14 @@
 import express from 'express';
+import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import db, { generateId } from '../db.js';
 import { canViewCustomerPaymentNotifications, syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
+import { loginRateLimiter } from '../middleware/loginRateLimit.js';
 
 const router = express.Router();
 const SESSION_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+const DUMMY_LOGIN_PASSWORD_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), 10);
 const CAN_VIEW_STAFF_DIRECTORY = ['HR', 'Management', 'GM', 'Dev'];
 const CAN_LOOKUP_STAFF = [...CAN_VIEW_STAFF_DIRECTORY, 'HOD Fiber', 'Fiber', 'NOC', 'HOD NOC'];
 const VALID_STAFF_ROLES = new Set([
@@ -80,31 +83,45 @@ export const requireRoles = (allowedRoles = []) => {
   };
 };
 
-router.post('/login', (req, res) => {
-  const { username, password } = req.body;
-  if (!username || !password) return res.status(400).json({ message: 'Username and password required' });
+router.post('/login', loginRateLimiter.middleware, async (req, res, next) => {
+  const { username, password } = req.body || {};
+  if (typeof username !== 'string' || typeof password !== 'string'
+    || !username.trim() || !password) {
+    return res.status(400).json({ message: 'Username and password required' });
+  }
+  if (username.length > 128 || password.length > 1024) {
+    return res.status(400).json({ message: 'Username or password is too long.' });
+  }
 
-  const user = db.prepare(`SELECT * FROM users WHERE username = ? OR id = ?`).get(username, username);
-  if (!user || !bcrypt.compareSync(password, user.password)) return res.status(401).json({ message: 'Invalid credentials' });
-  if (!user.is_active) return res.status(403).json({ message: 'Profile is deactivated. Contact HR.' });
+  try {
+    const normalizedUsername = username.trim();
+    const user = db.prepare('SELECT * FROM users WHERE username = ? OR id = ?')
+      .get(normalizedUsername.toLowerCase(), normalizedUsername);
+    const passwordMatches = await bcrypt.compare(password, user?.password || DUMMY_LOGIN_PASSWORD_HASH);
+    if (!user || !passwordMatches) return res.status(401).json({ message: 'Invalid credentials' });
+    if (!user.is_active) return res.status(403).json({ message: 'Profile is deactivated. Contact HR.' });
 
-  const rolesArray = JSON.parse(user.roles || '[]');
-  const sessionId = generateId('auth_session', 'SES');
-  const now = Date.now();
-  db.prepare('DELETE FROM user_sessions WHERE revoked_at IS NOT NULL OR last_activity_ms < ?')
-    .run(now - (30 * 24 * 60 * 60 * 1000));
-  db.prepare('INSERT INTO user_sessions (id, user_id, last_activity_ms) VALUES (?, ?, ?)')
-    .run(sessionId, user.id, now);
-  const token = jwt.sign({
-    id: user.id,
-    username: user.username,
-    roles: rolesArray,
-    fullname: user.fullname,
-    department: user.department,
-    sid: sessionId
-  }, JWT_SECRET, { expiresIn: '24h' });
+    const rolesArray = JSON.parse(user.roles || '[]');
+    const sessionId = generateId('auth_session', 'SES');
+    const now = Date.now();
+    db.prepare('DELETE FROM user_sessions WHERE revoked_at IS NOT NULL OR last_activity_ms < ?')
+      .run(now - (30 * 24 * 60 * 60 * 1000));
+    db.prepare('INSERT INTO user_sessions (id, user_id, last_activity_ms) VALUES (?, ?, ?)')
+      .run(sessionId, user.id, now);
+    const token = jwt.sign({
+      id: user.id,
+      username: user.username,
+      roles: rolesArray,
+      fullname: user.fullname,
+      department: user.department,
+      sid: sessionId
+    }, JWT_SECRET, { expiresIn: '24h' });
 
-  res.json({ token, user: { id: user.id, username: user.username, fullname: user.fullname, email: user.email, roles: rolesArray, department: user.department } });
+    loginRateLimiter.clearAttempts(req);
+    return res.json({ token, user: { id: user.id, username: user.username, fullname: user.fullname, email: user.email, roles: rolesArray, department: user.department } });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 router.post('/activity', authenticateToken, (req, res) => {

@@ -2,6 +2,7 @@ import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { Bell, CheckCheck, LogOut, User, Menu } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AppContext } from '../../context/AppContext';
+import ServiceStatus from './ServiceStatus.jsx';
 
 export default function Header({ setIsMobileMenuOpen }) {
   const { user, logout, authFetch } = useContext(AppContext);
@@ -55,7 +56,8 @@ export default function Header({ setIsMobileMenuOpen }) {
         <h2 className="text-lg font-bold text-slate-800 hidden sm:block">Portal Overview</h2>
       </div>
 
-      <div className="flex items-center gap-4 sm:gap-6">
+      <div className="flex items-center gap-3 sm:gap-6">
+        <ServiceStatus />
         <div className="relative">
           <button
             type="button"

@@ -1,0 +1,65 @@
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import ServiceStatus from './ServiceStatus.jsx';
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function healthResponse({ ok = true, status = 'ready', uptimeSeconds = 3600 } = {}) {
+  return {
+    ok,
+    json: async () => ({ status, uptimeSeconds })
+  };
+}
+
+describe('API readiness indicator', () => {
+  it('shows API and database readiness with uptime details', async () => {
+    const fetchMock = vi.fn(async () => healthResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    render(<ServiceStatus />);
+
+    const indicator = await screen.findByRole('status', { name: 'API status: API ready' });
+    expect(indicator.getAttribute('data-status')).toBe('ready');
+    expect(indicator.getAttribute('title')).toContain('API uptime: 1h 0m');
+    expect(fetchMock).toHaveBeenCalledWith('/health/ready', expect.objectContaining({ cache: 'no-store' }));
+  });
+
+  it('distinguishes a responding but unready service from a network failure', async () => {
+    const degradedFetch = vi.fn(async () => healthResponse({ ok: false, status: 'not_ready' }));
+    vi.stubGlobal('fetch', degradedFetch);
+    render(<ServiceStatus />);
+    expect(await screen.findByRole('status', { name: 'API status: API degraded' })).toBeTruthy();
+
+    cleanup();
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network unavailable'); }));
+    render(<ServiceStatus />);
+    expect(await screen.findByRole('status', { name: 'API status: API unreachable' })).toBeTruthy();
+  });
+
+  it('times out a stalled readiness check and aborts the request', async () => {
+    let requestSignal;
+    const fetchMock = vi.fn((_url, options) => {
+      requestSignal = options.signal;
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.useFakeTimers();
+    const { unmount } = render(<ServiceStatus />);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_000);
+    });
+
+    expect(screen.getByRole('status', { name: 'API status: API unreachable' })).toBeTruthy();
+    expect(requestSignal.aborted).toBe(true);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

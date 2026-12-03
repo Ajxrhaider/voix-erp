@@ -16,7 +16,7 @@ cp .env.example .env
 npm run dev
 ```
 
-The client runs on `http://localhost:5173`; Vite proxies `/api` and Socket.IO to the local API on port `5000`. The Vite build is produced in the repository `dist/` folder:
+The client runs on `http://localhost:5173`; Vite proxies `/api`, `/health`, and Socket.IO to the local API on port `5000`. The Vite build is produced in the repository `dist/` folder:
 
 ```bash
 npm run build
@@ -34,7 +34,7 @@ Authenticated sessions expire after **10 minutes without user activity**. Activi
 
 ## UI feedback and API diagnostics
 
-The client uses non-blocking, screen-reader-announced toasts for action results and an accessible confirmation dialog for important/destructive actions. An application-level error boundary provides a safe recovery screen if a route or lazy-loaded module fails to render. Every backend response includes an `X-Request-ID`; unhandled errors and unknown-route 404 responses also include `requestId` in their JSON body. Server logs avoid writing request bodies and raw error details. Unknown routes return a consistent JSON 404. `GET /health` reports process liveness and `GET /health/ready` checks the SQLite connection for deployment readiness; both are non-cacheable and readiness failures do not expose database paths or driver errors.
+The client uses non-blocking, screen-reader-announced toasts for action results and an accessible confirmation dialog for important/destructive actions. An application-level error boundary provides a safe recovery screen if a route or lazy-loaded module fails to render. The signed-in header polls API/database readiness and indicates when the service is degraded or unreachable. Sign-in prevents duplicate submissions, provides a retry countdown when throttled, and shows request references for support. The backend limits sign-in attempts to 50 per IP and 10 per IP/account pair within 15 minutes; the in-memory limiter is per API instance, so multi-instance deployments should use a shared store. Every backend response includes an `X-Request-ID`; unhandled errors and unknown-route 404 responses also include `requestId` in their JSON body. Server logs avoid writing request bodies and raw error details. Unknown routes return a consistent JSON 404. `GET /health` reports liveness and process uptime; `GET /health/ready` checks the SQLite connection and uptime for deployment readiness. Both endpoints are non-cacheable and readiness failures do not expose database paths or driver errors.
 
 ## Deployment settings
 
@@ -52,6 +52,7 @@ The client uses non-blocking, screen-reader-announced toasts for action results 
 - Build command: `npm ci`
 - Start command: `npm start`
 - Set `NODE_ENV=production`, `JWT_SECRET` to a unique secret, `FRONTEND_URL` to the Vercel origin, and `PAYMENT_DUE_NOTICE_DAYS` to the desired reminder window (defaults to 7 days).
+- `TRUST_PROXY_HOPS` controls how many reverse proxies Express trusts for client IPs; it defaults to 1 in production and 0 otherwise. Set it to match the actual API network path so login throttling uses the client address without trusting spoofed forwarding headers.
 - Set `INITIAL_ADMIN_PASSWORD` before the first start if the database is empty; then change it through the account controls.
 - `DB_PATH` can point SQLite at a mounted persistent disk, for example `/var/data/voix_erp_production.db`.
 
