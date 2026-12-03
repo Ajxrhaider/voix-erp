@@ -519,6 +519,8 @@ export default function Customers() {
           loading={profileLoading}
           onClose={() => { setActiveProfile(null); setProfileData(null); }}
           onRecordPayment={openPaymentModal}
+          authFetch={authFetch}
+          hasRole={hasRole}
         />
       )}
 

@@ -1,11 +1,11 @@
-export const sendEmail = async (to, subject, text) => {
-  if (!to) return; 
+export const sendEmail = async (to, subject, text, attachments = []) => {
+  if (!to) return false;
 
   if (!process.env.SMTP_HOST || !process.env.SMTP_USER) {
     console.log(`\n--- [OFFLINE EMAIL STUB] ---`);
     console.log(`To: ${to}\nSubject: ${subject}\nMessage: ${text}`);
     console.log(`----------------------------\n`);
-    return;
+    return false;
   }
 
   try {
@@ -24,10 +24,13 @@ export const sendEmail = async (to, subject, text) => {
       from: `"Voix ERP" <${process.env.SMTP_FROM || process.env.SMTP_USER}>`,
       to,
       subject,
-      text
+      text,
+      ...(attachments.length ? { attachments } : {})
     });
     console.log(`[Email Sent] ${subject} -> ${to}`);
+    return true;
   } catch (error) {
-    console.error(`[Email Failed] Ensure nodemailer is installed (npm install nodemailer): ${error.message}`);
+    console.error(`[Email Failed] ${error.message}`);
+    return false;
   }
 };

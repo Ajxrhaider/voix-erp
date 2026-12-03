@@ -261,7 +261,7 @@ export function previewTicketDowntimeCredits(ticketId) {
   return buildPreview();
 }
 
-export function applyTicketDowntimeCredits(ticketId, appliedBy) {
+export function applyTicketDowntimeCredits(ticketId, appliedBy, appliedByUserId = null) {
   const applyCredits = db.transaction(() => {
     const state = getCreditableTicket(ticketId);
     if (state.notFound || state.invalid) return state;
@@ -288,7 +288,9 @@ export function applyTicketDowntimeCredits(ticketId, appliedBy) {
       };
     }
 
-    const updateCustomerDueDate = db.prepare('UPDATE customers SET next_due_date = ? WHERE id = ?');
+    const updateCustomerDueDate = db.prepare(`
+      UPDATE customers SET next_due_date = ?, updated_by_user_id = ?, updated_by_label = ? WHERE id = ?
+    `);
     const markPeriodReviewed = db.prepare(`
       UPDATE customer_downtime_records
       SET credit_applied_at = coalesce(credit_applied_at, CURRENT_TIMESTAMP),
@@ -304,7 +306,7 @@ export function applyTicketDowntimeCredits(ticketId, appliedBy) {
 
     for (const { record, customer, credit } of calculated) {
       if (!customer || !credit) continue;
-      if (credit.days_to_add > 0) updateCustomerDueDate.run(credit.due_date_after, customer.id);
+      if (credit.days_to_add > 0) updateCustomerDueDate.run(credit.due_date_after, appliedByUserId, appliedBy || 'System', customer.id);
       updateCurrentRecord.run(credit.days_to_add, credit.due_date_before, credit.due_date_after, record.id);
       markPeriodReviewed.run(String(appliedBy || 'System'), record.customer_id, record.subscription_period_key);
       updated.push({
