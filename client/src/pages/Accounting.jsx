@@ -2,6 +2,7 @@ import React, { useState, useContext, useMemo, useEffect } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import InvoiceGenerator from '../components/Accounting/InvoiceGenerator';
+import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import * as XLSX from 'xlsx';
 import { Download, LoaderCircle } from 'lucide-react';
 
@@ -25,6 +26,7 @@ const RECEIVABLE_BUCKET_LABELS = {
 
 export default function Accounting() {
   const { ledger, authFetch, refreshSystemData, user, hasRole } = useContext(AppContext);
+  const { notify } = useFeedback();
 
   const [activeTab, setActiveTab] = useState('excel-grid');
   const [currencySymbol] = useState('₦');
@@ -123,7 +125,7 @@ export default function Accounting() {
     e.preventDefault();
     const rawAmount = parseFloat(formData.grossAmount);
     if (!rawAmount || isNaN(rawAmount) || rawAmount <= 0) {
-      alert("Please enter a valid income amount.");
+      notify('Enter a valid income amount greater than zero.', { type: 'error' });
       return;
     }
 
@@ -149,14 +151,19 @@ export default function Accounting() {
       received_by: formData.receivedBy
     };
 
-    const res = await authFetch('/api/accounting/ledger', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
+    try {
+      const response = await authFetch('/api/accounting/ledger', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || 'Income entry could not be saved.');
 
-    if (res.ok) {
       setIsModalOpen(false);
-      refreshSystemData();
+      await refreshSystemData();
+      notify('Income entry saved to the ledger.', { type: 'success' });
+    } catch (error) {
+      notify(error.message || 'Income entry could not be saved.', { type: 'error' });
     }
   };
 

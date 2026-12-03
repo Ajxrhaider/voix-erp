@@ -1,6 +1,7 @@
 import React, { useState, useContext } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { Wrench, CheckSquare, PackagePlus, Trash2 } from 'lucide-react';
 
 const parseMaterials = (value) => {
@@ -14,6 +15,7 @@ const parseMaterials = (value) => {
 
 export default function WorkOrders() {
   const { workOrders, inventory, teams, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
+  const { notify } = useFeedback();
   const canCompleteWorkOrders = hasRole(['NOC', 'HOD NOC', 'Fiber', 'HOD Fiber']);
   const [isMatReqModalOpen, setIsMatReqModalOpen] = useState(false);
   const [isFulfillModalOpen, setIsFulfillModalOpen] = useState(false);
@@ -81,7 +83,7 @@ export default function WorkOrders() {
       await readResponse(response, 'Materials requisition could not be submitted.');
       setIsMatReqModalOpen(false);
       await refreshSystemData();
-      alert(`Materials requisition linked to ${activeWO.id} and sent for approval.`);
+      notify(`Materials requisition linked to ${activeWO.id} and sent for approval.`, { type: 'success' });
     } catch (error) {
       setErrorMessage(error.message || 'Materials requisition could not be submitted.');
     }
@@ -95,6 +97,7 @@ export default function WorkOrders() {
       await readResponse(response, 'Work order could not be completed.');
       setIsFulfillModalOpen(false);
       await refreshSystemData();
+      notify('Work order completed and inventory reconciled.', { type: 'success' });
     } catch (error) {
       setErrorMessage(error.message || 'Work order could not be completed.');
     }

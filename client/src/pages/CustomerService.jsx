@@ -3,6 +3,7 @@ import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import CustomerGroupScopeSelect from '../components/CRM/CustomerGroupScopeSelect';
 import DowntimeCreditReviewModal from '../components/CRM/DowntimeCreditReviewModal.jsx';
+import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { canEscalateTicket } from '../utils/ticketFilters.js';
 import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, toLocalDateTimeValue } from '../utils/downtime.js';
 import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard } from 'lucide-react';
@@ -17,6 +18,7 @@ const blankTicketForm = () => ({
 
 export default function CustomerService() {
   const { tickets, customers, authFetch, refreshSystemData, hasRole, user } = useContext(AppContext);
+  const { confirm, notify } = useFeedback();
   const [activeTab, setActiveTab] = useState('queries');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
@@ -124,15 +126,21 @@ export default function CustomerService() {
   };
 
   const handleEscalate = async (id) => {
-    if (window.confirm("Are you sure you want to escalate this ticket to Management?")) {
-      setErrorMessage('');
-      try {
-        const response = await authFetch(`/api/tickets/${encodeURIComponent(id)}/escalate`, { method: 'PATCH' });
-        await readResponse(response, 'The ticket could not be escalated.');
-        await refreshSystemData();
-      } catch (error) {
-        setErrorMessage(error.message || 'The ticket could not be escalated.');
-      }
+    const shouldEscalate = await confirm({
+      title: 'Escalate this ticket?',
+      message: 'The ticket will be sent to Management for review.',
+      confirmLabel: 'Escalate ticket',
+      tone: 'danger'
+    });
+    if (!shouldEscalate) return;
+    setErrorMessage('');
+    try {
+      const response = await authFetch(`/api/tickets/${encodeURIComponent(id)}/escalate`, { method: 'PATCH' });
+      await readResponse(response, 'The ticket could not be escalated.');
+      await refreshSystemData();
+      notify('Ticket escalated to Management.', { type: 'success' });
+    } catch (error) {
+      setErrorMessage(error.message || 'The ticket could not be escalated.');
     }
   };
 
@@ -167,7 +175,7 @@ export default function CustomerService() {
     try {
       const response = await authFetch('/api/tickets/cc-reports', { method: 'POST', body: JSON.stringify(reportData) });
       await readResponse(response, 'The Customer Care report could not be saved.');
-      alert('Official Customer Care Activity Report successfully logged.');
+      notify('Customer Care activity report saved.', { type: 'success' });
       setReportData(getInitialReportData());
       setActiveTab(canViewCustomerCareReports ? 'report-history' : 'report-new');
     } catch (error) {
@@ -211,38 +219,46 @@ export default function CustomerService() {
 
   const handleRecordPayment = async (e) => {
     e.preventDefault();
-    if (!paymentData.customer_id) return alert("Please select a valid customer from the dropdown list.");
-    
+    if (!paymentData.customer_id) {
+      notify('Select a valid customer from the list before recording payment.', { type: 'error' });
+      return;
+    }
+
     const monthsNum = paymentData.durationMonths === -1 ? (parseInt(paymentData.customMonths) || 1) : paymentData.durationMonths;
     const custType = customers.find(c => c.id === paymentData.customer_id)?.customer_type || 'FTTH';
 
-    const response = await authFetch(`/api/crm/customers/${paymentData.customer_id}/payments`, {
-      method: 'POST',
-      body: JSON.stringify({
-        entry_date: paymentData.date,
-        inv_no: paymentData.reference || undefined,
-        customer_name: paymentData.customer_name,
-        customer_type: custType,
-        category: 'Monthly Bandwidth Subscription',
-        description: `Subscription renewal (${monthsNum || 'one-off'} month${monthsNum === 1 ? '' : 's'})`,
-        gross_amount: calculatedTax.gross,
-        is_vat_exempt: paymentData.isVatExempt ? 1 : 0,
-        vat_rate: paymentData.isVatExempt ? 0 : 7.5,
-        vat_amount: calculatedTax.vat,
-        net_amount: calculatedTax.net,
-        payment_mode: paymentData.method,
-        duration_months: monthsNum,
-        next_due_date: calculatedDueDate,
-        received_by: paymentData.receivedBy || user?.fullname || 'Customer Service'
-      })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) return alert(result.message || 'Payment could not be recorded.');
+    try {
+      const response = await authFetch(`/api/crm/customers/${encodeURIComponent(paymentData.customer_id)}/payments`, {
+        method: 'POST',
+        body: JSON.stringify({
+          entry_date: paymentData.date,
+          inv_no: paymentData.reference || undefined,
+          customer_name: paymentData.customer_name,
+          customer_type: custType,
+          category: 'Monthly Bandwidth Subscription',
+          description: `Subscription renewal (${monthsNum || 'one-off'} month${monthsNum === 1 ? '' : 's'})`,
+          gross_amount: calculatedTax.gross,
+          is_vat_exempt: paymentData.isVatExempt ? 1 : 0,
+          vat_rate: paymentData.isVatExempt ? 0 : 7.5,
+          vat_amount: calculatedTax.vat,
+          net_amount: calculatedTax.net,
+          payment_mode: paymentData.method,
+          duration_months: monthsNum,
+          next_due_date: calculatedDueDate,
+          received_by: paymentData.receivedBy || user?.fullname || 'Customer Service'
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || 'Payment could not be recorded.');
 
-    setIsPaymentModalOpen(false);
-    setPaymentData({ customer_id: '', customer_name: '', date: new Date().toISOString().split('T')[0], amount: '', method: 'Bank Transfer', reference: '', durationMonths: 1, customMonths: '', isVatExempt: false, vatCalculationType: 'INCLUSIVE', receivedBy: user?.fullname || 'Customer Service' });
-    alert('Payment saved to the customer profile and accounting ledger.');
-    refreshSystemData();
+      setIsPaymentModalOpen(false);
+      setPaymentData({ customer_id: '', customer_name: '', date: new Date().toISOString().split('T')[0], amount: '', method: 'Bank Transfer', reference: '', durationMonths: 1, customMonths: '', isVatExempt: false, vatCalculationType: 'INCLUSIVE', receivedBy: user?.fullname || 'Customer Service' });
+      await refreshSystemData();
+      notify('Payment saved to the customer profile and accounting ledger.', { type: 'success' });
+    } catch (error) {
+      setErrorMessage(error.message || 'Payment could not be recorded.');
+      notify(error.message || 'Payment could not be recorded.', { type: 'error' });
+    }
   };
 
   return (

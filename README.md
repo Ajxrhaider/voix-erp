@@ -32,6 +32,10 @@ In local development, the first empty database is seeded with `admin` / `admin12
 
 Authenticated sessions expire after **10 minutes without user activity**. Activity is shared across open tabs; when the session expires, the app signs the user out and requires a fresh login. The API also checks and revokes idle sessions so a stale browser token cannot keep using protected endpoints. Existing users will need to sign in once after this session change is deployed because older tokens do not include the new server-side session record.
 
+## UI feedback and API diagnostics
+
+The client uses non-blocking, screen-reader-announced toasts for action results and an accessible confirmation dialog for important/destructive actions. An application-level error boundary provides a safe recovery screen if a route or lazy-loaded module fails to render. Every backend response includes an `X-Request-ID`; unhandled errors and unknown-route 404 responses also include `requestId` in their JSON body. Server logs avoid writing request bodies and raw error details. Unknown routes return a consistent JSON 404. `GET /health` reports process liveness and `GET /health/ready` checks the SQLite connection for deployment readiness; both are non-cacheable and readiness failures do not expose database paths or driver errors.
+
 ## Deployment settings
 
 ### Vercel frontend

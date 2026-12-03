@@ -3,6 +3,9 @@ import express from 'express';
 import cors from 'cors';
 import http from 'http';
 import { Server } from 'socket.io';
+import db from './db.js';
+import { requestContext, notFoundHandler, apiErrorHandler } from './middleware/requestContext.js';
+import { createHealthRouter } from './routes/health.js';
 
 // Import modular feature routes.
 import authRoutes from './routes/auth.js';
@@ -22,6 +25,7 @@ import paymentWebhookRoutes from './routes/paymentWebhooks.js';
 import testDataResetRoutes from './routes/testDataReset.js';
 
 const app = express();
+app.use(requestContext);
 
 const allowedOrigins = new Set([
   'http://localhost:5173',
@@ -35,10 +39,10 @@ const isAllowedOrigin = (origin, callback) => {
   const isArenaPreview = process.env.NODE_ENV !== 'production'
     && /^https:\/\/\d+-[a-z0-9-]+\.e2b\.app$/i.test(origin || '');
   if (!origin || allowedOrigins.has(origin) || isVercelPreview || isArenaPreview) callback(null, true);
-  else callback(new Error('CORS Blocking: Origin unauthorized.'));
+  else callback(Object.assign(new Error('CORS Blocking: Origin unauthorized.'), { status: 403 }));
 };
 
-app.use(cors({ origin: isAllowedOrigin, credentials: true }));
+app.use(cors({ origin: isAllowedOrigin, credentials: true, exposedHeaders: ['X-Request-ID'] }));
 app.use('/api', privateNoStore);
 app.use(express.json({
   limit: '2mb',
@@ -77,15 +81,10 @@ app.use('/api/accounting', accountingRoutes);
 app.use('/api/webhooks/payments', paymentWebhookRoutes);
 app.use('/api/admin/test-data-reset', testDataResetRoutes);
 
-// Fallback error handler
-app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(500).json({ message: 'Internal server error' });
-});
-
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'voix-erp-api', time: new Date().toISOString() });
-});
+// Health endpoints expose only liveness/readiness and never leak database details.
+app.use(createHealthRouter(db));
+app.use(notFoundHandler);
+app.use(apiErrorHandler);
 
 const APP_PORT = Number(process.env.PORT) || 5000;
 startPaymentReminderScheduler(io);

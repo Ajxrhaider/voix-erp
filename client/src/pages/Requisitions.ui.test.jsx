@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
+import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import Requisitions from './Requisitions.jsx';
 
 afterEach(() => cleanup());
@@ -29,9 +30,11 @@ function renderRequisitions(roles, amount) {
   };
 
   render(
-    <AppContext.Provider value={contextValue}>
-      <Requisitions />
-    </AppContext.Provider>
+    <FeedbackProvider>
+      <AppContext.Provider value={contextValue}>
+        <Requisitions />
+      </AppContext.Provider>
+    </FeedbackProvider>
   );
 }
 

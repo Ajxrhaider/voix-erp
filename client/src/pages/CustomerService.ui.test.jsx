@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
+import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import CustomerService from './CustomerService.jsx';
 
 afterEach(() => cleanup());
@@ -21,9 +22,11 @@ function renderCustomerService(roles, tickets = []) {
   };
 
   render(
-    <AppContext.Provider value={contextValue}>
-      <CustomerService />
-    </AppContext.Provider>
+    <FeedbackProvider>
+      <AppContext.Provider value={contextValue}>
+        <CustomerService />
+      </AppContext.Provider>
+    </FeedbackProvider>
   );
   return { authFetch };
 }

@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
+import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import Inventory from './Inventory.jsx';
 
 afterEach(() => cleanup());
@@ -18,9 +19,11 @@ function renderInventory(roles, item) {
   };
 
   render(
-    <AppContext.Provider value={contextValue}>
-      <Inventory />
-    </AppContext.Provider>
+    <FeedbackProvider>
+      <AppContext.Provider value={contextValue}>
+        <Inventory />
+      </AppContext.Provider>
+    </FeedbackProvider>
   );
 }
 

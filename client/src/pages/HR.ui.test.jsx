@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
+import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import HR from './HR.jsx';
 
 afterEach(() => cleanup());
@@ -16,9 +17,11 @@ function renderHr(roles, staff = []) {
     ].includes(role))
   };
   render(
-    <AppContext.Provider value={contextValue}>
-      <HR />
-    </AppContext.Provider>
+    <FeedbackProvider>
+      <AppContext.Provider value={contextValue}>
+        <HR />
+      </AppContext.Provider>
+    </FeedbackProvider>
   );
 }
 

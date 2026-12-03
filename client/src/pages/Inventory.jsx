@@ -1,10 +1,12 @@
 import React, { useState, useContext } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { PackageSearch, Plus, ArrowRightSquare } from 'lucide-react';
 
 export default function Inventory() {
   const { inventory, requisitions, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
+  const { notify } = useFeedback();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState({ item_name: '', category: 'Active Equipment', qty: '', unit_cost: '', min_alert_qty: 5 });
   const [errorMessage, setErrorMessage] = useState('');
@@ -27,6 +29,7 @@ export default function Inventory() {
       setIsModalOpen(false);
       setFormData({ item_name: '', category: 'Active Equipment', qty: '', unit_cost: '', min_alert_qty: 5 });
       await refreshSystemData();
+      notify('Inventory stock added and expense recorded.', { type: 'success' });
     } catch (error) {
       setErrorMessage(error.message || 'Inventory stock could not be added.');
     }
@@ -38,7 +41,7 @@ export default function Inventory() {
       const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/approve`, { method: 'PATCH' });
       const body = await readResponse(response, 'Materials could not be issued.');
       await refreshSystemData();
-      alert(body.message || 'Materials issued and inventory stock updated.');
+      notify(body.message || 'Materials issued and inventory stock updated.', { type: 'success' });
     } catch (error) {
       setErrorMessage(error.message || 'Materials could not be issued.');
     }
