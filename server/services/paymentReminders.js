@@ -1,6 +1,25 @@
 import db from '../db.js';
 
+export const CUSTOMER_FINANCIAL_NOTIFICATION_ROLES = Object.freeze([
+  'Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev'
+]);
+
+const CUSTOMER_FINANCIAL_NOTIFICATION_ROLE_SET = new Set(CUSTOMER_FINANCIAL_NOTIFICATION_ROLES);
 const REMINDER_ROLES = new Set(['Customer Service', 'Accounting', 'Management', 'GM', 'Dev']);
+
+function normalizeRoles(value) {
+  if (Array.isArray(value)) return value;
+  try {
+    const parsed = JSON.parse(value || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function canViewCustomerPaymentNotifications(value) {
+  return normalizeRoles(value).some((role) => CUSTOMER_FINANCIAL_NOTIFICATION_ROLE_SET.has(role));
+}
 
 export function getPaymentReminderDays() {
   const configured = Number.parseInt(process.env.PAYMENT_DUE_NOTICE_DAYS || '7', 10);
@@ -84,7 +103,8 @@ export function syncUpcomingPaymentNotifications(io) {
 }
 
 export function notifyPaymentReceived({ customer, amount, invoiceNumber }, io) {
-  const recipients = db.prepare('SELECT id FROM users WHERE is_active = 1').all();
+  const recipients = db.prepare('SELECT id, roles FROM users WHERE is_active = 1').all()
+    .filter((staff) => canViewCustomerPaymentNotifications(staff.roles));
   const message = `₦${Number(amount || 0).toLocaleString('en-NG')} payment recorded for ${customer.name}${customer.voix_no ? ` (${customer.voix_no})` : ''}.`;
   const insertNotification = db.prepare(`
     INSERT OR IGNORE INTO notifications

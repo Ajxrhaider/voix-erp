@@ -2,10 +2,32 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import db, { generateId } from '../db.js';
-import { syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
+import { canViewCustomerPaymentNotifications, syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
 
 const router = express.Router();
 const SESSION_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+const CAN_VIEW_STAFF_DIRECTORY = ['HR', 'Management', 'GM', 'Dev'];
+const CAN_LOOKUP_STAFF = [...CAN_VIEW_STAFF_DIRECTORY, 'HOD Fiber', 'Fiber', 'NOC', 'HOD NOC'];
+const VALID_STAFF_ROLES = new Set([
+  'GM', 'Management', 'HR', 'Accounting', 'HOD NOC', 'NOC', 'HOD Fiber',
+  'Fiber', 'Customer Service', 'Sales', 'Inventory', 'Dev', 'Admin'
+]);
+const PRIVILEGED_STAFF_ROLES = new Set(['GM', 'Management', 'Dev', 'Admin']);
+const STAFF_ROLE_ADMINISTRATORS = new Set(['GM', 'Management', 'Dev']);
+
+function rolesForUser(user) {
+  if (Array.isArray(user?.roles)) return user.roles;
+  try {
+    const roles = JSON.parse(user?.roles || '[]');
+    return Array.isArray(roles) ? roles : [];
+  } catch {
+    return [];
+  }
+}
+
+function canManagePrivilegedStaffRoles(user) {
+  return rolesForUser(user).some((role) => STAFF_ROLE_ADMINISTRATORS.has(role));
+}
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'voix_erp_dev_secret_key_2026');
 if (!JWT_SECRET) throw new Error('JWT_SECRET must be set before starting the API in production.');
 
@@ -104,20 +126,39 @@ router.post('/logout', authenticateToken, (req, res) => {
   res.json({ message: 'Signed out.' });
 });
 
-router.get('/staff', authenticateToken, (req, res) => {
-  const staff = db.prepare(`SELECT id, username, fullname, email, phone, roles, department, is_active, created_at FROM users ORDER BY id ASC`).all();
-  res.json(staff.map(s => ({ ...s, roles: JSON.parse(s.roles || '[]') })));
+router.get('/staff', authenticateToken, requireRoles(CAN_LOOKUP_STAFF), (req, res) => {
+  const userRoles = Array.isArray(req.user.roles) ? req.user.roles : JSON.parse(req.user.roles || '[]');
+  const canViewPrivateDirectoryFields = userRoles.some((role) => CAN_VIEW_STAFF_DIRECTORY.includes(role));
+  const staff = canViewPrivateDirectoryFields
+    ? db.prepare(`
+      SELECT id, fullname, email, roles, department, is_active
+      FROM users ORDER BY id ASC
+    `).all()
+    : db.prepare(`
+      SELECT id, fullname, roles, department, is_active
+      FROM users ORDER BY id ASC
+    `).all();
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json(staff.map((person) => ({ ...person, roles: JSON.parse(person.roles || '[]') })));
 });
 
 router.post('/staff', authenticateToken, requireRoles(['GM', 'HR', 'Management']), (req, res) => {
   const { username, password, fullname, email, phone, roles, department } = req.body;
   if (!username || !password || !fullname) return res.status(400).json({ message: 'Missing required fields' });
+  if (!Array.isArray(roles) || roles.length === 0
+    || roles.some((role) => typeof role !== 'string' || !VALID_STAFF_ROLES.has(role.trim()))) {
+    return res.status(400).json({ message: 'Select one or more recognized staff roles.' });
+  }
+  const nextRoles = [...new Set(roles.map((role) => role.trim()))];
+  if (!canManagePrivilegedStaffRoles(req.user) && nextRoles.some((role) => PRIVILEGED_STAFF_ROLES.has(role))) {
+    return res.status(403).json({ message: 'Only management roles can assign privileged staff roles.' });
+  }
 
   try {
     const newEmpId = generateId('staff', 'EMP');
     const hash = bcrypt.hashSync(password, 10);
     db.prepare(`INSERT INTO users (id, username, password, fullname, email, phone, roles, department) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(newEmpId, username.toLowerCase().trim(), hash, fullname, email, phone || '', JSON.stringify(roles || []), department || 'General');
+      .run(newEmpId, username.toLowerCase().trim(), hash, fullname, email, phone || '', JSON.stringify(nextRoles), department || 'General');
     res.status(201).json({ message: 'Staff created' });
   } catch (err) {
     res.status(400).json({ message: 'Username or Email already registered' });
@@ -126,20 +167,67 @@ router.post('/staff', authenticateToken, requireRoles(['GM', 'HR', 'Management']
 
 router.patch('/staff/:id/role', authenticateToken, requireRoles(['GM', 'HR', 'Management']), (req, res) => {
   const { roles, department } = req.body;
-  db.prepare(`UPDATE users SET roles = ?, department = COALESCE(?, department) WHERE id = ?`).run(JSON.stringify(roles || []), department, req.params.id);
-  res.json({ message: `Roles updated` });
+  if (!Array.isArray(roles) || roles.length === 0
+    || roles.some((role) => typeof role !== 'string' || !VALID_STAFF_ROLES.has(role.trim()))) {
+    return res.status(400).json({ message: 'Provide at least one recognized staff role.' });
+  }
+  const nextRoles = [...new Set(roles.map((role) => role.trim()))];
+  const mayManagePrivilegedRoles = canManagePrivilegedStaffRoles(req.user);
+  const roleSignature = (values) => JSON.stringify([...new Set(values)].sort());
+
+  const updateRole = db.transaction(() => {
+    const target = db.prepare('SELECT id, roles FROM users WHERE id = ?').get(req.params.id);
+    if (!target) return { notFound: true };
+
+    let currentRoles = [];
+    try {
+      const parsed = JSON.parse(target.roles || '[]');
+      if (Array.isArray(parsed)) currentRoles = parsed
+        .filter((role) => typeof role === 'string')
+        .map((role) => role.trim())
+        .filter(Boolean);
+    } catch {
+      currentRoles = [];
+    }
+    if (!mayManagePrivilegedRoles
+      && [...currentRoles, ...nextRoles].some((role) => PRIVILEGED_STAFF_ROLES.has(role))) {
+      return { forbidden: true };
+    }
+    const roleChanged = roleSignature(currentRoles) !== roleSignature(nextRoles);
+    db.prepare('UPDATE users SET roles = ?, department = COALESCE(?, department) WHERE id = ?')
+      .run(JSON.stringify(nextRoles), department, target.id);
+    if (roleChanged) {
+      db.prepare(`
+        UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP
+        WHERE user_id = ? AND revoked_at IS NULL
+      `).run(target.id);
+    }
+    return { roleChanged };
+  });
+
+  const result = updateRole();
+  if (result.notFound) return res.status(404).json({ message: 'Staff account not found.' });
+  if (result.forbidden) return res.status(403).json({ message: 'Only management roles can assign or edit privileged staff roles.' });
+  req.io?.emit('erp-data-changed');
+  return res.json({ message: 'Roles updated.' });
 });
 
 router.get('/notifications', authenticateToken, (req, res) => {
   // Free instances may sleep between scheduled sweeps; refresh due-payment alerts
   // whenever a signed-in user opens the notification feed.
   syncUpcomingPaymentNotifications(req.io);
+  const financialNotificationFilter = canViewCustomerPaymentNotifications(req.user.roles)
+    ? ''
+    : "AND lower(type) NOT IN ('payment', 'payment due')";
   const notifs = db.prepare(`
-    SELECT * FROM notifications
+    SELECT id, title, message, type, created_at
+    FROM notifications
     WHERE user_id = ? AND is_read = 0
+      ${financialNotificationFilter}
     ORDER BY created_at DESC, id DESC
     LIMIT 50
   `).all(req.user.id);
+  res.setHeader('Cache-Control', 'private, no-store');
   res.json(notifs);
 });
 

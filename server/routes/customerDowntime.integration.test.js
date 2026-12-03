@@ -188,9 +188,26 @@ test('outage records are scoped to affected profiles and subscription cycles, an
   const firstProfileResponse = await api(`/api/crm/customers/${encodeURIComponent(firstCustomer.id)}/profile`);
   assert.equal(firstProfileResponse.status, 200);
   let firstProfile = await firstProfileResponse.json();
-  assert.ok(firstProfile.queries.some((ticket) => ticket.id === firstOutage.id), 'group outage is visible in the first affected customer profile');
+  const firstOutageHistory = firstProfile.queries.find((ticket) => ticket.id === firstOutage.id);
+  assert.ok(firstOutageHistory, 'group outage is visible in the first affected customer profile');
+  assert.deepEqual(Object.keys(firstOutageHistory).sort(), [
+    'id', 'external_ref', 'title', 'query_type', 'date_received', 'time_received',
+    'location', 'status', 'description', 'service_type', 'customer_ip', 'opened_by',
+    'assigned_to', 'mttr', 'resolution_by', 'customer_feedback', 'closure_notes',
+    'created_at', 'scope_group_path'
+  ].sort());
+  assert.equal(Object.hasOwn(firstOutageHistory, 'customer_id'), false);
+  assert.equal(Object.hasOwn(firstOutageHistory, 'ticket_closed_by'), false);
   assert.ok(firstProfile.queries.some((ticket) => ticket.id === secondOutage.id));
   assert.equal(firstProfile.downtime_records.length, 2);
+  assert.deepEqual(Object.keys(firstProfile.downtime_records[0]).sort(), [
+    'id', 'ticket_id', 'subscription_period_key', 'subscription_start_date',
+    'subscription_due_date', 'outage_start_at', 'outage_restored_at', 'downtime_seconds',
+    'credited_days', 'due_date_before', 'due_date_after', 'credit_applied_at',
+    'credit_applied_by', 'external_ref', 'ticket_title', 'ticket_status'
+  ].sort());
+  assert.equal(Object.hasOwn(firstProfile.downtime_records[0], 'customer_id'), false);
+  assert.equal(Object.hasOwn(firstProfile.downtime_records[0], 'created_at'), false);
   assert.equal(firstProfile.downtime_periods.length, 1);
   assert.equal(firstProfile.downtime_periods[0].subscription_period_key, `payment:${firstPayment.payment_id}`);
   assert.equal(firstProfile.downtime_periods[0].subscription_start_date, '2026-01-01');

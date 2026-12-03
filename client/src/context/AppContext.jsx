@@ -12,6 +12,19 @@ export const AppContext = createContext();
 
 const LOCAL_ACTIVITY_WRITE_INTERVAL_MS = 2_000;
 const IDLE_CHECK_RESCHEDULE_INTERVAL_MS = 1_000;
+const LEDGER_VIEW_ROLES = ['Accounting', 'Admin', 'Management', 'GM', 'Dev'];
+const CUSTOMER_LOOKUP_ROLES = ['Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev', 'NOC'];
+const STAFF_LOOKUP_ROLES = ['HR', 'Management', 'GM', 'Dev', 'HOD Fiber', 'Fiber', 'NOC', 'HOD NOC'];
+const SALES_PIPELINE_VIEW_ROLES = ['Sales', 'Management', 'GM', 'Dev'];
+const DEPLOYMENT_VIEW_ROLES = ['Sales', 'NOC', 'HOD NOC', 'Fiber', 'HOD Fiber', 'Management', 'GM', 'Dev'];
+const TICKET_VIEW_ROLES = ['Customer Service', 'NOC', 'HOD NOC', 'HOD Fiber'];
+const WORK_ORDER_VIEW_ROLES = ['Customer Service', 'NOC', 'HOD NOC', 'Fiber', 'HOD Fiber'];
+const DAILY_TEAM_VIEW_ROLES = ['NOC', 'HOD NOC', 'Fiber', 'HOD Fiber'];
+const ERP_OPERATIONAL_READ_ROLES = [
+  'GM', 'Management', 'HR', 'Accounting', 'HOD NOC', 'NOC', 'HOD Fiber', 'Fiber',
+  'Customer Service', 'Sales', 'Inventory', 'Dev', 'Admin'
+];
+const EXECUTIVE_SUMMARY_ROLES = ['Accounting', 'HR'];
 
 function clearStoredSession() {
   localStorage.removeItem('token');
@@ -47,19 +60,43 @@ export function AppProvider({ children }) {
 
   const [staff, setStaff] = useState([]);
   const [customers, setCustomers] = useState([]);
+  const [customerSummary, setCustomerSummary] = useState(null);
   const [sales, setSales] = useState([]);
+  const [salesSummary, setSalesSummary] = useState(null);
   const [deployments, setDeployments] = useState([]);
+  const [deploymentSummary, setDeploymentSummary] = useState(null);
   const [tickets, setTickets] = useState([]);
   const [teams, setTeams] = useState([]);
   const [workOrders, setWorkOrders] = useState([]);
   const [inventory, setInventory] = useState([]);
   const [ledger, setLedger] = useState([]);
+  const [revenueSummary, setRevenueSummary] = useState(null);
   const [requisitions, setRequisitions] = useState([]);
+
+  const clearCachedData = useCallback(() => {
+    setStaff([]);
+    setCustomers([]);
+    setCustomerSummary(null);
+    setSales([]);
+    setSalesSummary(null);
+    setDeployments([]);
+    setDeploymentSummary(null);
+    setTickets([]);
+    setTeams([]);
+    setWorkOrders([]);
+    setInventory([]);
+    setLedger([]);
+    setRevenueSummary(null);
+    setRequisitions([]);
+  }, []);
 
   // Physical locks to prevent infinite loops and stale async auth responses.
   const tokenRef = useRef(token);
   const socketRef = useRef(null);
   const isSyncing = useRef(false);
+  const refreshQueueRef = useRef(null);
+  const lastDataAccessKeyRef = useRef('');
+  const dataAccessGenerationRef = useRef(0);
   const idleTimerRef = useRef(null);
   const lastActivityRef = useRef(storedSession.lastActivityAt);
   const lastLocalActivityWriteAtRef = useRef(storedSession.lastActivityAt);
@@ -72,6 +109,7 @@ export function AppProvider({ children }) {
   }, [token]);
 
   const logout = useCallback(() => {
+    dataAccessGenerationRef.current += 1;
     const currentToken = tokenRef.current;
     if (currentToken) {
       void fetch(apiUrl('/api/auth/logout'), {
@@ -88,16 +126,7 @@ export function AppProvider({ children }) {
     lastServerActivitySyncAtRef.current = 0;
     setToken('');
     setUser(null);
-    setStaff([]);
-    setCustomers([]);
-    setSales([]);
-    setDeployments([]);
-    setTickets([]);
-    setTeams([]);
-    setWorkOrders([]);
-    setInventory([]);
-    setLedger([]);
-    setRequisitions([]);
+    clearCachedData();
     setLoading(false);
     isSyncing.current = false;
 
@@ -106,7 +135,7 @@ export function AppProvider({ children }) {
       socketRef.current.disconnect();
       socketRef.current = null;
     }
-  }, []);
+  }, [clearCachedData]);
 
   const login = useCallback((sessionToken, userData) => {
     const normalizedUser = { ...userData };
@@ -121,6 +150,7 @@ export function AppProvider({ children }) {
     lastActivityRef.current = now;
     lastLocalActivityWriteAtRef.current = now;
     lastServerActivitySyncAtRef.current = now;
+    dataAccessGenerationRef.current += 1;
     setLoading(true);
     setToken(sessionToken);
     setUser(normalizedUser);
@@ -149,37 +179,106 @@ export function AppProvider({ children }) {
   }, [logout]);
 
   const refreshSystemData = useCallback(async () => {
-    // Abort if no token or if we are already currently syncing.
-    if (!tokenRef.current || isSyncing.current) {
-      if (!tokenRef.current) setLoading(false);
+    const syncToken = tokenRef.current;
+    const syncAccessGeneration = dataAccessGenerationRef.current;
+    if (!syncToken) {
+      setLoading(false);
       return;
     }
 
-    isSyncing.current = true;
+    const previousRefresh = refreshQueueRef.current || Promise.resolve();
+    const syncPromise = previousRefresh.catch(() => {}).then(async () => {
+      // A queued refresh belongs to the session that requested it. Do not let
+      // an old session populate the next user's context after logout/login.
+      if (tokenRef.current !== syncToken || dataAccessGenerationRef.current !== syncAccessGeneration) return;
+      isSyncing.current = true;
 
-    const safeFetch = async (route, setter) => {
+      const safeFetch = async (route, setter) => {
+        try {
+          const res = await authFetch(route);
+          if (!res.ok || tokenRef.current !== syncToken || dataAccessGenerationRef.current !== syncAccessGeneration) return;
+          const data = await res.json();
+          if (tokenRef.current === syncToken && dataAccessGenerationRef.current === syncAccessGeneration) setter(data);
+        } catch (err) {}
+      };
+
       try {
-        const res = await authFetch(route);
-        if (res.ok) setter(await res.json());
-      } catch (err) {}
-    };
+        const dataRequests = [];
+        const loadRoleScopedData = (allowedRoles, route, setter) => {
+          if (hasRole(allowedRoles)) dataRequests.push(safeFetch(route, setter));
+          else setter([]);
+        };
 
-    await Promise.all([
-      safeFetch('/api/auth/staff', setStaff),
-      safeFetch('/api/crm/customers', setCustomers),
-      safeFetch('/api/sales/pipeline', setSales),
-      safeFetch('/api/deployments', setDeployments),
-      safeFetch('/api/tickets', setTickets),
-      safeFetch('/api/tickets/work-orders/list', setWorkOrders),
-      safeFetch('/api/teams/daily', setTeams),
-      safeFetch('/api/inventory', setInventory),
-      safeFetch('/api/inventory/requisitions', setRequisitions),
-      safeFetch('/api/accounting/ledger', setLedger)
-    ]);
+        loadRoleScopedData(TICKET_VIEW_ROLES, '/api/tickets', setTickets);
+        loadRoleScopedData(WORK_ORDER_VIEW_ROLES, '/api/tickets/work-orders/list', setWorkOrders);
+        loadRoleScopedData(DAILY_TEAM_VIEW_ROLES, '/api/teams/daily', setTeams);
+        loadRoleScopedData(ERP_OPERATIONAL_READ_ROLES, '/api/inventory', setInventory);
+        loadRoleScopedData(ERP_OPERATIONAL_READ_ROLES, '/api/inventory/requisitions', setRequisitions);
 
-    setLoading(false); // Drop the loading screen once populated.
-    isSyncing.current = false; // Unlock sync engine.
-  }, [authFetch]);
+        if (hasRole(STAFF_LOOKUP_ROLES)) {
+          dataRequests.push(safeFetch('/api/auth/staff', setStaff));
+        } else {
+          setStaff([]);
+        }
+
+        if (hasRole(SALES_PIPELINE_VIEW_ROLES)) {
+          dataRequests.push(safeFetch('/api/sales/pipeline', setSales));
+          setSalesSummary(null);
+        } else {
+          setSales([]);
+          setSalesSummary(null);
+          if (hasRole(EXECUTIVE_SUMMARY_ROLES)) {
+            dataRequests.push(safeFetch('/api/sales/summary', setSalesSummary));
+          }
+        }
+
+        if (hasRole(DEPLOYMENT_VIEW_ROLES)) {
+          dataRequests.push(safeFetch('/api/deployments', setDeployments));
+          setDeploymentSummary(null);
+        } else {
+          setDeployments([]);
+          setDeploymentSummary(null);
+          if (hasRole(EXECUTIVE_SUMMARY_ROLES)) {
+            dataRequests.push(safeFetch('/api/deployments/summary', setDeploymentSummary));
+          }
+        }
+
+        if (hasRole(CUSTOMER_LOOKUP_ROLES)) {
+          dataRequests.push(safeFetch('/api/crm/customers', setCustomers));
+          setCustomerSummary(null);
+        } else {
+          setCustomers([]);
+          setCustomerSummary(null);
+          if (hasRole(['Sales', 'HR'])) {
+            dataRequests.push(safeFetch('/api/crm/summary', setCustomerSummary));
+          }
+        }
+
+        if (hasRole(LEDGER_VIEW_ROLES)) {
+          dataRequests.push(safeFetch('/api/accounting/ledger', setLedger));
+          setRevenueSummary(null);
+        } else {
+          setLedger([]);
+          setRevenueSummary(null);
+          if (hasRole(['Sales', 'HR'])) {
+            dataRequests.push(safeFetch('/api/accounting/summary', setRevenueSummary));
+          }
+        }
+
+        await Promise.all(dataRequests);
+        if (tokenRef.current === syncToken && dataAccessGenerationRef.current === syncAccessGeneration) setLoading(false);
+      } finally {
+        isSyncing.current = false;
+      }
+    });
+    refreshQueueRef.current = syncPromise;
+
+    try {
+      await syncPromise;
+    } finally {
+      if (refreshQueueRef.current === syncPromise) refreshQueueRef.current = null;
+    }
+  }, [authFetch, hasRole]);
 
   useEffect(() => {
     if (!token) {
@@ -265,6 +364,8 @@ export function AppProvider({ children }) {
           return;
         }
         if (event.newValue !== tokenRef.current) {
+          dataAccessGenerationRef.current += 1;
+          clearCachedData();
           tokenRef.current = event.newValue;
           setToken(event.newValue);
           const activityAt = Number(localStorage.getItem(SESSION_ACTIVITY_STORAGE_KEY));
@@ -284,7 +385,13 @@ export function AppProvider({ children }) {
 
       if (event.key === 'user' && event.newValue && tokenRef.current) {
         try {
-          setUser(JSON.parse(event.newValue));
+          const nextUser = JSON.parse(event.newValue);
+          const nextAccessKey = `${tokenRef.current}:${(Array.isArray(nextUser?.roles) ? nextUser.roles : []).slice().sort().join(',')}`;
+          if (nextAccessKey !== lastDataAccessKeyRef.current) {
+            dataAccessGenerationRef.current += 1;
+            clearCachedData();
+          }
+          setUser(nextUser);
         } catch {
           logout();
         }
@@ -312,32 +419,40 @@ export function AppProvider({ children }) {
       window.removeEventListener('storage', handleStorageChange);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [token, logout]);
+  }, [token, logout, clearCachedData]);
 
   // Establish stable socket connection bypassing StrictMode bugs.
   useEffect(() => {
     if (!token) {
+      lastDataAccessKeyRef.current = '';
       setLoading(false);
       return;
     }
 
-    // Connect socket ONLY if it doesn't already exist.
+    // Connect once, but reload role-scoped data when a tab switches to another
+    // session or when that session's roles change in browser storage.
     if (!socketRef.current) {
       socketRef.current = io(SOCKET_ENDPOINT, { withCredentials: true });
       socketRef.current.on('erp-data-changed', () => {
         refreshSystemData();
       });
-      refreshSystemData(); // Initial data fetch.
+    }
+
+    const accessKey = `${token}:${(Array.isArray(user?.roles) ? user.roles : []).slice().sort().join(',')}`;
+    if (lastDataAccessKeyRef.current !== accessKey) {
+      lastDataAccessKeyRef.current = accessKey;
+      clearCachedData();
+      refreshSystemData();
     }
 
     // Intentionally omitting cleanup disconnect here so React 18 StrictMode
     // doesn't thrash the socket on dev-server hot-reloads.
-  }, [token, refreshSystemData]);
+  }, [token, user, refreshSystemData, clearCachedData]);
 
   return (
     <AppContext.Provider value={{
-      token, user, staff, customers, sales, deployments, tickets, teams,
-      workOrders, inventory, ledger, requisitions, loading,
+      token, user, staff, customers, customerSummary, sales, salesSummary, deployments, deploymentSummary, tickets, teams,
+      workOrders, inventory, ledger, revenueSummary, requisitions, loading,
       authFetch, refreshSystemData, login, logout, hasRole
     }}>
       {children}

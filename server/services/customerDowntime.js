@@ -329,8 +329,12 @@ export function applyTicketDowntimeCredits(ticketId, appliedBy, appliedByUserId 
 
 export function getCustomerDowntimeHistory(customerId) {
   const records = db.prepare(`
-    SELECT downtime.*, tickets.external_ref, tickets.title AS ticket_title,
-      tickets.status AS ticket_status
+    SELECT downtime.id, downtime.ticket_id, downtime.subscription_period_key,
+      downtime.subscription_start_date, downtime.subscription_due_date,
+      downtime.outage_start_at, downtime.outage_restored_at, downtime.downtime_seconds,
+      downtime.credited_days, downtime.due_date_before, downtime.due_date_after,
+      downtime.credit_applied_at, downtime.credit_applied_by,
+      tickets.external_ref, tickets.title AS ticket_title, tickets.status AS ticket_status
     FROM customer_downtime_records AS downtime
     JOIN tickets ON tickets.id = downtime.ticket_id
     WHERE downtime.customer_id = ?

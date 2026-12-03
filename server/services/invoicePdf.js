@@ -1,0 +1,188 @@
+import PDFDocument from 'pdfkit';
+
+const safeText = (value, fallback = '—') => String(value ?? '').trim() || fallback;
+
+export function formatNairaFromKobo(amountKobo) {
+  return `NGN ${(Number(amountKobo || 0) / 100).toLocaleString('en-NG', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+function formatDate(value) {
+  const isoDate = String(value || '').slice(0, 10);
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  if (!isoDate || Number.isNaN(date.getTime())) return safeText(value);
+  return date.toLocaleDateString('en-NG', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC'
+  });
+}
+
+function formatQuantity(quantityMilli) {
+  return (Number(quantityMilli || 0) / 1000).toLocaleString('en-NG', { maximumFractionDigits: 3 });
+}
+
+export function generateInvoicePdf(invoice, items) {
+  if (!invoice?.invoice_number || !Array.isArray(items) || items.length === 0) {
+    throw new Error('An invoice and at least one line item are required to generate its PDF.');
+  }
+
+  return new Promise((resolve, reject) => {
+    const companyName = safeText(invoice.company_name, 'Voix Networks');
+    const document = new PDFDocument({
+      size: 'A4',
+      margin: 50,
+      info: { Title: `Invoice ${invoice.invoice_number}`, Author: companyName }
+    });
+    const chunks = [];
+    document.on('data', (chunk) => chunks.push(chunk));
+    document.on('error', reject);
+    document.on('end', () => resolve(Buffer.concat(chunks)));
+
+    const left = document.page.margins.left;
+    const width = document.page.width - left - document.page.margins.right;
+    const right = left + width;
+    let y = 0;
+
+    document.rect(0, 0, document.page.width, 142).fill('#062c43');
+    document.fillColor('#a8f0d1').font('Helvetica-Bold').fontSize(10)
+      .text(companyName.toUpperCase(), left, 33, { characterSpacing: 1.2 });
+    const companyDetails = [invoice.company_address, invoice.company_email, invoice.company_tax_id ? `Tax ID: ${invoice.company_tax_id}` : '']
+      .filter(Boolean)
+      .join('  |  ');
+    if (companyDetails) {
+      document.fillColor('#d5e7ef').font('Helvetica').fontSize(8).text(companyDetails, left, 50, { width: width * 0.65 });
+    }
+    const voided = invoice.status === 'void';
+    document.fillColor(voided ? '#fecaca' : '#ffffff').font('Helvetica-Bold').fontSize(24)
+      .text(voided ? 'VOID INVOICE' : 'INVOICE', left, 78);
+    document.fillColor('#d5e7ef').font('Helvetica').fontSize(10)
+      .text(`Invoice number  ${invoice.invoice_number}`, left, 112);
+
+    y = 166;
+    document.fillColor('#0f172a').font('Helvetica-Bold').fontSize(10).text('BILL TO', left, y);
+    document.fillColor('#475569').font('Helvetica').fontSize(9);
+    document.fillColor('#0f172a').font('Helvetica-Bold').fontSize(13)
+      .text(safeText(invoice.customer_name, 'Customer'), left, y + 17, { width: width * 0.55 });
+    document.fillColor('#475569').font('Helvetica').fontSize(9);
+    let customerY = y + 36;
+    for (const detail of [invoice.customer_address, invoice.customer_email, invoice.customer_phone]) {
+      if (!detail) continue;
+      const detailHeight = document.heightOfString(String(detail), { width: width * 0.53, fontSize: 9 });
+      document.text(String(detail), left, customerY, { width: width * 0.53, fontSize: 9 });
+      customerY += Math.max(detailHeight, 12) + 2;
+    }
+
+    const metaX = left + width * 0.66;
+    document.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9).text('INVOICE DATE', metaX, y, { width: width * 0.34 });
+    document.fillColor('#334155').font('Helvetica').fontSize(10).text(formatDate(invoice.invoice_date), metaX, y + 15, { width: width * 0.34 });
+    document.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9).text('DUE DATE', metaX, y + 43, { width: width * 0.34 });
+    document.fillColor('#334155').font('Helvetica-Bold').fontSize(11).text(formatDate(invoice.due_date), metaX, y + 59, { width: width * 0.34 });
+    document.fillColor('#475569').font('Helvetica').fontSize(9).text('Currency: NGN', metaX, y + 82, { width: width * 0.34 });
+
+    y = Math.max(customerY + 14, y + 116);
+    const descriptionWidth = width * 0.48;
+    const quantityWidth = width * 0.12;
+    const unitWidth = width * 0.19;
+    const amountWidth = width - descriptionWidth - quantityWidth - unitWidth;
+    const columnX = [left, left + descriptionWidth, left + descriptionWidth + quantityWidth, left + descriptionWidth + quantityWidth + unitWidth];
+
+    const drawTableHeader = () => {
+      document.rect(left, y, width, 27).fill('#0f172a');
+      document.fillColor('#ffffff').font('Helvetica-Bold').fontSize(8);
+      document.text('DESCRIPTION', columnX[0] + 8, y + 9, { width: descriptionWidth - 16 });
+      document.text('QTY', columnX[1], y + 9, { width: quantityWidth, align: 'right' });
+      document.text('UNIT PRICE', columnX[2], y + 9, { width: unitWidth - 6, align: 'right' });
+      document.text('AMOUNT', columnX[3], y + 9, { width: amountWidth - 8, align: 'right' });
+      y += 27;
+    };
+    const drawContinuationHeader = () => {
+      document.fillColor('#64748b').font('Helvetica-Bold').fontSize(9)
+        .text(`INVOICE ${invoice.invoice_number} · CONTINUED`, left, y);
+      y += 18;
+      drawTableHeader();
+    };
+
+    drawTableHeader();
+    items.forEach((item, index) => {
+      const description = safeText(item.description, 'Service or product');
+      document.font('Helvetica').fontSize(9);
+      const rowHeight = Math.max(30, document.heightOfString(description, { width: descriptionWidth - 16, fontSize: 9 }) + 14);
+      if (y + rowHeight > document.page.height - 100) {
+        document.addPage();
+        y = 50;
+        drawContinuationHeader();
+      }
+      document.rect(left, y, width, rowHeight).fill(index % 2 === 0 ? '#f8fafc' : '#ffffff');
+      document.fillColor('#0f172a').font('Helvetica').fontSize(9)
+        .text(description, columnX[0] + 8, y + 7, { width: descriptionWidth - 16 });
+      document.fillColor('#334155').text(formatQuantity(item.quantity_milli), columnX[1], y + 9, { width: quantityWidth, align: 'right' });
+      document.text(formatNairaFromKobo(item.unit_price_kobo), columnX[2], y + 9, { width: unitWidth - 6, align: 'right' });
+      document.fillColor('#0f172a').font('Helvetica-Bold')
+        .text(formatNairaFromKobo(item.line_subtotal_kobo), columnX[3], y + 9, { width: amountWidth - 8, align: 'right' });
+      document.moveTo(left, y + rowHeight).lineTo(right, y + rowHeight).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
+      y += rowHeight;
+    });
+
+    const totalsHeight = 103;
+    if (y + totalsHeight > document.page.height - 100) {
+      document.addPage();
+      y = 50;
+      document.fillColor('#64748b').font('Helvetica-Bold').fontSize(9)
+        .text(`INVOICE ${invoice.invoice_number} · TOTALS`, left, y);
+      y += 22;
+    }
+    y += 15;
+    document.moveTo(left + width * 0.49, y).lineTo(right, y).strokeColor('#cbd5e1').lineWidth(1).stroke();
+    y += 13;
+    const labelX = left + width * 0.52;
+    const valueX = left + width * 0.72;
+    const valueWidth = width * 0.28;
+    const totals = [
+      ['Subtotal', invoice.subtotal_kobo],
+      [invoice.vat_exempt ? 'VAT · exempt' : `VAT (${(Number(invoice.vat_rate_bps || 0) / 100).toFixed(1)}%)`, invoice.vat_kobo],
+      ['TOTAL DUE', invoice.total_kobo]
+    ];
+    totals.forEach(([label, amount], index) => {
+      const bold = index === totals.length - 1;
+      document.fillColor(bold ? '#0f172a' : '#475569')
+        .font(bold ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(bold ? 12 : 10)
+        .text(label, labelX, y, { width: width * 0.2 });
+      document.text(formatNairaFromKobo(amount), valueX, y, { width: valueWidth, align: 'right' });
+      y += bold ? 26 : 20;
+    });
+
+    if (invoice.vat_exempt_reason) {
+      document.fillColor('#64748b').font('Helvetica').fontSize(8)
+        .text(`VAT exemption reason: ${invoice.vat_exempt_reason}`, left, y + 4, { width });
+      y += document.heightOfString(`VAT exemption reason: ${invoice.vat_exempt_reason}`, { width, fontSize: 8 }) + 10;
+    }
+    if (invoice.notes) {
+      const noteText = `Notes / terms: ${invoice.notes}`;
+      const noteHeight = document.heightOfString(noteText, { width, fontSize: 9 });
+      if (y + noteHeight + 35 > document.page.height - document.page.margins.bottom) {
+        document.addPage();
+        y = 55;
+      }
+      document.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9).text('NOTES / TERMS', left, y);
+      y += 14;
+      document.fillColor('#475569').font('Helvetica').fontSize(9).text(noteText, left, y, { width });
+      y += noteHeight + 10;
+    }
+
+    if (y + 40 > document.page.height - document.page.margins.bottom) {
+      document.addPage();
+      y = 55;
+    }
+    document.moveTo(left, y + 5).lineTo(right, y + 5).strokeColor('#cbd5e1').lineWidth(0.75).stroke();
+    document.fillColor('#475569').font('Helvetica-Bold').fontSize(8)
+      .text(companyName, left, y + 13, { width });
+    document.fillColor('#64748b').font('Helvetica').fontSize(8)
+      .text('This invoice requests payment; it is not proof of payment.', left, y + 27, { width });
+    document.end();
+  });
+}

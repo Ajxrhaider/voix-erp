@@ -3,9 +3,14 @@ import { AppContext } from '../context/AppContext';
 import { Users, UserPlus } from 'lucide-react';
 
 const AVAILABLE_ROLES = ['GM', 'Management', 'HR', 'Accounting', 'HOD NOC', 'NOC', 'HOD Fiber', 'Fiber', 'Customer Service', 'Sales', 'Inventory', 'Dev', 'Admin'];
+const PRIVILEGED_ROLES = new Set(['GM', 'Management', 'Dev', 'Admin']);
 
 export default function HR() {
   const { staff, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
+  const canManagePrivilegedRoles = hasRole(['Management']);
+  const assignableRoles = canManagePrivilegedRoles
+    ? AVAILABLE_ROLES
+    : AVAILABLE_ROLES.filter((role) => !PRIVILEGED_ROLES.has(role));
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState({ fullname: '', username: '', email: '', password: '', roles: [], department: 'Commercial' });
   const [editingRolesFor, setEditingRolesFor] = useState(null);
@@ -95,9 +100,10 @@ export default function HR() {
                   </div>
                 </td>
                 <td className="p-3 text-right">
-                  {hasRole(['HR', 'Management', 'GM', 'Dev']) && (
-                    <button onClick={() => setEditingRolesFor(s)} className="text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-300 px-3 py-1.5 rounded transition shadow-sm">Edit Roles</button>
-                  )}
+                  {hasRole(['HR', 'Management', 'GM', 'Dev'])
+                    && (canManagePrivilegedRoles || !(s.roles || []).some((role) => PRIVILEGED_ROLES.has(role))) && (
+                      <button onClick={() => setEditingRolesFor(s)} className="text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-300 px-3 py-1.5 rounded transition shadow-sm">Edit Roles</button>
+                    )}
                 </td>
               </tr>
             ))}
@@ -111,7 +117,7 @@ export default function HR() {
           <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 className="font-bold text-lg mb-4 text-slate-900 border-b border-slate-200 pb-2">Edit Roles for {editingRolesFor.fullname}</h3>
             <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-lg border border-slate-300 h-48 overflow-y-auto custom-scrollbar">
-              {AVAILABLE_ROLES.map(role => (
+              {assignableRoles.map(role => (
                 <label key={role} className="flex items-center gap-2 text-[11px] sm:text-xs font-bold text-slate-900 cursor-pointer">
                   <input type="checkbox" checked={(editingRolesFor.roles || []).includes(role)}
                     onChange={() => {
@@ -143,7 +149,7 @@ export default function HR() {
               <div className="pt-2">
                 <label className="text-[11px] sm:text-xs font-bold text-slate-900 block mb-2">Assign Operational Roles</label>
                 <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-lg border border-slate-300 h-32 overflow-y-auto custom-scrollbar">
-                  {AVAILABLE_ROLES.map(role => (
+                  {assignableRoles.map(role => (
                     <label key={role} className="flex items-center gap-2 text-[11px] sm:text-xs font-bold text-slate-900 cursor-pointer">
                       <input type="checkbox" checked={formData.roles.includes(role)} onChange={() => toggleRole(role)} className="rounded text-emerald-600 border-slate-400 w-4 h-4" /> {role}
                     </label>

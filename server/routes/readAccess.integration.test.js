@@ -1,0 +1,457 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const tempDirectory = mkdtempSync(path.join(tmpdir(), 'voix-read-access-'));
+process.env.DB_PATH = path.join(tempDirectory, 'read-access-test.db');
+process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = 'voix_test_read_access_secret';
+
+const { default: db } = await import('../db.js');
+const { default: inventoryRoutes } = await import('./inventory.js');
+const { default: teamRoutes } = await import('./teams.js');
+const { default: ticketRoutes } = await import('./tickets.js');
+
+const app = express();
+app.use(express.json());
+app.use((req, _res, next) => {
+  req.io = { emit() {} };
+  next();
+});
+app.use('/api/inventory', inventoryRoutes);
+app.use('/api/teams', teamRoutes);
+app.use('/api/tickets', ticketRoutes);
+
+const server = app.listen(0, '127.0.0.1');
+await new Promise((resolve, reject) => {
+  server.once('listening', resolve);
+  server.once('error', reject);
+});
+const baseUrl = `http://127.0.0.1:${server.address().port}`;
+let sessionSequence = 0;
+
+function createTestToken(roles, userId = 'EMP-000') {
+  const sessionId = `READ-SESSION-${++sessionSequence}`;
+  db.prepare('INSERT INTO user_sessions (id, user_id, last_activity_ms) VALUES (?, ?, ?)')
+    .run(sessionId, userId, Date.now());
+  return jwt.sign({
+    id: userId,
+    username: `read-${sessionSequence}`,
+    fullname: 'Read Access Test User',
+    roles,
+    sid: sessionId
+  }, process.env.JWT_SECRET);
+}
+
+const tokens = {
+  customerService: createTestToken(['Customer Service']),
+  accounting: createTestToken(['Accounting']),
+  admin: createTestToken(['Admin']),
+  noc: createTestToken(['NOC']),
+  hodNoc: createTestToken(['HOD NOC']),
+  hodFiber: createTestToken(['HOD Fiber']),
+  fiber: createTestToken(['Fiber']),
+  inventory: createTestToken(['Inventory']),
+  sales: createTestToken(['Sales']),
+  hr: createTestToken(['HR']),
+  management: createTestToken(['Management']),
+  visitor: createTestToken(['Contractor'])
+};
+
+async function api(pathname, { authToken, method = 'GET', body } = {}) {
+  return fetch(`${baseUrl}${pathname}`, {
+    method,
+    headers: {
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  });
+}
+
+function insertUser(id, username, roles, department = 'Operations') {
+  db.prepare(`
+    INSERT INTO users (id, username, password, fullname, roles, department, is_active)
+    VALUES (?, ?, 'synthetic-test-hash', ?, ?, ?, 1)
+  `).run(id, username, `Synthetic ${username}`, JSON.stringify(roles), department);
+}
+
+insertUser('EMP-READ-REQUESTER', 'read-requester', ['Sales'], 'Sales');
+insertUser('EMP-READ-LEAD', 'read-team-lead', ['HOD Fiber'], 'Fiber');
+insertUser('EMP-READ-MEMBER', 'read-team-member', ['Fiber'], 'Fiber');
+const requesterToken = createTestToken(['Sales'], 'EMP-READ-REQUESTER');
+
+const today = new Date().toISOString().slice(0, 10);
+db.prepare(`
+  INSERT INTO tickets (
+    id, external_ref, customer_name, title, description, category, priority, status,
+    customer_ip, query_type, location, customer_feedback, closure_notes, service_type,
+    opened_by, assigned_to, resolution_datetime, mttr, resolution_by, ticket_closed_by,
+    whatsapp_sos_sent, is_full_outage, outage_start_at, outage_restored_at,
+    date_received, time_received
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`).run(
+  'TKT-READ-001', 'EXT-READ-001', 'Synthetic Outage Customer', 'Fiber link outage',
+  'Customer reports a full fiber outage near the site.', 'Fiber Cut', 'Critical', 'Resolved',
+  '10.20.30.40', 'Network outage', 'Ikeja, Lagos', 'Synthetic customer feedback',
+  'Synthetic closure notes', 'Enterprise', 'EMP-PRIVATE-OPENER', 'EMP-PRIVATE-ASSIGNEE',
+  '2026-11-13T12:00:00.000Z', '2 hours', 'Synthetic technician', 'EMP-PRIVATE-CLOSER',
+  1, 1, '2026-11-13T10:00:00.000Z', '2026-11-13T12:00:00.000Z', today, '10:00 AM'
+);
+
+db.prepare(`
+  INSERT INTO work_orders (
+    id, ticket_id, team_id, objective, location, assigned_materials,
+    leftover_materials, status
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+`).run(
+  'WO-READ-001', 'TKT-READ-001', null, 'Repair the synthetic fiber outage', 'Ikeja, Lagos',
+  JSON.stringify([{ itemId: 'INV-READ-001', itemName: 'Synthetic Drop Cable', qty: 2 }]),
+  JSON.stringify([{ itemId: 'INV-READ-001', itemName: 'Synthetic Drop Cable', qty: 1 }]), 'Assigned'
+);
+
+db.prepare(`
+  INSERT INTO daily_teams (id, name, leader_id, member_ids, assigned_vehicle, created_date, is_active)
+  VALUES (?, ?, ?, ?, ?, ?, 1)
+`).run(
+  'TEAM-READ-001', 'Synthetic Fiber Team', 'EMP-READ-LEAD', JSON.stringify(['EMP-READ-MEMBER']),
+  'Synthetic Van 01', today
+);
+
+db.prepare(`
+  INSERT INTO fiber_splicing_reports (
+    id, work_order_id, report_date, team_lead, vehicle_route, time_arrived, ticket_no,
+    splicer_name, closure_location_gps, failure_point_desc, manipulations_made,
+    route_segment, otdr_distance_meters, leftover_materials
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`).run(
+  'FIBER-READ-001', 'WO-READ-001', today, 'Private Team Lead', 'Ikeja to Oregun',
+  '10:30', 'TKT-READ-001', 'Synthetic Splicer', '6.6018, 3.3515', 'Damaged fiber joint',
+  'Re-spliced and sealed the joint.', 'Private route segment', 250, JSON.stringify([{ itemId: 'INV-READ-001', qty: 1 }])
+);
+
+db.prepare(`
+  INSERT INTO inventory (id, item_name, category, qty, unit_cost, min_alert_qty)
+  VALUES (?, ?, ?, ?, ?, ?)
+`).run('INV-READ-001', 'Synthetic Drop Cable', 'Passive Fiber', 12, 5400, 3);
+
+db.prepare(`
+  INSERT INTO requisitions (
+    id, type, requested_by, department, purpose, amount, materials_list,
+    approval_stage, work_order_id
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`).run(
+  'REQ-READ-CASH', 'Cash', 'EMP-READ-REQUESTER', 'Sales', 'Synthetic field cash request',
+  123456.75, '[]', 'Pending Accounting', null
+);
+db.prepare(`
+  INSERT INTO requisitions (
+    id, type, requested_by, department, purpose, amount, materials_list,
+    approval_stage, work_order_id
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`).run(
+  'REQ-READ-MATERIALS', 'Materials', 'EMP-READ-REQUESTER', 'Sales', 'Synthetic cable request',
+  0, JSON.stringify([{ itemId: 'INV-READ-001', itemName: 'Synthetic Drop Cable', qty: 2 }]),
+  'Pending Inventory', 'WO-READ-001'
+);
+db.prepare(`
+  INSERT INTO requisitions (
+    id, type, requested_by, department, purpose, amount, materials_list, approval_stage
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+`).run('REQ-READ-COMPLETE', 'Cash', 'EMP-READ-REQUESTER', 'Sales', 'Completed synthetic request', 999999, '[]', 'Completed');
+db.prepare(`
+  INSERT INTO requisitions (
+    id, type, requested_by, department, purpose, amount, materials_list, approval_stage
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+`).run('REQ-READ-REJECTED', 'Cash', 'EMP-READ-REQUESTER', 'Sales', 'Rejected synthetic request', 888888, '[]', 'Rejected');
+
+db.prepare(`
+  INSERT INTO customer_care_reports (
+    id, user_id, fullname, report_date, channels_json, interaction_log,
+    ticketing_json, financial_json, social_json, summary_json
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`).run(
+  'CCR-READ-001', 'EMP-READ-REQUESTER', 'Synthetic Care Representative', today,
+  JSON.stringify({ phone: { success: 4, pending: 1 } }),
+  JSON.stringify([{ account_id: 'PRIVATE-ACCOUNT', issue: 'Synthetic issue' }]),
+  JSON.stringify({ new: 1, resolved: 2, escalated: 0, top_issues: 'Synthetic issue' }),
+  JSON.stringify({ received: 1, value: 2500, methods: 'Transfer', discrepancies: 'NONE' }),
+  JSON.stringify({ posts: 0, replies: 0, followers: 0, platforms: '' }),
+  JSON.stringify({ highlights: 'Synthetic report', action_items: 'None' })
+);
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  db.close();
+  rmSync(tempDirectory, { recursive: true, force: true });
+});
+
+test('ticket and Customer Care report reads enforce role gates and explicit projections', async () => {
+  for (const role of ['sales', 'accounting', 'admin']) {
+    const deniedTicketRead = await api('/api/tickets', { authToken: tokens[role] });
+    assert.equal(deniedTicketRead.status, 403, `${role} cannot enumerate customer-support tickets`);
+  }
+
+  const ticketResponse = await api('/api/tickets', { authToken: tokens.customerService });
+  assert.equal(ticketResponse.status, 200);
+  assert.equal(ticketResponse.headers.get('cache-control'), 'private, no-store');
+  const [ticket] = await ticketResponse.json();
+  assert.equal(ticket.id, 'TKT-READ-001');
+  assert.equal(ticket.customer_name, 'Synthetic Outage Customer');
+  assert.equal(ticket.customer_ip, '10.20.30.40');
+  assert.equal(ticket.is_full_outage, 1);
+  assert.equal(ticket.downtime_seconds, 7200);
+  assert.equal(ticket.downtime_record_count, 0);
+  assert.equal(ticket.downtime_credit_applied_count, 0);
+  assert.deepEqual(Object.keys(ticket).sort(), [
+    'id', 'external_ref', 'customer_name', 'title', 'description', 'category', 'priority', 'status',
+    'customer_ip', 'query_type', 'location', 'resolution_datetime', 'mttr', 'resolution_by',
+    'customer_feedback', 'closure_notes', 'is_full_outage', 'outage_start_at', 'outage_restored_at',
+    'affected_customer_count', 'scope_group_path', 'downtime_seconds', 'downtime_record_count',
+    'downtime_credit_applied_count'
+  ].sort());
+  for (const privateField of [
+    'customer_id', 'scope_group_id', 'scope_group_ids', 'scope_group_paths', 'service_type',
+    'opened_by', 'assigned_to', 'whatsapp_sos_sent', 'ticket_closed_by', 'created_at',
+    'full_downtime_days', 'downtime_days_credited'
+  ]) {
+    assert.equal(Object.hasOwn(ticket, privateField), false, `ticket projection omits ${privateField}`);
+  }
+
+  const deniedReports = await api('/api/tickets/cc-reports', { authToken: tokens.noc });
+  assert.equal(deniedReports.status, 403);
+  const reportResponse = await api('/api/tickets/cc-reports', { authToken: tokens.customerService });
+  assert.equal(reportResponse.status, 200);
+  assert.equal(reportResponse.headers.get('cache-control'), 'private, no-store');
+  const [report] = await reportResponse.json();
+  assert.equal(report.id, 'CCR-READ-001');
+  assert.equal(JSON.parse(report.financial_json).value, 2500);
+  assert.deepEqual(Object.keys(report).sort(), [
+    'id', 'fullname', 'report_date', 'channels_json', 'interaction_log', 'ticketing_json',
+    'financial_json', 'social_json', 'summary_json'
+  ].sort());
+  assert.equal(Object.hasOwn(report, 'user_id'), false, 'report projection omits the internal user foreign key');
+
+  const deniedReportCreate = await api('/api/tickets/cc-reports', {
+    authToken: tokens.noc,
+    method: 'POST',
+    body: { report_date: today }
+  });
+  assert.equal(deniedReportCreate.status, 403, 'NOC roles cannot create Customer Care report records');
+
+  const createdReportResponse = await api('/api/tickets/cc-reports', {
+    authToken: tokens.customerService,
+    method: 'POST',
+    body: { report_date: today, financial: { value: 100 } }
+  });
+  assert.equal(createdReportResponse.status, 201);
+  const createdReport = await createdReportResponse.json();
+  const storedCreatedReport = db.prepare('SELECT user_id, financial_json FROM customer_care_reports WHERE id = ?').get(createdReport.id);
+  assert.equal(storedCreatedReport.user_id, 'EMP-000');
+  assert.equal(JSON.parse(storedCreatedReport.financial_json).value, 100);
+});
+
+test('ticket and work-order mutations require the right operational role and ticket state', async () => {
+  const deniedTicketCreate = await api('/api/tickets', {
+    authToken: tokens.sales,
+    method: 'POST',
+    body: { title: 'Unauthorized ticket', date_received: today }
+  });
+  assert.equal(deniedTicketCreate.status, 403);
+
+  const createdTicketResponse = await api('/api/tickets', {
+    authToken: tokens.customerService,
+    method: 'POST',
+    body: {
+      customer_name: 'Synthetic Ticket Mutation Customer',
+      title: 'Synthetic open service issue',
+      date_received: today,
+      location: 'Ikeja, Lagos',
+      description: 'Synthetic role-access test only'
+    }
+  });
+  assert.equal(createdTicketResponse.status, 201);
+  const createdTicket = await createdTicketResponse.json();
+
+  const deniedDispatch = await api(`/api/tickets/${createdTicket.id}/convert-to-work-order`, {
+    authToken: tokens.sales,
+    method: 'POST',
+    body: { team_id: 'TEAM-READ-001', objective: 'Unauthorized dispatch' }
+  });
+  assert.equal(deniedDispatch.status, 403);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM work_orders WHERE ticket_id = ?').get(createdTicket.id).count, 0);
+
+  const fiberDispatchTicketResponse = await api('/api/tickets', {
+    authToken: tokens.customerService,
+    method: 'POST',
+    body: {
+      customer_name: 'Synthetic Fiber Lead Dispatch Customer',
+      title: 'Synthetic fiber dispatch test',
+      date_received: today,
+      location: 'Ikeja, Lagos',
+      description: 'Synthetic dispatch authorization test'
+    }
+  });
+  assert.equal(fiberDispatchTicketResponse.status, 201);
+  const fiberDispatchTicket = await fiberDispatchTicketResponse.json();
+  const fiberLeadDispatch = await api(`/api/tickets/${fiberDispatchTicket.id}/convert-to-work-order`, {
+    authToken: tokens.hodFiber,
+    method: 'POST',
+    body: { team_id: 'TEAM-READ-001', objective: 'Authorized fiber-lead dispatch' }
+  });
+  assert.equal(fiberLeadDispatch.status, 201, 'the HOD Fiber module access matches its work-order dispatch permission');
+
+  const deniedEscalation = await api(`/api/tickets/${createdTicket.id}/escalate`, {
+    authToken: tokens.sales, method: 'PATCH'
+  });
+  assert.equal(deniedEscalation.status, 403);
+  const deniedEarlyClose = await api(`/api/tickets/${createdTicket.id}/close`, {
+    authToken: tokens.customerService,
+    method: 'PATCH',
+    body: { status: 'Closed', closure_notes: 'Not resolved yet' }
+  });
+  assert.equal(deniedEarlyClose.status, 403, 'Customer Service cannot close an unresolved ticket');
+
+  const escalation = await api(`/api/tickets/${createdTicket.id}/escalate`, {
+    authToken: tokens.customerService, method: 'PATCH'
+  });
+  assert.equal(escalation.status, 200);
+  db.prepare("UPDATE tickets SET status = 'Resolved' WHERE id = ?").run(createdTicket.id);
+  const deniedClose = await api(`/api/tickets/${createdTicket.id}/close`, {
+    authToken: tokens.sales,
+    method: 'PATCH',
+    body: { status: 'Closed', closure_notes: 'Unauthorized close' }
+  });
+  assert.equal(deniedClose.status, 403);
+  const closeResolved = await api(`/api/tickets/${createdTicket.id}/close`, {
+    authToken: tokens.customerService,
+    method: 'PATCH',
+    body: { status: 'Closed', closure_notes: 'Synthetic resolved-ticket closure' }
+  });
+  assert.equal(closeResolved.status, 200);
+  assert.equal(db.prepare('SELECT status FROM tickets WHERE id = ?').get(createdTicket.id).status, 'Closed');
+
+  const hodNocTicketResponse = await api('/api/tickets', {
+    authToken: tokens.customerService,
+    method: 'POST',
+    body: {
+      customer_name: 'Synthetic HOD NOC Closure Customer',
+      title: 'Synthetic HOD NOC closure test',
+      date_received: today,
+      location: 'Ikeja, Lagos',
+      description: 'Synthetic closure authorization test'
+    }
+  });
+  assert.equal(hodNocTicketResponse.status, 201);
+  const hodNocTicket = await hodNocTicketResponse.json();
+  db.prepare("UPDATE tickets SET status = 'Resolved' WHERE id = ?").run(hodNocTicket.id);
+  const hodNocClose = await api(`/api/tickets/${hodNocTicket.id}/close`, {
+    authToken: tokens.hodNoc,
+    method: 'PATCH',
+    body: { status: 'Closed', closure_notes: 'Synthetic HOD NOC closure' }
+  });
+  assert.equal(hodNocClose.status, 200, 'HOD NOC can close a resolved ticket as exposed in its support-module controls');
+
+  const deniedWorkOrderCompletion = await api('/api/tickets/work-orders/WO-READ-001/complete', {
+    authToken: tokens.sales,
+    method: 'PATCH',
+    body: { leftover_materials: [], return_to_inventory: false }
+  });
+  assert.equal(deniedWorkOrderCompletion.status, 403);
+  assert.equal(db.prepare('SELECT status FROM work_orders WHERE id = ?').get('WO-READ-001').status, 'Assigned');
+});
+
+test('work-order, daily-team, and fiber-report reads return only operational UI fields', async () => {
+  const deniedWorkOrders = await api('/api/tickets/work-orders/list', { authToken: tokens.sales });
+  assert.equal(deniedWorkOrders.status, 403);
+  const workOrdersResponse = await api('/api/tickets/work-orders/list', { authToken: tokens.fiber });
+  assert.equal(workOrdersResponse.status, 200);
+  assert.equal(workOrdersResponse.headers.get('cache-control'), 'private, no-store');
+  const [workOrder] = await workOrdersResponse.json();
+  assert.deepEqual(Object.keys(workOrder).sort(), [
+    'id', 'ticket_id', 'deployment_id', 'team_id', 'objective', 'location', 'assigned_materials', 'status'
+  ].sort());
+  assert.equal(workOrder.objective, 'Repair the synthetic fiber outage');
+  assert.equal(Object.hasOwn(workOrder, 'leftover_materials'), false);
+  assert.equal(Object.hasOwn(workOrder, 'created_at'), false);
+
+  const deniedTeams = await api('/api/teams/daily', { authToken: tokens.sales });
+  assert.equal(deniedTeams.status, 403);
+  const nocTeamsResponse = await api('/api/teams/daily', { authToken: tokens.noc });
+  assert.equal(nocTeamsResponse.status, 200);
+  assert.equal(nocTeamsResponse.headers.get('cache-control'), 'private, no-store');
+  const [nocTeam] = await nocTeamsResponse.json();
+  assert.deepEqual(Object.keys(nocTeam).sort(), ['id', 'name', 'leader_id', 'member_ids', 'assigned_vehicle'].sort());
+  const hodNocTeamsResponse = await api('/api/teams/daily', { authToken: tokens.hodNoc });
+  const [hodNocTeam] = await hodNocTeamsResponse.json();
+  assert.deepEqual(Object.keys(hodNocTeam).sort(), ['id', 'name'].sort());
+
+  const deniedFiberReports = await api('/api/teams/fiber-reports', { authToken: tokens.sales });
+  assert.equal(deniedFiberReports.status, 403);
+  const reportsResponse = await api('/api/teams/fiber-reports', { authToken: tokens.fiber });
+  assert.equal(reportsResponse.status, 200);
+  assert.equal(reportsResponse.headers.get('cache-control'), 'private, no-store');
+  const [fiberReport] = await reportsResponse.json();
+  assert.deepEqual(Object.keys(fiberReport).sort(), [
+    'id', 'work_order_id', 'report_date', 'ticket_no', 'splicer_name', 'vehicle_route',
+    'failure_point_desc', 'closure_location_gps', 'otdr_distance_meters', 'manipulations_made'
+  ].sort());
+  for (const privateField of ['team_lead', 'time_arrived', 'route_segment', 'leftover_materials', 'created_at']) {
+    assert.equal(Object.hasOwn(fiberReport, privateField), false, `fiber report projection omits ${privateField}`);
+  }
+});
+
+test('inventory and requisition reads gate roles and minimize cost and approval data', async () => {
+  const deniedInventory = await api('/api/inventory', { authToken: tokens.visitor });
+  assert.equal(deniedInventory.status, 403);
+
+  const accountingInventoryResponse = await api('/api/inventory', { authToken: tokens.accounting });
+  assert.equal(accountingInventoryResponse.status, 200);
+  assert.equal(accountingInventoryResponse.headers.get('cache-control'), 'private, no-store');
+  const [accountingItem] = await accountingInventoryResponse.json();
+  assert.deepEqual(Object.keys(accountingItem).sort(), [
+    'id', 'item_name', 'category', 'qty', 'unit_cost', 'min_alert_qty'
+  ].sort());
+  assert.equal(accountingItem.unit_cost, 5400);
+  assert.equal(Object.hasOwn(accountingItem, 'last_updated'), false);
+
+  const salesInventoryResponse = await api('/api/inventory', { authToken: tokens.sales });
+  assert.equal(salesInventoryResponse.status, 200, 'all documented staff roles can see stock needed to submit requisitions');
+  const [salesItem] = await salesInventoryResponse.json();
+  assert.deepEqual(Object.keys(salesItem).sort(), ['id', 'item_name', 'qty'].sort());
+  for (const costField of ['unit_cost', 'min_alert_qty', 'category', 'last_updated']) {
+    assert.equal(Object.hasOwn(salesItem, costField), false, `operational inventory projection omits ${costField}`);
+  }
+
+  const deniedRequisitions = await api('/api/inventory/requisitions', { authToken: tokens.visitor });
+  assert.equal(deniedRequisitions.status, 403);
+  const deniedRequisitionCreate = await api('/api/inventory/requisitions', {
+    authToken: tokens.visitor,
+    method: 'POST',
+    body: { type: 'Cash', purpose: 'Unauthorized synthetic request', amount: 999999 }
+  });
+  assert.equal(deniedRequisitionCreate.status, 403, 'unknown/legacy roles cannot create requisitions through the API');
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM requisitions WHERE requested_by = ?').get('EMP-000').count, 0);
+  const salesRequisitionsResponse = await api('/api/inventory/requisitions', { authToken: tokens.sales });
+  assert.equal(salesRequisitionsResponse.status, 200);
+  assert.equal(salesRequisitionsResponse.headers.get('cache-control'), 'private, no-store');
+  const salesRequisitions = await salesRequisitionsResponse.json();
+  assert.deepEqual(salesRequisitions.map((requisition) => requisition.id).sort(), ['REQ-READ-CASH', 'REQ-READ-MATERIALS']);
+  const restrictedCashRequest = salesRequisitions.find((requisition) => requisition.id === 'REQ-READ-CASH');
+  assert.equal(Object.hasOwn(restrictedCashRequest, 'amount'), false, 'non-requesters cannot read another department’s cash amount');
+  assert.deepEqual(Object.keys(restrictedCashRequest).sort(), [
+    'id', 'type', 'requested_by', 'department', 'purpose', 'materials_list', 'approval_stage', 'work_order_id'
+  ].sort());
+  assert.equal(Object.hasOwn(restrictedCashRequest, 'created_at'), false);
+
+  const ownerRequisitionsResponse = await api('/api/inventory/requisitions', { authToken: requesterToken });
+  const ownerCashRequest = (await ownerRequisitionsResponse.json()).find((requisition) => requisition.id === 'REQ-READ-CASH');
+  assert.equal(ownerCashRequest.amount, 123456.75, 'the requester can track their own cash request amount');
+  const accountingRequisitionsResponse = await api('/api/inventory/requisitions', { authToken: tokens.accounting });
+  const accountingCashRequest = (await accountingRequisitionsResponse.json()).find((requisition) => requisition.id === 'REQ-READ-CASH');
+  assert.equal(accountingCashRequest.amount, 123456.75, 'approval roles can see amounts needed for review');
+});

@@ -21,6 +21,7 @@ export default function Deployments() {
   const [successMessage, setSuccessMessage] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const canResolve = hasRole(['HOD NOC', 'NOC', 'HOD Fiber', 'Fiber', 'Management', 'GM', 'Dev']);
+  const canViewFinancialFields = hasRole(['Sales', 'Management', 'GM', 'Dev']);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -93,7 +94,8 @@ export default function Deployments() {
               <th className="p-3 whitespace-nowrap text-slate-900 font-bold">Customer Name</th>
               <th className="p-3 text-slate-900 font-bold">Exact Address</th>
               <th className="p-3 text-center whitespace-nowrap text-slate-900 font-bold">Service Type</th>
-              <th className="p-3 text-right whitespace-nowrap text-slate-900 font-bold">Initial Payment</th>
+              <th className="p-3 whitespace-nowrap text-slate-900 font-bold">Service Plan</th>
+              {canViewFinancialFields && <th className="p-3 text-right whitespace-nowrap text-slate-900 font-bold">Initial Payment</th>}
               <th className="p-3 text-center text-slate-900 font-bold">Priority</th>
               <th className="p-3 text-center text-slate-900 font-bold">Status</th>
               <th className="p-3 text-right text-slate-900 font-bold">Action</th>
@@ -110,10 +112,13 @@ export default function Deployments() {
                 <td className="p-3 text-center font-bold text-xs">
                   <span className={`px-2 py-0.5 rounded ${deployment.customer_type === 'Enterprise' ? 'bg-purple-100 text-purple-900' : 'bg-slate-200 text-slate-800'}`}>{deployment.customer_type || 'FTTH'}</span>
                 </td>
-                <td className="p-3 text-right whitespace-nowrap">
-                  <p className="font-mono font-bold text-slate-900">₦{Number(deployment.amount || 0).toLocaleString('en-NG')}</p>
-                  <p className="mt-0.5 text-[10px] text-slate-500">{deployment.date_of_payment || 'Date not recorded'} · {deployment.payment_mode || 'Bank Transfer'}</p>
-                </td>
+                <td className="p-3 text-xs text-slate-800">{deployment.plan || 'Plan not recorded'}</td>
+                {canViewFinancialFields && (
+                  <td className="p-3 text-right whitespace-nowrap">
+                    <p className="font-mono font-bold text-slate-900">₦{Number(deployment.amount || 0).toLocaleString('en-NG')}</p>
+                    <p className="mt-0.5 text-[10px] text-slate-500">{deployment.date_of_payment || 'Date not recorded'} · {deployment.payment_mode || 'Bank Transfer'}</p>
+                  </td>
+                )}
                 <td className="p-3 text-center font-bold text-[11px] whitespace-nowrap">
                   <span className={`px-2 py-0.5 rounded ${deployment.priority?.includes('P0') || deployment.priority === 'High' ? 'bg-red-100 text-red-900' : deployment.priority?.includes('P10') || deployment.priority === 'Low' ? 'bg-slate-200 text-slate-800' : 'bg-amber-100 text-amber-900'}`}>
                     {deployment.priority || 'P1'}
@@ -133,7 +138,7 @@ export default function Deployments() {
                 </td>
               </tr>
             ))}
-            {(!deployments || deployments.length === 0) && <tr><td colSpan="7" className="p-8 text-center text-slate-600 font-medium">No deployments found.</td></tr>}
+            {(!deployments || deployments.length === 0) && <tr><td colSpan={canViewFinancialFields ? 8 : 7} className="p-8 text-center text-slate-600 font-medium">No deployments found.</td></tr>}
           </tbody>
         </table>
       </div>

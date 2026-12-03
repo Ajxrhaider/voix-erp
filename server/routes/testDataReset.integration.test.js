@@ -106,6 +106,30 @@ test('test reset is opt-in, privileged, preserves all users, and clears imported
     ) VALUES ('CUST-RESET-001', '2026-11-13', 'INV-RESET-001', 'Synthetic Reset Customer',
       'FTTH', 'Income', 'Test Income', 'Synthetic reset fixture', 100, 100, 'Test')
   `).run();
+  db.prepare('INSERT INTO invoice_sequences (invoice_year, next_number) VALUES (2026, 2)').run();
+  db.prepare(`
+    INSERT INTO invoices (
+      id, invoice_number, customer_id, customer_name, company_name, invoice_date, due_date,
+      subtotal_kobo, vat_rate_bps, vat_kobo, total_kobo, created_by_user_id, created_by_label
+    ) VALUES (
+      'INV-2026-000001', 'INV-2026-000001', 'CUST-RESET-001', 'Synthetic Reset Customer',
+      'Voix Networks', '2026-11-13', '2026-11-30', 10000, 750, 750, 10750, 'EMP-000', 'Test Admin'
+    )
+  `).run();
+  db.prepare(`
+    INSERT INTO invoice_items (invoice_id, line_number, description, quantity_milli, unit_price_kobo, line_subtotal_kobo)
+    VALUES ('INV-2026-000001', 1, 'Synthetic reset invoice item', 1000, 10000, 10000)
+  `).run();
+  db.prepare(`
+    INSERT INTO customer_payment_reminder_preferences (
+      customer_id, email_enabled, consented_email, consent_recorded_at, consent_recorded_by, consent_source
+    ) VALUES ('CUST-RESET-001', 1, 'reset@example.test', '2026-11-13T00:00:00.000Z', 'EMP-000', 'written')
+  `).run();
+  db.prepare(`
+    INSERT INTO customer_payment_reminder_outbox (
+      customer_id, due_date, days_before, recipient_email, status
+    ) VALUES ('CUST-RESET-001', '2026-11-20', 7, 'reset@example.test', 'pending')
+  `).run();
   const archive = db.prepare(`
     INSERT INTO import_archives (original_name, sha256, mime_type, file_data)
     VALUES ('synthetic.csv', 'test-reset-sha256', 'text/csv', ?)
@@ -129,6 +153,11 @@ test('test reset is opt-in, privileged, preserves all users, and clears imported
   assert.ok(db.prepare('SELECT id FROM audit_logs WHERE entity_type = ?').get('customer_financials'));
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM customer_nin_records').get().count, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM legacy_import_rows').get().count, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM invoices').get().count, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM invoice_items').get().count, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM invoice_sequences').get().count, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM customer_payment_reminder_preferences').get().count, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM customer_payment_reminder_outbox').get().count, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM users').get().count, 4);
 
   const missingConfirmation = await api('/api/admin/test-data-reset/wipe', {
@@ -168,6 +197,11 @@ test('test reset is opt-in, privileged, preserves all users, and clears imported
   assert.equal(result.freshAdminResetEnabled, false);
   assert.ok(result.clearedTables.includes('customers'));
   assert.ok(result.clearedTables.includes('import_archives'));
+  assert.ok(result.clearedTables.includes('invoices'));
+  assert.ok(result.clearedTables.includes('invoice_items'));
+  assert.ok(result.clearedTables.includes('invoice_sequences'));
+  assert.ok(result.clearedTables.includes('customer_payment_reminder_preferences'));
+  assert.ok(result.clearedTables.includes('customer_payment_reminder_outbox'));
   assert.ok(result.clearedTables.includes('audit_logs'));
 
   assert.deepEqual(
@@ -179,6 +213,11 @@ test('test reset is opt-in, privileged, preserves all users, and clears imported
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM customers').get().count, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM customer_nin_records').get().count, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM accounting_ledger').get().count, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM invoices').get().count, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM invoice_items').get().count, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM invoice_sequences').get().count, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM customer_payment_reminder_preferences').get().count, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM customer_payment_reminder_outbox').get().count, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM import_archives').get().count, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM legacy_import_rows').get().count, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM notifications').get().count, 0);

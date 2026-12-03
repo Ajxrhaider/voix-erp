@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useContext } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AppProvider, AppContext } from './context/AppContext';
 import MainLayout from './components/layout/MainLayout';
+import RoleProtectedRoute from './components/layout/RoleProtectedRoute';
 
 // Load each module only when its route is opened to keep the initial bundle small.
 const Login = lazy(() => import('./pages/Login.jsx'));
@@ -60,20 +61,20 @@ export default function App() {
 
             <Route path="/" element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
               <Route index element={<Dashboard />} />
-              <Route path="sales" element={<Sales />} />
-              <Route path="deployments" element={<Deployments />} />
-              <Route path="customers" element={<Customers />} />
-              <Route path="cs" element={<CustomerService />} />
-              <Route path="noc" element={<NOC />} />
-              <Route path="fiber" element={<Fiber />} />
-              <Route path="work-orders" element={<WorkOrders />} />
-              <Route path="inventory" element={<Inventory />} />
-              <Route path="requisitions" element={<Requisitions />} />
-              <Route path="accounting" element={<Accounting />} />
-              <Route path="hr" element={<HR />} />
-              <Route path="management" element={<Management />} />
-              <Route path="admin" element={<Admin />} />
-              <Route path="profile" element={<Profile />} />
+              <Route path="sales" element={<RoleProtectedRoute modulePath="/sales"><Sales /></RoleProtectedRoute>} />
+              <Route path="deployments" element={<RoleProtectedRoute modulePath="/deployments"><Deployments /></RoleProtectedRoute>} />
+              <Route path="customers" element={<RoleProtectedRoute modulePath="/customers"><Customers /></RoleProtectedRoute>} />
+              <Route path="cs" element={<RoleProtectedRoute modulePath="/cs"><CustomerService /></RoleProtectedRoute>} />
+              <Route path="noc" element={<RoleProtectedRoute modulePath="/noc"><NOC /></RoleProtectedRoute>} />
+              <Route path="fiber" element={<RoleProtectedRoute modulePath="/fiber"><Fiber /></RoleProtectedRoute>} />
+              <Route path="work-orders" element={<RoleProtectedRoute modulePath="/work-orders"><WorkOrders /></RoleProtectedRoute>} />
+              <Route path="inventory" element={<RoleProtectedRoute modulePath="/inventory"><Inventory /></RoleProtectedRoute>} />
+              <Route path="requisitions" element={<RoleProtectedRoute modulePath="/requisitions"><Requisitions /></RoleProtectedRoute>} />
+              <Route path="accounting" element={<RoleProtectedRoute modulePath="/accounting"><Accounting /></RoleProtectedRoute>} />
+              <Route path="hr" element={<RoleProtectedRoute modulePath="/hr"><HR /></RoleProtectedRoute>} />
+              <Route path="management" element={<RoleProtectedRoute modulePath="/management"><Management /></RoleProtectedRoute>} />
+              <Route path="admin" element={<RoleProtectedRoute modulePath="/admin"><Admin /></RoleProtectedRoute>} />
+              <Route path="profile" element={<RoleProtectedRoute modulePath="/profile"><Profile /></RoleProtectedRoute>} />
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />

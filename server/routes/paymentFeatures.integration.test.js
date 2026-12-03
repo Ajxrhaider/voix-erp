@@ -17,6 +17,8 @@ process.env.NIN_ENCRYPTION_KEY = randomBytes(32).toString('base64');
 process.env.SMTP_HOST = '';
 process.env.SMTP_USER = '';
 process.env.SMTP_PASS = '';
+process.env.NIMC_ENVS_ENABLED = 'false';
+process.env.NIMC_ENVS_AUTHORIZED = 'false';
 
 const { default: db } = await import('../db.js');
 const { default: customerRoutes } = await import('./customers.js');
@@ -88,6 +90,7 @@ const customerId = 'CUS-PAYMENT-001';
 const partialCustomerId = 'CUS-PARTIAL-001';
 const terminalCustomerId = 'CUS-TERMINAL-001';
 const invoiceCustomerId = 'CUS-AGING-001';
+const activeCustomerId = 'CUS-ACTIVE-001';
 db.prepare(`
   INSERT INTO customers (
     id, voix_no, name, email, status, next_due_date,
@@ -112,11 +115,115 @@ db.prepare(`
     outstanding_balance, balance, amount_paid
   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `).run(invoiceCustomerId, 'VN-AGE-001', 'Aged Balance Customer', 'aging@example.test', 'Suspended', '2000-01-01', 0, 300, 0);
+db.prepare(`
+  INSERT INTO customers (
+    id, voix_no, name, email, phone, address, mac_address, customer_type,
+    service_plan, ip_address, status, next_due_date, balance,
+    outstanding_balance, amount_payable, amount_paid, bank_received
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`).run(
+  activeCustomerId, 'VN-ACTIVE-001', 'Synthetic Active Customer', 'private-customer@example.test',
+  '+2348000000001', '1 Confidential Street', 'AA:BB:CC:DD:EE:01', 'FTTH',
+  'Synthetic 50 Mbps', '10.0.0.50', 'Active', '2026-12-01', 0, 0, 100, 100, 'Synthetic Bank'
+);
+db.prepare(`
+  INSERT INTO accounting_ledger (entry_date, customer_name, type, category, description, gross_amount, net_amount)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+`).run('2026-01-01', 'Synthetic Ledger Customer', 'Income', 'Subscription', 'Synthetic role-scope fixture', 125.5, 125.5);
+db.prepare(`
+  INSERT INTO accounting_ledger (entry_date, customer_name, type, category, description, gross_amount, net_amount)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+`).run('2026-01-02', 'Synthetic Expense Supplier', 'Expense', 'Supplies', 'Synthetic expense fixture', 80.25, 80.25);
 
 after(async () => {
   await new Promise((resolve) => server.close(resolve));
   db.close();
   rmSync(tempDirectory, { recursive: true, force: true });
+});
+
+test('customer profile reads are role-scoped and NOC gets a minimal service lookup', async () => {
+  const deniedCustomerList = await api('/api/crm/customers', { authToken: viewerToken });
+  assert.equal(deniedCustomerList.status, 403);
+  const deniedCustomerProfile = await api(`/api/crm/customers/${activeCustomerId}/profile`, { authToken: viewerToken });
+  assert.equal(deniedCustomerProfile.status, 403);
+  const deniedArchives = await api('/api/crm/customers/import-archives', { authToken: viewerToken });
+  assert.equal(deniedArchives.status, 403);
+  const deniedDueList = await api('/api/crm/customers/payment-due', { authToken: viewerToken });
+  assert.equal(deniedDueList.status, 403);
+
+  const salesSummary = await api('/api/crm/customers/summary', { authToken: viewerToken });
+  assert.equal(salesSummary.status, 200);
+  assert.equal(salesSummary.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await salesSummary.json(), { active_subscribers: 1 });
+
+  const nocToken = createTestToken(['NOC']);
+  const nocCustomersResponse = await api('/api/crm/customers', { authToken: nocToken });
+  assert.equal(nocCustomersResponse.status, 200);
+  assert.equal(nocCustomersResponse.headers.get('cache-control'), 'private, no-store');
+  const nocCustomer = (await nocCustomersResponse.json()).find((customer) => customer.id === activeCustomerId);
+  assert.equal(nocCustomer.name, 'Synthetic Active Customer');
+  assert.equal(nocCustomer.ip_address, '10.0.0.50');
+  for (const sensitiveField of ['email', 'phone', 'address', 'mac_address', 'balance', 'outstanding_balance', 'amount_payable', 'amount_paid', 'bank_received']) {
+    assert.equal(Object.hasOwn(nocCustomer, sensitiveField), false, `NOC lookup omits ${sensitiveField}`);
+  }
+  const deniedNocProfile = await api(`/api/crm/customers/${activeCustomerId}/profile`, { authToken: nocToken });
+  assert.equal(deniedNocProfile.status, 403);
+
+  const customerServiceToken = createTestToken(['Customer Service']);
+  const fullCustomerList = await api('/api/crm/customers', { authToken: customerServiceToken });
+  assert.equal(fullCustomerList.status, 200);
+  const fullCustomer = (await fullCustomerList.json()).find((customer) => customer.id === activeCustomerId);
+  assert.equal(fullCustomer.email, 'private-customer@example.test');
+  assert.equal(fullCustomer.outstanding_balance, 0);
+  assert.deepEqual(Object.keys(fullCustomer).sort(), [
+    'id', 'voix_no', 'name', 'customer_type', 'email', 'phone', 'address', 'mac_address',
+    'service_plan', 'ip_address', 'balance', 'status', 'payment_schedule', 'group_id',
+    'amount_payable', 'amount_paid', 'bank_received', 'last_payment_date', 'next_due_date',
+    'outstanding_balance', 'created_at', 'group_path'
+  ].sort());
+  for (const internalField of ['created_by_user_id', 'created_by_label', 'updated_by_user_id', 'updated_by_label']) {
+    assert.equal(Object.hasOwn(fullCustomer, internalField), false, `customer list omits ${internalField}`);
+  }
+  const fullProfile = await api(`/api/crm/customers/${activeCustomerId}/profile`, { authToken: customerServiceToken });
+  assert.equal(fullProfile.status, 200);
+  assert.equal(fullProfile.headers.get('cache-control'), 'private, no-store');
+  const fullProfileBody = await fullProfile.json();
+  assert.equal(fullProfileBody.customer.email, 'private-customer@example.test');
+  assert.deepEqual(Object.keys(fullProfileBody.customer).sort(), Object.keys(fullCustomer).sort());
+});
+
+test('company-wide ledger access is finance-role gated while sales receives only aggregate revenue', async () => {
+  const deniedLedger = await api('/api/accounting/ledger', { authToken: viewerToken });
+  assert.equal(deniedLedger.status, 403);
+
+  const accountantToken = createTestToken(['Accounting']);
+  const allowedLedger = await api('/api/accounting/ledger', { authToken: accountantToken });
+  assert.equal(allowedLedger.status, 200);
+  assert.equal(allowedLedger.headers.get('cache-control'), 'private, no-store');
+  const ledgerEntries = await allowedLedger.json();
+  assert.equal(ledgerEntries.length, 2);
+  assert.deepEqual(Object.keys(ledgerEntries[0]).sort(), [
+    'id', 'entry_date', 'inv_no', 'customer_name', 'customer_type', 'type', 'category',
+    'description', 'gross_amount', 'is_vat_exempt', 'vat_amount', 'net_amount',
+    'payment_mode', 'duration_months', 'next_due_date', 'received_by', 'approved_by'
+  ].sort());
+  for (const internalField of ['customer_id', 'reference_id', 'created_by_user_id', 'updated_by_user_id', 'created_at']) {
+    assert.equal(Object.hasOwn(ledgerEntries[0], internalField), false, `ledger projection omits ${internalField}`);
+  }
+
+  const salesSummary = await api('/api/accounting/summary', { authToken: viewerToken });
+  assert.equal(salesSummary.status, 200);
+  assert.equal(salesSummary.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await salesSummary.json(), { gross_income_kobo: 12550 });
+
+  const hrToken = createTestToken(['HR']);
+  const hrSummary = await api('/api/accounting/summary', { authToken: hrToken });
+  assert.equal(hrSummary.status, 200);
+  assert.deepEqual(await hrSummary.json(), { gross_income_kobo: 12550 });
+
+  const customerServiceToken = createTestToken(['Customer Service']);
+  const deniedSummary = await api('/api/accounting/summary', { authToken: customerServiceToken });
+  assert.equal(deniedSummary.status, 403);
 });
 
 test('NIN collection requires consent, encrypts the value, and exposes only a masked status', async () => {
@@ -163,7 +270,21 @@ test('NIN collection requires consent, encrypts the value, and exposes only a ma
   assert.equal(statusBody.nin_masked, maskedNin);
   assert.equal(statusBody.storage_available, true);
   assert.equal(statusBody.verification_available, false);
+  assert.match(statusBody.verification_note, /disabled/i);
   assert.equal(JSON.stringify(statusBody).includes(syntheticNin), false);
+
+  const missingVerificationConsent = await api(`/api/crm/customers/${customerId}/nin/verify`, {
+    method: 'POST', authToken: managerToken, body: { consent: false }
+  });
+  assert.equal(missingVerificationConsent.status, 400);
+  const disabledVerification = await api(`/api/crm/customers/${customerId}/nin/verify`, {
+    method: 'POST', authToken: managerToken, body: { consent: true }
+  });
+  assert.equal(disabledVerification.status, 503);
+  assert.equal(db.prepare(`
+    SELECT COUNT(*) AS count FROM audit_logs
+    WHERE entity_type = 'customer_identity' AND entity_id = ? AND action = 'NIN_VERIFICATION_REQUESTED'
+  `).get(customerId).count, 0, 'unavailable eNVS must not record or send a verification request');
 
   const audit = db.prepare(`
     SELECT action, old_value_json, new_value_json FROM audit_logs
@@ -375,4 +496,24 @@ test('aged receivables use legacy balance values and expose aging buckets to fin
   assert.equal(agingCustomer.aging_bucket, '90_plus');
   assert.equal(report.summary['90_plus'], 350);
   assert.equal(report.summary.account_count, 2);
+});
+
+test('NOC payment recording returns only the payment metadata needed by the client', async () => {
+  const nocToken = createTestToken(['NOC']);
+  const response = await api(`/api/crm/customers/${activeCustomerId}/payments`, {
+    method: 'POST',
+    authToken: nocToken,
+    body: {
+      entry_date: '2026-11-13',
+      inv_no: 'NOC-MINIMAL-PAYMENT-001',
+      gross_amount: 100,
+      is_vat_exempt: true,
+      duration_months: 1
+    }
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body).sort(), ['message', 'payment_id', 'next_due_date'].sort());
+  assert.equal(Object.hasOwn(body, 'customer'), false, 'a NOC payment response does not bypass the limited customer lookup');
+  assert.equal(body.next_due_date, '2027-01-01');
 });

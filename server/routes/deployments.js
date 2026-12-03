@@ -3,6 +3,9 @@ import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 
 const router = express.Router();
+const CAN_VIEW_DEPLOYMENTS = ['Sales', 'NOC', 'HOD NOC', 'Fiber', 'HOD Fiber', 'Management', 'GM', 'Dev'];
+const CAN_VIEW_DEPLOYMENT_FINANCIAL_FIELDS = ['Sales', 'Management', 'GM', 'Dev'];
+const CAN_VIEW_DEPLOYMENT_SUMMARY = ['Sales', 'Accounting', 'HR', 'Management', 'GM', 'Dev'];
 const CAN_CREATE_DEPLOYMENT = ['Sales', 'NOC', 'Management', 'GM', 'Dev'];
 const CAN_COMPLETE_DEPLOYMENT = ['HOD NOC', 'NOC', 'HOD Fiber', 'Fiber', 'Management', 'GM', 'Dev'];
 
@@ -23,8 +26,38 @@ function emitChange(req) {
   req.io?.emit('erp-data-changed');
 }
 
-router.get('/', authenticateToken, (_req, res) => {
-  res.json(db.prepare('SELECT * FROM deployments ORDER BY created_at DESC').all());
+router.get('/', authenticateToken, requireRoles(CAN_VIEW_DEPLOYMENTS), (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const userRoles = Array.isArray(req.user.roles) ? req.user.roles : JSON.parse(req.user.roles || '[]');
+  const canViewFinancialFields = userRoles.some((role) => CAN_VIEW_DEPLOYMENT_FINANCIAL_FIELDS.includes(role));
+  const query = canViewFinancialFields
+    ? `
+      SELECT id, external_ref, customer_name, customer_type, location, plan,
+        amount, payment_mode, date_of_payment, priority, status
+      FROM deployments
+      ORDER BY created_at DESC
+    `
+    : `
+      SELECT id, external_ref, customer_name, customer_type, location, plan, priority, status
+      FROM deployments
+      ORDER BY created_at DESC
+    `;
+  return res.json(db.prepare(query).all());
+});
+
+router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_DEPLOYMENT_SUMMARY), (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const pendingCount = db.prepare(`
+      SELECT count(*) AS count
+      FROM deployments
+      WHERE coalesce(status, '') <> 'Completed'
+    `).get().count;
+    return res.json({ pending_count: Number(pendingCount) || 0 });
+  } catch (error) {
+    console.error('Deployment summary could not be loaded:', error.message);
+    return res.status(500).json({ message: 'Deployment summary could not be loaded.' });
+  }
 });
 
 router.post('/', authenticateToken, requireRoles(CAN_CREATE_DEPLOYMENT), (req, res) => {
@@ -93,6 +126,7 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_DEPLOYMENT), (req, r
 });
 
 router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOYMENT), (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   const invoiceNumber = `INV-DEP-${req.params.id}`;
   const entryDateNow = new Date().toISOString().slice(0, 10);
 
@@ -294,8 +328,22 @@ router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOY
       message: result.paymentCreated
         ? 'Deployment completed and the initial payment was recorded on the customer profile.'
         : 'Deployment completed and the customer profile is linked.',
-      deployment: result.deployment,
-      customer: result.customer,
+      deployment: {
+        id: result.deployment.id,
+        external_ref: result.deployment.external_ref,
+        customer_name: result.deployment.customer_name,
+        customer_type: result.deployment.customer_type,
+        location: result.deployment.location,
+        plan: result.deployment.plan,
+        priority: result.deployment.priority,
+        status: result.deployment.status
+      },
+      customer: {
+        id: result.customer.id,
+        name: result.customer.name,
+        customer_type: result.customer.customer_type,
+        status: result.customer.status
+      },
       payment_created: result.paymentCreated
     });
   } catch (error) {

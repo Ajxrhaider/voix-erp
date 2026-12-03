@@ -7,6 +7,8 @@ import { canEscalateTicket } from '../utils/ticketFilters.js';
 import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, toLocalDateTimeValue } from '../utils/downtime.js';
 import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard } from 'lucide-react';
 
+const CC_REPORT_ACCESS_ROLES = ['Customer Service', 'Management', 'GM', 'Dev'];
+
 const blankTicketForm = () => ({
   date_received: new Date().toISOString().split('T')[0], time_received: '', customer_ip: '', customer_name: '', query_type: '',
   location: '', service_type: 'FTTH', description: '', whatsapp_sos_sent: false, assigned_to: '', priority: 'Medium', scope_group_ids: [],
@@ -30,6 +32,8 @@ export default function CustomerService() {
     : null;
   const visibleQueryTickets = tickets.filter((ticket) => ticket.status !== 'Closed'
     || (ticket.is_full_outage && Number(ticket.downtime_credit_applied_count || 0) < Number(ticket.downtime_record_count || 0)));
+  const canViewCustomerCareReports = hasRole(CC_REPORT_ACCESS_ROLES);
+  const canOverrideTicketClosure = hasRole(['Management']);
 
   const [paymentData, setPaymentData] = useState({
     customer_id: '', customer_name: '', date: new Date().toISOString().split('T')[0], amount: '', 
@@ -56,6 +60,11 @@ export default function CustomerService() {
 
   useEffect(() => {
     if (activeTab !== 'report-history') return undefined;
+    if (!canViewCustomerCareReports) {
+      setCcReports([]);
+      setViewingReport(null);
+      return undefined;
+    }
     let cancelled = false;
     authFetch('/api/tickets/cc-reports')
       .then(async response => {
@@ -66,7 +75,7 @@ export default function CustomerService() {
       .then(reports => { if (!cancelled) setCcReports(Array.isArray(reports) ? reports : []); })
       .catch(error => { if (!cancelled) setErrorMessage(error.message || 'Could not load report history.'); });
     return () => { cancelled = true; };
-  }, [activeTab, authFetch]);
+  }, [activeTab, authFetch, canViewCustomerCareReports]);
 
   const readResponse = async (response, fallback) => {
     const body = await response.json().catch(() => ({}));
@@ -160,7 +169,7 @@ export default function CustomerService() {
       await readResponse(response, 'The Customer Care report could not be saved.');
       alert('Official Customer Care Activity Report successfully logged.');
       setReportData(getInitialReportData());
-      setActiveTab('report-history');
+      setActiveTab(canViewCustomerCareReports ? 'report-history' : 'report-new');
     } catch (error) {
       setErrorMessage(error.message || 'The Customer Care report could not be saved.');
     }
@@ -242,9 +251,11 @@ export default function CustomerService() {
       subtitle="Ticketing, Triage, and Official CC Reports"
       icon={<Headset className="w-6 h-6" />}
       tabs={[
-        { id: 'queries', label: 'Active Queries' }, 
-        { id: 'report-new', label: 'Log Daily Activity' },
-        { id: 'report-history', label: 'Report Archives' }
+        { id: 'queries', label: 'Active Queries' },
+        ...(canViewCustomerCareReports ? [
+          { id: 'report-new', label: 'Log Daily Activity' },
+          { id: 'report-history', label: 'Report Archives' }
+        ] : [])
       ]}
       activeTab={activeTab}
       onTabChange={setActiveTab}
@@ -397,7 +408,7 @@ export default function CustomerService() {
       )}
 
       {/* TAB: NEW DAILY REPORT */}
-      {activeTab === 'report-new' && (
+      {activeTab === 'report-new' && canViewCustomerCareReports && (
         <div className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm w-full">
           <div className="border-b border-slate-200 pb-3 mb-6 flex flex-col sm:flex-row sm:items-center justify-between">
             <h3 className="font-bold text-lg sm:text-xl text-slate-900">Create Daily Customer Care Activity Report</h3>
@@ -591,7 +602,7 @@ export default function CustomerService() {
             <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Close Ticket: {closingTicket.id}</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCloseTicket} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-sm">
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Query Status</label><select required value={closingTicket.status} onChange={e => setClosingTicket({...closingTicket, status: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option value="Resolved">Resolved</option><option value="Closed">Closed</option></select></div>
+              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Query Status</label><select required disabled={!canOverrideTicketClosure} value={closingTicket.status} onChange={e => setClosingTicket({...closingTicket, status: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold">{canOverrideTicketClosure ? <><option value="Resolved">Resolved</option><option value="Closed">Closed</option></> : <option value="Closed">Closed</option>}</select></div>
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Resolution Date/Time</label><input type="datetime-local" value={closingTicket.resolution_datetime || ''} onChange={e => setClosingTicket({...closingTicket, resolution_datetime: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
               <div className="sm:col-span-2 rounded-lg border border-rose-200 bg-rose-50 p-3">
                 <label className="flex items-start gap-2 text-xs font-bold text-rose-900">
@@ -624,7 +635,7 @@ export default function CustomerService() {
       )}
 
       {/* VIEW / PRINT DAILY REPORT MODAL */}
-      {viewingReport && (
+      {viewingReport && canViewCustomerCareReports && (
         <div className="fixed inset-0 bg-slate-900/80 flex items-center justify-center p-2 sm:p-6 z-[100] print:p-0 print:bg-white">
           <div className="bg-white rounded-xl w-full max-w-4xl max-h-[90vh] sm:max-h-[85vh] flex flex-col overflow-hidden shadow-2xl print:shadow-none print:max-h-none print:h-auto print:rounded-none">
             

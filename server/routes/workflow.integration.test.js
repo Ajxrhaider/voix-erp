@@ -19,11 +19,15 @@ const { default: customerRoutes } = await import('./customers.js');
 const { default: inventoryRoutes } = await import('./inventory.js');
 const { default: teamRoutes } = await import('./teams.js');
 const { default: ticketRoutes } = await import('./tickets.js');
+const { privateNoStore } = await import('../middleware/privateNoStore.js');
+const { notifyPaymentReceived } = await import('../services/paymentReminders.js');
 
 const app = express();
+const emittedEvents = [];
+app.use('/api', privateNoStore);
 app.use(express.json());
 app.use((req, _res, next) => {
-  req.io = { emit() {} };
+  req.io = { emit: (eventName, payload) => emittedEvents.push({ eventName, payload }) };
   next();
 });
 app.use('/api/auth', authRoutes);
@@ -102,6 +106,350 @@ test('auth sessions renew on activity and expire or revoke after ten minutes of 
   assert.ok(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(secondSessionId).revoked_at);
 });
 
+test('staff directory exposes private contact fields only to HR and management roles', async () => {
+  const staffId = 'EMP-STAFF-LOOKUP-001';
+  db.prepare(`
+    INSERT INTO users (id, username, password, fullname, email, phone, roles, department, is_active)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    staffId,
+    'staff-lookup-fixture',
+    'synthetic-hash-only',
+    'Synthetic Fiber Technician',
+    'private-staff@example.test',
+    '+2348000000002',
+    JSON.stringify(['Fiber']),
+    'Field Operations',
+    1
+  );
+
+  const salesToken = createTestToken({ id: 'EMP-000', username: 'sales.viewer', roles: ['Sales'], fullname: 'Sales Viewer' });
+  const deniedSalesDirectory = await api('/api/auth/staff', { authToken: salesToken });
+  assert.equal(deniedSalesDirectory.status, 403);
+
+  const operationalDirectory = await api('/api/auth/staff', { authToken: nocToken });
+  assert.equal(operationalDirectory.status, 200);
+  assert.equal(operationalDirectory.headers.get('cache-control'), 'private, no-store');
+  const operationalStaff = (await operationalDirectory.json()).find((person) => person.id === staffId);
+  assert.equal(operationalStaff.fullname, 'Synthetic Fiber Technician');
+  assert.deepEqual(operationalStaff.roles, ['Fiber']);
+  assert.equal(operationalStaff.is_active, 1);
+  for (const privateField of ['username', 'email', 'phone', 'created_at', 'password']) {
+    assert.equal(Object.hasOwn(operationalStaff, privateField), false, `operational directory omits ${privateField}`);
+  }
+
+  const hrToken = createTestToken({ id: 'EMP-000', username: 'hr.viewer', roles: ['HR'], fullname: 'HR Viewer' });
+  const hrDirectory = await api('/api/auth/staff', { authToken: hrToken });
+  assert.equal(hrDirectory.status, 200);
+  const hrStaff = (await hrDirectory.json()).find((person) => person.id === staffId);
+  assert.equal(hrStaff.email, 'private-staff@example.test');
+  assert.deepEqual(Object.keys(hrStaff).sort(), ['id', 'fullname', 'email', 'roles', 'department', 'is_active'].sort());
+  for (const privateField of ['username', 'phone', 'created_at', 'password']) {
+    assert.equal(Object.hasOwn(hrStaff, privateField), false, `HR directory omits unused ${privateField}`);
+  }
+});
+
+test('changing staff roles revokes active sessions and refreshes role-scoped client data', async () => {
+  const staffId = 'EMP-ROLE-CHANGE-001';
+  db.prepare(`
+    INSERT INTO users (id, username, password, fullname, roles, department, is_active)
+    VALUES (?, ?, ?, ?, ?, ?, 1)
+  `).run(
+    staffId,
+    'role-change-fixture',
+    'synthetic-password-hash',
+    'Synthetic Role Change User',
+    JSON.stringify(['Customer Service']),
+    'Customer Service'
+  );
+
+  const invalidRoleUpdate = await api(`/api/auth/staff/${staffId}/role`, {
+    method: 'PATCH', body: { roles: ['Unrecognized Role'] }
+  });
+  assert.equal(invalidRoleUpdate.status, 400);
+  const emptyRoleUpdate = await api(`/api/auth/staff/${staffId}/role`, {
+    method: 'PATCH', body: { roles: [] }
+  });
+  assert.equal(emptyRoleUpdate.status, 400);
+  assert.deepEqual(JSON.parse(db.prepare('SELECT roles FROM users WHERE id = ?').get(staffId).roles), ['Customer Service']);
+  const invalidStaffCreate = await api('/api/auth/staff', {
+    method: 'POST',
+    body: { username: 'invalid-role-staff', password: 'synthetic-password', fullname: 'Synthetic Invalid Role', roles: ['Unrecognized Role'] }
+  });
+  assert.equal(invalidStaffCreate.status, 400);
+  assert.equal(db.prepare('SELECT id FROM users WHERE username = ?').get('invalid-role-staff'), undefined);
+
+  const hrToken = createTestToken({ id: 'EMP-000', username: 'hr.role-manager', roles: ['HR'], fullname: 'Synthetic HR Role Manager' });
+  const deniedPrivilegedAssignment = await api(`/api/auth/staff/${staffId}/role`, {
+    method: 'PATCH', authToken: hrToken, body: { roles: ['Admin'] }
+  });
+  assert.equal(deniedPrivilegedAssignment.status, 403);
+  const allowedOperationalAssignment = await api(`/api/auth/staff/${staffId}/role`, {
+    method: 'PATCH', authToken: hrToken, body: { roles: ['Sales'] }
+  });
+  assert.equal(allowedOperationalAssignment.status, 200);
+  assert.deepEqual(JSON.parse(db.prepare('SELECT roles FROM users WHERE id = ?').get(staffId).roles), ['Sales']);
+  const deniedPrivilegedStaffCreate = await api('/api/auth/staff', {
+    method: 'POST', authToken: hrToken,
+    body: { username: 'hr-created-admin', password: 'synthetic-password', fullname: 'Synthetic Admin', roles: ['Dev'] }
+  });
+  assert.equal(deniedPrivilegedStaffCreate.status, 403);
+  assert.equal(db.prepare('SELECT id FROM users WHERE username = ?').get('hr-created-admin'), undefined);
+  const restoreFixtureRoles = await api(`/api/auth/staff/${staffId}/role`, {
+    method: 'PATCH', body: { roles: ['Customer Service'] }
+  });
+  assert.equal(restoreFixtureRoles.status, 200);
+
+  const firstToken = createTestToken({ id: staffId, username: 'role-change-fixture', roles: ['Customer Service'], fullname: 'Synthetic Role Change User' });
+  const secondToken = createTestToken({ id: staffId, username: 'role-change-fixture', roles: ['Customer Service'], fullname: 'Synthetic Role Change User' });
+  const sessionIds = [firstToken, secondToken].map((sessionToken) => jwt.verify(sessionToken, process.env.JWT_SECRET).sid);
+  assert.equal((await api('/api/tickets', { authToken: firstToken })).status, 200);
+
+  const eventStart = emittedEvents.length;
+  const roleUpdate = await api(`/api/auth/staff/${staffId}/role`, {
+    method: 'PATCH',
+    body: { roles: ['Sales'] }
+  });
+  assert.equal(roleUpdate.status, 200);
+  assert.deepEqual(JSON.parse(db.prepare('SELECT roles FROM users WHERE id = ?').get(staffId).roles), ['Sales']);
+  for (const sessionId of sessionIds) {
+    assert.ok(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(sessionId).revoked_at);
+  }
+  assert.ok(emittedEvents.slice(eventStart).some(({ eventName }) => eventName === 'erp-data-changed'));
+  assert.equal((await api('/api/tickets', { authToken: firstToken })).status, 401);
+  assert.equal((await api('/api/sales/pipeline', { authToken: secondToken })).status, 401);
+
+  const currentRoleToken = createTestToken({ id: staffId, username: 'role-change-fixture', roles: ['Sales'], fullname: 'Synthetic Role Change User' });
+  const currentSessionId = jwt.verify(currentRoleToken, process.env.JWT_SECRET).sid;
+  const unchangedRoles = await api(`/api/auth/staff/${staffId}/role`, {
+    method: 'PATCH',
+    body: { roles: ['Sales'] }
+  });
+  assert.equal(unchangedRoles.status, 200);
+  assert.equal(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(currentSessionId).revoked_at, null,
+    'saving the same role assignment does not log the user out unnecessarily');
+});
+
+test('notification reads are user-scoped, projected, and non-cacheable', async () => {
+  const ownNotification = db.prepare(`
+    INSERT INTO notifications (user_id, dedupe_key, reference_id, title, message, type)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run('EMP-000', 'workflow-own-notification', 'PRIVATE-REFERENCE-001', 'Own notification', 'Synthetic private message.', 'System');
+  const otherNotification = db.prepare(`
+    INSERT INTO notifications (user_id, dedupe_key, reference_id, title, message, type)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run('EMP-STAFF-LOOKUP-001', 'workflow-other-notification', 'PRIVATE-REFERENCE-002', 'Other notification', 'Must not be returned.', 'System');
+
+  try {
+    const response = await api('/api/auth/notifications');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    const notifications = await response.json();
+    assert.deepEqual(notifications.map((notification) => notification.id), [Number(ownNotification.lastInsertRowid)]);
+    assert.deepEqual(Object.keys(notifications[0]).sort(), ['id', 'title', 'message', 'type', 'created_at'].sort());
+    for (const privateField of ['user_id', 'dedupe_key', 'reference_id', 'is_read']) {
+      assert.equal(Object.hasOwn(notifications[0], privateField), false, `notification projection omits ${privateField}`);
+    }
+  } finally {
+    db.prepare('DELETE FROM notifications WHERE id IN (?, ?)')
+      .run(Number(ownNotification.lastInsertRowid), Number(otherNotification.lastInsertRowid));
+  }
+});
+
+test('customer payment notices are delivered to financial roles and hidden from former or unrelated roles', async () => {
+  const accountingId = 'EMP-NOTIFICATION-ACCOUNTING-001';
+  const salesId = 'EMP-NOTIFICATION-SALES-001';
+  const insertStaff = db.prepare(`
+    INSERT INTO users (id, username, password, fullname, roles, department, is_active)
+    VALUES (?, ?, 'synthetic-test-hash', ?, ?, ?, 1)
+  `);
+  insertStaff.run(accountingId, 'notification-accounting', 'Synthetic Accounting Recipient', JSON.stringify(['Accounting']), 'Finance');
+  insertStaff.run(salesId, 'notification-sales', 'Synthetic Sales Recipient', JSON.stringify(['Sales']), 'Commercial');
+  const salesToken = createTestToken({ id: salesId, username: 'notification-sales', roles: ['Sales'], fullname: 'Synthetic Sales Recipient' });
+
+  const financialCustomer = {
+    id: 'CUS-NOTIFICATION-001',
+    name: 'Synthetic Financial Customer',
+    voix_no: 'VN-NOTIFY-001'
+  };
+  const invoiceNumber = 'NOTIFY-REF-001';
+  try {
+    notifyPaymentReceived({ customer: financialCustomer, amount: 12500, invoiceNumber });
+    const recipientIds = db.prepare(`
+      SELECT user_id FROM notifications
+      WHERE dedupe_key LIKE ? AND type = 'Payment'
+      ORDER BY user_id
+    `).all(`payment-received:${invoiceNumber}:%`).map(({ user_id }) => user_id);
+    assert.ok(recipientIds.includes(accountingId), 'accounting receives payment notices');
+    assert.equal(recipientIds.includes(salesId), false, 'sales does not receive customer payment details');
+
+    const insertNotification = db.prepare(`
+      INSERT INTO notifications (user_id, dedupe_key, reference_id, title, message, type)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    insertNotification.run(salesId, 'stale-payment-notification', financialCustomer.id, 'Old payment notice', 'Sensitive historical notice.', 'Payment');
+    insertNotification.run(salesId, 'stale-due-notification', financialCustomer.id, 'Old due notice', 'Sensitive historical notice.', 'Payment Due');
+    insertNotification.run(salesId, 'own-system-notification', null, 'System update', 'Synthetic non-financial message.', 'System');
+
+    const feedResponse = await api('/api/auth/notifications', { authToken: salesToken });
+    assert.equal(feedResponse.status, 200);
+    assert.equal(feedResponse.headers.get('cache-control'), 'private, no-store');
+    const feed = await feedResponse.json();
+    assert.deepEqual(feed.map((notification) => notification.type), ['System']);
+  } finally {
+    db.prepare('DELETE FROM notifications WHERE dedupe_key LIKE ?').run(`payment-received:${invoiceNumber}:%`);
+    db.prepare(`DELETE FROM notifications WHERE user_id = ? AND dedupe_key IN (?, ?, ?)`)
+      .run(salesId, 'stale-payment-notification', 'stale-due-notification', 'own-system-notification');
+    db.prepare('DELETE FROM user_sessions WHERE user_id = ?').run(salesId);
+    db.prepare('DELETE FROM users WHERE id IN (?, ?)').run(accountingId, salesId);
+  }
+});
+
+test('sales and deployment reads enforce role-scoped projections and summary access', async () => {
+  const salesToken = createTestToken({ id: 'EMP-000', username: 'sales.viewer', roles: ['Sales'], fullname: 'Sales Viewer' });
+  const hrToken = createTestToken({ id: 'EMP-000', username: 'hr.viewer', roles: ['HR'], fullname: 'HR Viewer' });
+  const accountingToken = createTestToken({ id: 'EMP-000', username: 'accounting.viewer', roles: ['Accounting'], fullname: 'Accounting Viewer' });
+  const fiberToken = createTestToken({ id: 'EMP-000', username: 'fiber.viewer', roles: ['Fiber'], fullname: 'Fiber Viewer' });
+
+  const pipelineSummaryBeforeResponse = await api('/api/sales/summary', { authToken: hrToken });
+  assert.equal(pipelineSummaryBeforeResponse.status, 200);
+  assert.equal(pipelineSummaryBeforeResponse.headers.get('cache-control'), 'private, no-store');
+  const pipelineSummaryBefore = await pipelineSummaryBeforeResponse.json();
+  assert.deepEqual(Object.keys(pipelineSummaryBefore), ['pipeline_value']);
+
+  db.prepare(`
+    INSERT INTO sales_pipeline (
+      id, customer_name, customer_type, contact_email, contact_phone, location,
+      survey_details, proposed_plan, amount, stage, sales_rep_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    'SALE-ACCESS-ACTIVE', 'Pipeline Access Customer', 'Enterprise',
+    'pipeline-private@example.test', '+2348000000201', 'Ikoyi, Lagos',
+    'Private survey notes', 'Dedicated 80Mbps', 4321, 'Proposal', 'EMP-000'
+  );
+  db.prepare(`
+    INSERT INTO sales_pipeline (id, customer_name, location, proposed_plan, amount, stage)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run('SALE-ACCESS-WON', 'Won Access Customer', 'Ikeja, Lagos', 'FTTH 50Mbps', 6000, 'Closing/Won');
+  db.prepare(`
+    INSERT INTO sales_pipeline (id, customer_name, location, proposed_plan, amount, stage)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run('SALE-ACCESS-LOST', 'Lost Access Customer', 'Lekki, Lagos', 'FTTH 30Mbps', 9000, 'Lost');
+
+  const deniedSalesPipeline = await api('/api/sales/pipeline', { authToken: hrToken });
+  assert.equal(deniedSalesPipeline.status, 403);
+  const salesPipelineResponse = await api('/api/sales/pipeline', { authToken: salesToken });
+  assert.equal(salesPipelineResponse.status, 200);
+  assert.equal(salesPipelineResponse.headers.get('cache-control'), 'private, no-store');
+  const activeSale = (await salesPipelineResponse.json()).find((sale) => sale.id === 'SALE-ACCESS-ACTIVE');
+  assert.deepEqual(Object.keys(activeSale).sort(), [
+    'id', 'customer_name', 'customer_type', 'contact_email', 'contact_phone', 'location', 'proposed_plan', 'amount', 'stage'
+  ].sort());
+  assert.equal(activeSale.contact_email, 'pipeline-private@example.test');
+  assert.equal(activeSale.amount, 4321);
+
+  const pipelineSummaryAfterResponse = await api('/api/sales/summary', { authToken: accountingToken });
+  assert.equal(pipelineSummaryAfterResponse.status, 200);
+  const pipelineSummaryAfter = await pipelineSummaryAfterResponse.json();
+  assert.ok(Math.abs(pipelineSummaryAfter.pipeline_value - pipelineSummaryBefore.pipeline_value - 4321) < 0.001);
+
+  const deploymentSummaryBeforeResponse = await api('/api/deployments/summary', { authToken: hrToken });
+  assert.equal(deploymentSummaryBeforeResponse.status, 200);
+  assert.equal(deploymentSummaryBeforeResponse.headers.get('cache-control'), 'private, no-store');
+  const deploymentSummaryBefore = await deploymentSummaryBeforeResponse.json();
+  assert.deepEqual(Object.keys(deploymentSummaryBefore), ['pending_count']);
+
+  db.prepare(`
+    INSERT INTO deployments (
+      id, external_ref, customer_name, customer_type, email, phone, location, plan, amount,
+      payment_mode, status, fat_box, splitter_port, onu_mac, assigned_ip, date_of_payment,
+      priority, start_date, end_date, sales_made_by, notes
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    'DEP-ACCESS-PENDING', 'EXT-ACCESS-001', 'Deployment Access Customer', 'Enterprise',
+    'deployment-private@example.test', '+2348000000202', 'Victoria Island, Lagos', 'Dedicated 80Mbps',
+    76543, 'Cash', 'Awaiting Splicing', 'PRIVATE-FAT', 'PRIVATE-PORT', 'PRIVATE-ONU', '10.0.0.10',
+    '2026-11-13', 'P0 (Critical)', '2026-11-13', null, 'EMP-PRIVATE', 'Private deployment notes'
+  );
+  db.prepare(`
+    INSERT INTO deployments (id, customer_name, location, plan, amount, status)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run('DEP-ACCESS-COMPLETE', 'Completed Access Customer', 'Ikeja, Lagos', 'FTTH 30Mbps', 25000, 'Completed');
+
+  const deniedHrDeployments = await api('/api/deployments', { authToken: hrToken });
+  assert.equal(deniedHrDeployments.status, 403);
+  const salesDeploymentsResponse = await api('/api/deployments', { authToken: salesToken });
+  assert.equal(salesDeploymentsResponse.status, 200);
+  assert.equal(salesDeploymentsResponse.headers.get('cache-control'), 'private, no-store');
+  const commercialDeployment = (await salesDeploymentsResponse.json()).find((deployment) => deployment.id === 'DEP-ACCESS-PENDING');
+  assert.deepEqual(Object.keys(commercialDeployment).sort(), [
+    'id', 'external_ref', 'customer_name', 'customer_type', 'location', 'plan',
+    'amount', 'payment_mode', 'date_of_payment', 'priority', 'status'
+  ].sort());
+  assert.equal(commercialDeployment.amount, 76543);
+
+  for (const operationalToken of [nocToken, fiberToken]) {
+    const operationalResponse = await api('/api/deployments', { authToken: operationalToken });
+    assert.equal(operationalResponse.status, 200);
+    assert.equal(operationalResponse.headers.get('cache-control'), 'private, no-store');
+    const operationalDeployment = (await operationalResponse.json()).find((deployment) => deployment.id === 'DEP-ACCESS-PENDING');
+    assert.deepEqual(Object.keys(operationalDeployment).sort(), [
+      'id', 'external_ref', 'customer_name', 'customer_type', 'location', 'plan', 'priority', 'status'
+    ].sort());
+    for (const sensitiveField of [
+      'email', 'phone', 'amount', 'payment_mode', 'date_of_payment', 'sales_made_by', 'notes',
+      'customer_id', 'sale_id', 'fat_box', 'splitter_port', 'onu_mac', 'assigned_ip'
+    ]) {
+      assert.equal(Object.hasOwn(operationalDeployment, sensitiveField), false, `operational projection omits ${sensitiveField}`);
+    }
+  }
+
+  const deploymentSummaryAfterResponse = await api('/api/deployments/summary', { authToken: accountingToken });
+  assert.equal(deploymentSummaryAfterResponse.status, 200);
+  const deploymentSummaryAfter = await deploymentSummaryAfterResponse.json();
+  assert.equal(deploymentSummaryAfter.pending_count, deploymentSummaryBefore.pending_count + 1);
+});
+
+test('deployment completion keeps CRM fields private from operational roles', async () => {
+  db.prepare(`
+    INSERT INTO deployments (
+      id, customer_name, customer_type, email, phone, location, plan, amount,
+      payment_mode, status, date_of_payment, priority, sales_made_by, notes
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    'DEP-NOC-COMPLETION-001', 'Operational Completion Customer', 'Enterprise',
+    'private-completion@example.test', '+2348000000203', 'Yaba, Lagos', 'Enterprise 50Mbps',
+    88000, 'Bank Transfer', 'Awaiting Splicing', '2026-11-13', 'P1', 'PRIVATE-STAFF-ID', 'Private notes'
+  );
+
+  const completionResponse = await api('/api/deployments/DEP-NOC-COMPLETION-001/resolve', {
+    method: 'PATCH',
+    authToken: nocToken,
+    body: { fat_box: 'FAT-YB-01', splitter_port: 'Port 4', onu_mac: 'AA:BB:CC:DD:EE:03', assigned_ip: '10.0.0.13' }
+  });
+  assert.equal(completionResponse.status, 200);
+  assert.equal(completionResponse.headers.get('cache-control'), 'private, no-store');
+  const completion = await completionResponse.json();
+  assert.equal(completion.payment_created, true);
+  assert.deepEqual(Object.keys(completion.deployment).sort(), [
+    'id', 'external_ref', 'customer_name', 'customer_type', 'location', 'plan', 'priority', 'status'
+  ].sort());
+  assert.equal(completion.deployment.status, 'Completed');
+  assert.deepEqual(Object.keys(completion.customer).sort(), ['id', 'name', 'customer_type', 'status'].sort());
+  for (const privateField of ['email', 'phone', 'amount', 'payment_mode', 'date_of_payment', 'sales_made_by', 'customer_id', 'fat_box', 'splitter_port', 'onu_mac', 'assigned_ip']) {
+    assert.equal(Object.hasOwn(completion.deployment, privateField), false, `operational completion omits ${privateField}`);
+  }
+  for (const privateField of ['email', 'phone', 'address', 'ip_address', 'mac_address', 'amount_paid', 'outstanding_balance']) {
+    assert.equal(Object.hasOwn(completion.customer, privateField), false, `operational completion omits customer ${privateField}`);
+  }
+  const storedCustomer = db.prepare('SELECT email, phone FROM customers WHERE id = ?').get(completion.customer.id);
+  assert.equal(storedCustomer.email, 'private-completion@example.test');
+  assert.equal(storedCustomer.phone, '+2348000000203');
+
+  const deniedNocProfile = await api(`/api/crm/customers/${encodeURIComponent(completion.customer.id)}/profile`, { authToken: nocToken });
+  assert.equal(deniedNocProfile.status, 403);
+});
+
 test('sales win creates one deployment and completion records the initial payment on the customer profile', async () => {
   const leadResponse = await api('/api/sales/pipeline', {
     method: 'POST',
@@ -143,7 +491,8 @@ test('sales win creates one deployment and completion records the initial paymen
   assert.ok(deployment);
   assert.equal(deployment.amount, 48000);
   assert.equal(deployment.customer_type, 'Enterprise');
-  assert.equal(deployment.email, 'customer@example.test');
+  assert.equal(Object.hasOwn(deployment, 'email'), false);
+  assert.equal(db.prepare('SELECT email FROM deployments WHERE id = ?').get(deployment.id).email, 'customer@example.test');
   assert.equal(deployment.payment_mode, 'Bank Transfer');
   assert.match(deployment.date_of_payment, /^\d{4}-\d{2}-\d{2}$/);
 
@@ -173,8 +522,15 @@ test('sales win creates one deployment and completion records the initial paymen
   assert.equal(profile.customer.email, 'customer@example.test');
   assert.equal(profile.customer.last_payment_date, deployment.date_of_payment);
   assert.equal(profile.payments.length, 2);
-  assert.equal(profile.payments[0].customer_id, profile.customer.id);
-  assert.equal(profile.payments[0].reference_id, deployment.id);
+  assert.deepEqual(Object.keys(profile.payments[0]).sort(), [
+    'id', 'entry_date', 'inv_no', 'type', 'category', 'description', 'gross_amount',
+    'vat_amount', 'net_amount', 'payment_mode', 'duration_months', 'next_due_date',
+    'received_by', 'approved_by'
+  ].sort());
+  assert.equal(Object.hasOwn(profile.payments[0], 'customer_id'), false);
+  assert.equal(Object.hasOwn(profile.payments[0], 'reference_id'), false);
+  const storedInitialPayment = db.prepare('SELECT customer_id, reference_id FROM accounting_ledger WHERE reference_id = ?').get(deployment.id);
+  assert.deepEqual(storedInitialPayment, { customer_id: profile.customer.id, reference_id: deployment.id });
   assert.equal(profile.payments[0].category, 'Installation & Setup Fee');
   assert.equal(profile.payments[0].gross_amount, 48000);
   assert.equal(profile.payments[0].payment_mode, 'Bank Transfer');
@@ -218,6 +574,14 @@ test('sales win creates one deployment and completion records the initial paymen
   assert.equal(manualProfile.customer.customer_type, 'Enterprise');
   assert.equal(manualProfile.payments[0].category, 'Installation & Setup Fee');
   assert.equal(manualProfile.payments[0].gross_amount, 12000);
+  const manualProfileDeployment = manualProfile.deployments.find((deployment) => deployment.id === manualDeployment.id);
+  assert.ok(manualProfileDeployment);
+  assert.deepEqual(Object.keys(manualProfileDeployment).sort(), [
+    'id', 'external_ref', 'status', 'plan', 'customer_type', 'location', 'start_date', 'end_date', 'notes'
+  ].sort());
+  for (const privateField of ['email', 'phone', 'amount', 'payment_mode', 'date_of_payment', 'sales_made_by', 'customer_id', 'fat_box', 'onu_mac', 'assigned_ip']) {
+    assert.equal(Object.hasOwn(manualProfileDeployment, privateField), false, `customer deployment history omits ${privateField}`);
+  }
 });
 
 test('sales and ticket endpoints reject invalid data and return created ticket IDs', async () => {
@@ -461,7 +825,7 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
   assert.equal(db.prepare('SELECT count(*) AS count FROM fiber_splicing_reports WHERE work_order_id = ?').get(fiberWorkOrder.id).count, 1);
 });
 
-test('payment-due endpoint applies the notice window and includes only active accounts', async () => {
+test('payment-due trigger applies the notice window without returning customer details', async () => {
   const originalReminderDays = process.env.PAYMENT_DUE_NOTICE_DAYS;
   process.env.PAYMENT_DUE_NOTICE_DAYS = '3';
   try {
@@ -491,10 +855,12 @@ test('payment-due endpoint applies the notice window and includes only active ac
     assert.equal(response.status, 200);
     const result = await response.json();
     assert.equal(result.notice_days, 3);
-    assert.deepEqual(
-      result.customers.map((customer) => customer.id).sort(),
-      ['CUST-DUE-ACTIVE', 'CUST-DUE-OVERDUE']
-    );
+    assert.deepEqual(Object.keys(result), ['notice_days']);
+    const dueNotifications = db.prepare(`
+      SELECT DISTINCT reference_id FROM notifications
+      WHERE type = 'Payment Due' AND reference_id IN (?, ?, ?, ?, ?, ?)
+    `).all(...customers.map(([id]) => id)).map(({ reference_id }) => reference_id).sort();
+    assert.deepEqual(dueNotifications, ['CUST-DUE-ACTIVE', 'CUST-DUE-OVERDUE']);
     assert.equal(db.prepare(`
       SELECT count(*) AS count FROM notifications
       WHERE type = 'Payment Due' AND reference_id IN (?, ?)

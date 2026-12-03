@@ -4,6 +4,8 @@ import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
 
 const router = express.Router();
+const CAN_VIEW_SALES_PIPELINE = ['Sales', 'Management', 'GM', 'Dev'];
+const CAN_VIEW_PIPELINE_SUMMARY = ['Sales', 'Accounting', 'HR', 'Management', 'GM', 'Dev'];
 const SALES_STAGES = ['Lead', 'Qualification', 'Proposal', 'Negotiation', 'Closing/Won', 'Lost'];
 const CUSTOMER_TYPES = new Set(['FTTH', 'Enterprise']);
 const TERMINAL_STAGES = new Set(['Closing/Won', 'Lost']);
@@ -54,8 +56,29 @@ function notifyDeploymentQueued(sale, io) {
   io?.emit('erp-data-changed');
 }
 
-router.get('/pipeline', authenticateToken, (_req, res) => {
-  res.json(db.prepare('SELECT * FROM sales_pipeline ORDER BY created_at DESC').all());
+router.get('/pipeline', authenticateToken, requireRoles(CAN_VIEW_SALES_PIPELINE), (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.json(db.prepare(`
+    SELECT id, customer_name, customer_type, contact_email, contact_phone, location,
+      proposed_plan, amount, stage
+    FROM sales_pipeline
+    ORDER BY created_at DESC
+  `).all());
+});
+
+router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_PIPELINE_SUMMARY), (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const pipelineValue = db.prepare(`
+      SELECT coalesce(sum(amount), 0) AS total_value
+      FROM sales_pipeline
+      WHERE coalesce(stage, '') NOT IN ('Closing/Won', 'Lost')
+    `).get().total_value;
+    return res.json({ pipeline_value: Number(pipelineValue) || 0 });
+  } catch (error) {
+    console.error('Sales pipeline summary could not be loaded:', error.message);
+    return res.status(500).json({ message: 'Sales pipeline summary could not be loaded.' });
+  }
 });
 
 router.post('/pipeline', authenticateToken, requireRoles(['Sales', 'Management', 'GM', 'Dev']), (req, res) => {

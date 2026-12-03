@@ -4,9 +4,11 @@ import path from 'path';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { getPaymentReminderDays, notifyPaymentReceived, syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
+import { areCustomerPaymentEmailRemindersEnabled } from '../services/customerPaymentEmailReminders.js';
 import { importLegacyFiles } from '../utils/dataMigration.js';
-import { getCustomerDowntimeHistory, getTicketDowntimeStats } from '../services/customerDowntime.js';
-import { encryptNin, isNinEncryptionConfigured, maskNin, normalizeNin } from '../services/customerIdentity.js';
+import { getCustomerDowntimeHistory } from '../services/customerDowntime.js';
+import { decryptNin, encryptNin, isNinEncryptionConfigured, maskNin, normalizeNin } from '../services/customerIdentity.js';
+import { getNimcEnvsStatus, verifyNinWithNimc } from '../services/nimcEnvs.js';
 import { writeAuditLog } from '../services/auditLog.js';
 import {
   CUSTOMER_GROUP_TYPES,
@@ -17,6 +19,15 @@ import {
 } from '../services/customerGroups.js';
 
 const router = express.Router();
+const CAN_VIEW_CUSTOMER_PROFILES = ['Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev'];
+const CAN_LOOKUP_CUSTOMERS = [...CAN_VIEW_CUSTOMER_PROFILES, 'NOC'];
+const CAN_VIEW_CUSTOMER_SUMMARY = [...CAN_VIEW_CUSTOMER_PROFILES, 'Sales', 'HR'];
+const CRM_CUSTOMER_COLUMNS = `id, voix_no, name, customer_type, email, phone, address, mac_address,
+  service_plan, ip_address, balance, status, payment_schedule, group_id,
+  amount_payable, amount_paid, bank_received, last_payment_date, next_due_date,
+  outstanding_balance, created_at`;
+const CAN_MANAGE_PAYMENT_REMINDER_CONSENT = ['Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev'];
+const PAYMENT_REMINDER_CONSENT_SOURCES = new Set(['written', 'verbal', 'customer_request']);
 const allowedImportExtensions = new Set(['.csv', '.xlsx', '.xls', '.html', '.htm']);
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -48,6 +59,18 @@ const numericValue = (value, fallback = 0) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+function validCustomerEmail(value) {
+  const email = String(value || '').trim();
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function maskCustomerEmail(value) {
+  const email = String(value || '').trim();
+  const at = email.indexOf('@');
+  if (at < 1) return '***';
+  return `${email.slice(0, Math.min(at, 2))}***${email.slice(at)}`;
+}
+
 const validIsoDate = (value) => {
   if (!value) return null;
   const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -73,17 +96,39 @@ function emitChange(req) {
   req.io?.emit('erp-data-changed');
 }
 
-// Get all customer accounts and their location-group breadcrumb.
-router.get('/', authenticateToken, (_req, res) => {
-  const customers = db.prepare('SELECT * FROM customers ORDER BY name COLLATE NOCASE ASC').all();
+// Full CRM profiles are limited to CRM, finance, and management roles. NOC
+// gets only the fields needed to identify an account while triaging service.
+router.get('/', authenticateToken, requireRoles(CAN_LOOKUP_CUSTOMERS), (req, res) => {
+  const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
+  const canViewFullProfiles = userRoles.some((role) => CAN_VIEW_CUSTOMER_PROFILES.includes(role));
+  const customers = canViewFullProfiles
+    ? db.prepare(`SELECT ${CRM_CUSTOMER_COLUMNS} FROM customers ORDER BY name COLLATE NOCASE ASC`).all()
+    : db.prepare(`
+      SELECT id, voix_no, name, customer_type, service_plan, ip_address,
+        status, next_due_date, group_id
+      FROM customers
+      ORDER BY name COLLATE NOCASE ASC
+    `).all();
+  res.setHeader('Cache-Control', 'private, no-store');
   res.json(customers.map((customer) => ({ ...customer, group_path: getCustomerGroupPath(customer.group_id) })));
 });
 
-router.get('/customer-groups', authenticateToken, (_req, res) => {
+router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_SUMMARY), (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const activeSubscribers = db.prepare(`
+    SELECT count(*) AS count
+    FROM customers
+    WHERE lower(trim(coalesce(status, ''))) = 'active'
+  `).get().count;
+  return res.json({ active_subscribers: Number(activeSubscribers) || 0 });
+});
+
+router.get('/customer-groups', authenticateToken, requireRoles(CAN_LOOKUP_CUSTOMERS), (_req, res) => {
   res.json(listCustomerGroups());
 });
 
-router.get('/import-archives', authenticateToken, (_req, res) => {
+router.get('/import-archives', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PROFILES), (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   const archives = db.prepare(`
     SELECT archives.id, archives.original_name, archives.sha256, archives.mime_type,
       length(archives.file_data) AS file_bytes, archives.created_at, archives.last_imported_at,
@@ -95,7 +140,8 @@ router.get('/import-archives', authenticateToken, (_req, res) => {
   res.json(archives);
 });
 
-router.get('/import-archives/:id/download', authenticateToken, (req, res) => {
+router.get('/import-archives/:id/download', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PROFILES), (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   const archive = db.prepare('SELECT original_name, mime_type, file_data FROM import_archives WHERE id = ?').get(req.params.id);
   if (!archive) return res.status(404).json({ message: 'Archived import file not found.' });
   const safeName = String(archive.original_name || 'source-file').replace(/[\\"\r\n]/g, '_');
@@ -177,38 +223,162 @@ router.patch('/:id/group', authenticateToken, requireRoles(['Customer Service', 
 });
 
 // Due and overdue accounts for a dashboard reminder list.
-router.get('/payment-due', authenticateToken, (req, res) => {
+router.get('/payment-due', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PROFILES), (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   const requestedDays = Number.parseInt(req.query.days, 10);
   const noticeDays = Number.isFinite(requestedDays)
     ? Math.min(Math.max(requestedDays, 1), 60)
     : getPaymentReminderDays();
-  const cutoff = new Date();
-  cutoff.setUTCDate(cutoff.getUTCDate() + noticeDays);
-  const cutoffIso = cutoff.toISOString().slice(0, 10);
 
   syncUpcomingPaymentNotifications(req.io);
-  const customers = db.prepare(`
-    SELECT id, voix_no, name, phone, email, status, payment_schedule,
-      amount_payable, amount_paid, outstanding_balance, next_due_date
-    FROM customers
-    WHERE next_due_date IS NOT NULL
-      AND trim(next_due_date) <> ''
-      AND date(next_due_date) <= date(?)
-      AND lower(trim(coalesce(status, ''))) = 'active'
-    ORDER BY date(next_due_date) ASC, name COLLATE NOCASE ASC
-  `).all(cutoffIso);
-  res.json({ notice_days: noticeDays, customers });
+  return res.json({ notice_days: noticeDays });
+});
+
+router.get('/:id/payment-reminder-preferences', authenticateToken, requireRoles(CAN_MANAGE_PAYMENT_REMINDER_CONSENT), (req, res) => {
+  const customer = db.prepare('SELECT id, email FROM customers WHERE id = ?').get(req.params.id);
+  if (!customer) return res.status(404).json({ message: 'Customer not found.' });
+  const preference = db.prepare(`
+    SELECT email_enabled, consented_email, consent_recorded_at, consent_recorded_by, consent_source, updated_at
+    FROM customer_payment_reminder_preferences WHERE customer_id = ?
+  `).get(customer.id);
+  const consentedEmail = String(preference?.consented_email || '').trim();
+  const currentEmail = String(customer.email || '').trim();
+  return res.json({
+    email_reminders_enabled: preference?.email_enabled === 1,
+    consent_recorded_at: preference?.consent_recorded_at || null,
+    consent_recorded_by: preference?.consent_recorded_by || null,
+    consent_source: preference?.consent_source || null,
+    customer_email_present: validCustomerEmail(currentEmail),
+    email_matches_current: Boolean(consentedEmail && currentEmail && consentedEmail.toLowerCase() === currentEmail.toLowerCase()),
+    delivery_enabled: areCustomerPaymentEmailRemindersEnabled(),
+    reminder_days_before: [7, 3, 1]
+  });
+});
+
+router.patch('/:id/payment-reminder-preferences', authenticateToken, requireRoles(CAN_MANAGE_PAYMENT_REMINDER_CONSENT), (req, res) => {
+  if (typeof req.body?.email_reminders_enabled !== 'boolean') {
+    return res.status(400).json({ message: 'Set email_reminders_enabled to true or false.' });
+  }
+  const enabled = req.body.email_reminders_enabled;
+  const customer = db.prepare('SELECT id, email FROM customers WHERE id = ?').get(req.params.id);
+  if (!customer) return res.status(404).json({ message: 'Customer not found.' });
+
+  let consentSource = null;
+  if (enabled) {
+    if (req.body.consent_confirmed !== true) {
+      return res.status(400).json({ message: 'Confirm that the customer explicitly consented to email payment reminders.' });
+    }
+    if (!validCustomerEmail(customer.email)) {
+      return res.status(400).json({ message: 'Add a valid customer email address before recording email reminder consent.' });
+    }
+    consentSource = String(req.body.consent_source || '').trim();
+    if (!PAYMENT_REMINDER_CONSENT_SOURCES.has(consentSource)) {
+      return res.status(400).json({ message: 'Choose whether consent was written, verbal, or requested by the customer.' });
+    }
+  }
+
+  const previous = db.prepare(`
+    SELECT email_enabled, consented_email, consent_recorded_at, consent_source
+    FROM customer_payment_reminder_preferences WHERE customer_id = ?
+  `).get(customer.id);
+  const actorLabel = req.user.fullname || req.user.username || 'Customer Service';
+  try {
+    const savePreference = db.transaction(() => {
+      if (enabled) {
+        db.prepare(`
+          INSERT INTO customer_payment_reminder_preferences (
+            customer_id, email_enabled, consented_email, consent_recorded_at,
+            consent_recorded_by, consent_source, updated_at
+          ) VALUES (?, 1, ?, CURRENT_TIMESTAMP, ?, ?, CURRENT_TIMESTAMP)
+          ON CONFLICT(customer_id) DO UPDATE SET
+            email_enabled = 1,
+            consented_email = excluded.consented_email,
+            consent_recorded_at = CURRENT_TIMESTAMP,
+            consent_recorded_by = excluded.consent_recorded_by,
+            consent_source = excluded.consent_source,
+            updated_at = CURRENT_TIMESTAMP
+        `).run(customer.id, String(customer.email).trim(), req.user.id, consentSource);
+        db.prepare(`
+          UPDATE customer_payment_reminder_outbox
+          SET status = 'cancelled', last_error = 'Customer email or consent was updated.'
+          WHERE customer_id = ? AND status IN ('pending', 'sending')
+            AND lower(recipient_email) <> lower(?)
+        `).run(customer.id, String(customer.email).trim());
+      } else {
+        db.prepare(`
+          INSERT INTO customer_payment_reminder_preferences (customer_id, email_enabled, updated_at)
+          VALUES (?, 0, CURRENT_TIMESTAMP)
+          ON CONFLICT(customer_id) DO UPDATE SET email_enabled = 0, updated_at = CURRENT_TIMESTAMP
+        `).run(customer.id);
+        db.prepare(`
+          UPDATE customer_payment_reminder_outbox
+          SET status = 'cancelled', last_error = 'Customer withdrew email reminder consent.'
+          WHERE customer_id = ? AND status IN ('pending', 'sending')
+        `).run(customer.id);
+      }
+
+      const next = {
+        email_reminders_enabled: enabled,
+        email_masked: enabled ? maskCustomerEmail(customer.email) : null,
+        consent_source: enabled ? consentSource : previous?.consent_source || null
+      };
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel,
+        entityType: 'customer_payment_reminder_preferences',
+        entityId: customer.id,
+        action: enabled ? 'CUSTOMER_PAYMENT_EMAIL_REMINDERS_OPTED_IN' : 'CUSTOMER_PAYMENT_EMAIL_REMINDERS_OPTED_OUT',
+        oldValue: previous ? {
+          email_reminders_enabled: previous.email_enabled === 1,
+          email_masked: previous.consented_email ? maskCustomerEmail(previous.consented_email) : null,
+          consent_source: previous.consent_source || null
+        } : null,
+        newValue: next
+      });
+    });
+    savePreference();
+    emitChange(req);
+    const savedPreference = db.prepare(`
+      SELECT email_enabled, consented_email, consent_recorded_at, consent_recorded_by, consent_source
+      FROM customer_payment_reminder_preferences WHERE customer_id = ?
+    `).get(customer.id);
+    const consentedEmail = String(savedPreference?.consented_email || '').trim();
+    const currentEmail = String(customer.email || '').trim();
+    return res.json({
+      message: enabled
+        ? 'Email payment reminder consent was recorded. Delivery remains subject to backend email configuration.'
+        : 'Email payment reminders were disabled; any queued reminders were cancelled.',
+      preferences: {
+        email_reminders_enabled: savedPreference?.email_enabled === 1,
+        consent_recorded_at: savedPreference?.consent_recorded_at || null,
+        consent_recorded_by: savedPreference?.consent_recorded_by || null,
+        consent_source: savedPreference?.consent_source || null,
+        customer_email_present: validCustomerEmail(currentEmail),
+        email_matches_current: Boolean(consentedEmail && currentEmail && consentedEmail.toLowerCase() === currentEmail.toLowerCase()),
+        delivery_enabled: areCustomerPaymentEmailRemindersEnabled(),
+        reminder_days_before: [7, 3, 1]
+      }
+    });
+  } catch (error) {
+    console.error('Customer payment reminder preference could not be saved:', error.message);
+    return res.status(500).json({ message: 'Customer email reminder preference could not be saved.' });
+  }
 });
 
 // The full account view is served from the database, not inferred from the
 // current screen's already-filtered lists.
-router.get('/:id/profile', authenticateToken, (req, res) => {
-  const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(req.params.id);
+router.get('/:id/profile', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PROFILES), (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const customer = db.prepare(`SELECT ${CRM_CUSTOMER_COLUMNS} FROM customers WHERE id = ?`).get(req.params.id);
   if (!customer) return res.status(404).json({ message: 'Customer not found' });
   customer.group_path = getCustomerGroupPath(customer.group_id);
 
   const queries = db.prepare(`
-    SELECT DISTINCT tickets.*
+    SELECT DISTINCT tickets.id, tickets.external_ref, tickets.scope_group_id,
+      tickets.title, tickets.query_type, tickets.date_received, tickets.time_received,
+      tickets.location, tickets.status, tickets.description, tickets.service_type,
+      tickets.customer_ip, tickets.opened_by, tickets.assigned_to, tickets.mttr,
+      tickets.resolution_by, tickets.customer_feedback, tickets.closure_notes, tickets.created_at
     FROM tickets
     LEFT JOIN ticket_customer_links AS ticket_links ON ticket_links.ticket_id = tickets.id
     WHERE tickets.customer_id = ?
@@ -223,16 +393,33 @@ router.get('/:id/profile', authenticateToken, (req, res) => {
       const effectiveGroupIds = groupIds.length ? groupIds : (ticket.scope_group_id ? [ticket.scope_group_id] : []);
       const groupPaths = effectiveGroupIds.map((groupId) => getCustomerGroupPath(groupId)).filter(Boolean);
       return {
-        ...ticket,
-        ...getTicketDowntimeStats(ticket),
-        scope_group_ids: effectiveGroupIds,
-        scope_group_paths: groupPaths,
+        id: ticket.id,
+        external_ref: ticket.external_ref,
+        title: ticket.title,
+        query_type: ticket.query_type,
+        date_received: ticket.date_received,
+        time_received: ticket.time_received,
+        location: ticket.location,
+        status: ticket.status,
+        description: ticket.description,
+        service_type: ticket.service_type,
+        customer_ip: ticket.customer_ip,
+        opened_by: ticket.opened_by,
+        assigned_to: ticket.assigned_to,
+        mttr: ticket.mttr,
+        resolution_by: ticket.resolution_by,
+        customer_feedback: ticket.customer_feedback,
+        closure_notes: ticket.closure_notes,
+        created_at: ticket.created_at,
         scope_group_path: groupPaths.join('; ')
       };
     });
 
   const payments = db.prepare(`
-    SELECT * FROM accounting_ledger
+    SELECT id, entry_date, inv_no, type, category, description,
+      gross_amount, vat_amount, net_amount, payment_mode, duration_months,
+      next_due_date, received_by, approved_by
+    FROM accounting_ledger
     WHERE customer_id = ? OR reference_id = ?
       OR lower(trim(coalesce(customer_name, ''))) = lower(trim(?))
     ORDER BY CASE
@@ -242,18 +429,23 @@ router.get('/:id/profile', authenticateToken, (req, res) => {
   `).all(customer.id, customer.id, customer.name);
 
   const deployments = db.prepare(`
-    SELECT * FROM deployments
+    SELECT id, external_ref, status, plan, customer_type, location, start_date, end_date, notes
+    FROM deployments
     WHERE customer_id = ? OR lower(trim(customer_name)) = lower(trim(?))
     ORDER BY coalesce(start_date, created_at) DESC, created_at DESC
   `).all(customer.id, customer.name);
 
   const legacyPayments = db.prepare(`
-    SELECT * FROM legacy_customer_payments
+    SELECT id, date_paid, date_paid_raw, amount, amount_raw, payment_method,
+      reference_no, expiry_date, expiry_date_raw
+    FROM legacy_customer_payments
     WHERE customer_id = ?
     ORDER BY coalesce(date_paid, date(date_paid_raw)) DESC, id DESC
   `).all(customer.id);
   const legacySupport = db.prepare(`
-    SELECT * FROM legacy_customer_support_history
+    SELECT id, event_date, event_date_raw, event_time, logged_by,
+      issue_category, details, action_taken, status
+    FROM legacy_customer_support_history
     WHERE customer_id = ?
     ORDER BY coalesce(event_date, date(event_date_raw)) DESC, event_time DESC, id DESC
   `).all(customer.id);
@@ -281,6 +473,7 @@ router.get('/:id/nin', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN),
       verification_status, verification_provider, verified_at, updated_at
     FROM customer_nin_records WHERE customer_id = ?
   `).get(customer.id);
+  const nimcStatus = getNimcEnvsStatus();
   return res.json({
     nin_on_file: Boolean(record),
     nin_masked: record ? maskNin(`0000000${record.nin_last4}`) : null,
@@ -291,8 +484,8 @@ router.get('/:id/nin', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN),
     verified_at: record?.verified_at || null,
     updated_at: record?.updated_at || null,
     storage_available: isNinEncryptionConfigured(),
-    verification_available: false,
-    verification_note: 'A licensed NIN verification provider must be selected and configured before verification can be requested.'
+    verification_available: nimcStatus.available,
+    verification_note: nimcStatus.note
   });
 });
 
@@ -362,6 +555,145 @@ router.post('/:id/nin', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN)
     console.error('Customer NIN save failed:', error.message);
     return res.status(500).json({ message: 'NIN could not be stored securely.' });
   }
+});
+
+router.post('/:id/nin/verify', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN), async (req, res) => {
+  if (req.body?.consent !== true) {
+    return res.status(400).json({ message: 'Record the customer’s consent for a NIMC verification request.' });
+  }
+
+  const customer = db.prepare('SELECT id FROM customers WHERE id = ?').get(req.params.id);
+  if (!customer) return res.status(404).json({ message: 'Customer not found.' });
+
+  const record = db.prepare(`
+    SELECT nin_ciphertext, nin_iv, nin_auth_tag, nin_last4
+    FROM customer_nin_records WHERE customer_id = ?
+  `).get(customer.id);
+  if (!record) return res.status(409).json({ message: 'Save the customer’s NIN with consent before requesting verification.' });
+
+  const nimcStatus = getNimcEnvsStatus();
+  if (!nimcStatus.available) {
+    return res.status(503).json({ message: nimcStatus.note, verification_available: false });
+  }
+  if (!isNinEncryptionConfigured()) {
+    return res.status(503).json({ message: 'NIN encryption is unavailable; no verification request was sent.' });
+  }
+
+  const recentRequest = db.prepare(`
+    SELECT id FROM audit_logs
+    WHERE entity_type = 'customer_identity'
+      AND entity_id = ?
+      AND action = 'NIN_VERIFICATION_REQUESTED'
+      AND datetime(created_at) >= datetime('now', '-1 minute')
+    LIMIT 1
+  `).get(customer.id);
+  if (recentRequest) {
+    return res.status(429).json({ message: 'A NIMC verification was requested recently. Wait one minute before retrying.' });
+  }
+
+  let nin;
+  try {
+    nin = decryptNin(record);
+  } catch {
+    return res.status(503).json({ message: 'The stored NIN could not be decrypted safely; no verification request was sent.' });
+  }
+
+  const actorLabel = req.user.fullname || req.user.username || 'Staff';
+  writeAuditLog({
+    actorUserId: req.user.id,
+    actorLabel,
+    entityType: 'customer_identity',
+    entityId: customer.id,
+    action: 'NIN_VERIFICATION_REQUESTED',
+    oldValue: { nin_masked: `*******${record.nin_last4}` },
+    newValue: { provider: 'NIMC eNVS', consent_recorded: true }
+  });
+
+  let result;
+  try {
+    result = await verifyNinWithNimc(nin);
+  } catch (error) {
+    const statusCode = Number(error.statusCode) >= 400 && Number(error.statusCode) < 600 ? Number(error.statusCode) : 502;
+    writeAuditLog({
+      actorUserId: req.user.id,
+      actorLabel,
+      entityType: 'customer_identity',
+      entityId: customer.id,
+      action: 'NIN_VERIFICATION_FAILED',
+      oldValue: { nin_masked: `*******${record.nin_last4}` },
+      newValue: { provider: 'NIMC eNVS', reason: error.code || 'provider_unavailable' }
+    });
+    return res.status(statusCode).json({
+      message: error.code === 'not_configured'
+        ? error.message
+        : 'NIMC verification could not be completed. The existing verification status was not changed.'
+    });
+  }
+
+  try {
+    const saveVerification = db.transaction(() => {
+      const current = db.prepare(`
+        SELECT nin_ciphertext, nin_iv, nin_auth_tag
+        FROM customer_nin_records WHERE customer_id = ?
+      `).get(customer.id);
+      if (!current
+        || current.nin_ciphertext !== record.nin_ciphertext
+        || current.nin_iv !== record.nin_iv
+        || current.nin_auth_tag !== record.nin_auth_tag) {
+        const changedError = new Error('NIN changed during provider request.');
+        changedError.code = 'NIN_CHANGED_DURING_VERIFICATION';
+        throw changedError;
+      }
+
+      db.prepare(`
+        UPDATE customer_nin_records
+        SET verification_status = ?, verification_provider = ?,
+          verified_at = CASE WHEN ? = 'verified' THEN CURRENT_TIMESTAMP ELSE NULL END,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE customer_id = ?
+      `).run(result.verificationStatus, result.provider, result.verificationStatus, customer.id);
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel,
+        entityType: 'customer_identity',
+        entityId: customer.id,
+        action: 'NIN_VERIFICATION_COMPLETED',
+        oldValue: { nin_masked: `*******${record.nin_last4}` },
+        newValue: {
+          provider: result.provider,
+          outcome: result.outcome,
+          verification_status: result.verificationStatus
+        }
+      });
+    });
+    saveVerification();
+  } catch (error) {
+    if (error.code === 'NIN_CHANGED_DURING_VERIFICATION') {
+      return res.status(409).json({ message: 'The customer NIN changed while verification was in progress. No result was applied; verify the current NIN again.' });
+    }
+    console.error('NIMC verification result could not be saved.');
+    return res.status(500).json({ message: 'NIMC responded, but the verification result could not be saved.' });
+  }
+
+  emitChange(req);
+  const updated = db.prepare(`
+    SELECT verification_status, verification_provider, verified_at, updated_at
+    FROM customer_nin_records WHERE customer_id = ?
+  `).get(customer.id);
+  const message = result.outcome === 'match'
+    ? 'NIMC eNVS returned the same NIN. The record is marked verified.'
+    : result.outcome === 'mismatch'
+      ? 'NIMC eNVS returned a different NIN. The record is not verified.'
+      : 'NIMC eNVS did not return a comparable NIN. The result is inconclusive and is not marked verified.';
+  return res.json({
+    message,
+    nin_masked: `*******${record.nin_last4}`,
+    verification_status: updated.verification_status,
+    verification_provider: updated.verification_provider,
+    verified_at: updated.verified_at,
+    updated_at: updated.updated_at,
+    verification_outcome: result.outcome
+  });
 });
 
 // Create a new customer profile manually.
@@ -532,8 +864,7 @@ function recordSubscriptionPayment(req, res) {
     return res.status(201).json({
       message: 'Payment saved to the customer profile and accounting ledger.',
       payment_id: paymentId,
-      next_due_date: nextDueDate,
-      customer: updatedCustomer
+      next_due_date: nextDueDate
     });
   } catch (error) {
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {

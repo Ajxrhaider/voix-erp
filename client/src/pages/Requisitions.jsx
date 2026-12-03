@@ -116,7 +116,11 @@ export default function Requisitions() {
                 </div>
                 <p className="font-bold text-slate-900 text-sm sm:text-base leading-tight mt-1">{req.purpose}</p>
                 <p className="text-[11px] sm:text-xs text-slate-800 mt-1 font-medium">By: <span className="font-bold text-slate-900">{req.requested_by}</span> • {req.department}</p>
-                {req.type === 'Cash' && <p className="font-mono font-bold text-emerald-800 mt-2 text-lg sm:text-base">₦{req.amount.toLocaleString()}</p>}
+                {req.type === 'Cash' && (
+                  <p className="font-mono font-bold text-emerald-800 mt-2 text-lg sm:text-base">
+                    {req.amount === undefined ? 'Amount restricted' : `₦${Number(req.amount || 0).toLocaleString()}`}
+                  </p>
+                )}
                 
                 {req.type === 'Materials' && (
                   <div className="erp-readable-list mt-2 bg-slate-50 p-2 sm:p-2.5 rounded-lg text-[11px] sm:text-xs font-mono text-slate-900 border border-slate-200 overflow-x-auto custom-scrollbar w-full whitespace-nowrap">
