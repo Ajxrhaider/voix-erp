@@ -2,6 +2,7 @@ import React, { useState, useContext, useMemo, useEffect } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import * as XLSX from 'xlsx';
+import { Download, LoaderCircle } from 'lucide-react';
 
 const INCOME_CATEGORIES = [
   "Monthly Bandwidth Subscription",
@@ -12,6 +13,14 @@ const INCOME_CATEGORIES = [
   "Technical Support & SLA Contract",
   "Miscellaneous Income"
 ];
+
+const RECEIVABLE_BUCKET_LABELS = {
+  current: 'Current',
+  '1_30': '1–30 days',
+  '31_60': '31–60 days',
+  '61_90': '61–90 days',
+  '90_plus': '90+ days'
+};
 
 export default function Accounting() {
   const { ledger, authFetch, refreshSystemData, user, hasRole } = useContext(AppContext);
@@ -24,6 +33,29 @@ export default function Accounting() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [agingReport, setAgingReport] = useState(null);
+  const [agingLoading, setAgingLoading] = useState(false);
+  const [agingError, setAgingError] = useState('');
+  const [receiptDownloadingId, setReceiptDownloadingId] = useState(null);
+  const [receiptError, setReceiptError] = useState('');
+  const canViewFinancialReports = hasRole(['Accounting', 'Management', 'GM', 'Dev']);
+  const canDownloadReceipts = hasRole(['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev']);
+
+  useEffect(() => {
+    if (activeTab !== 'aging' || !canViewFinancialReports) return undefined;
+    let current = true;
+    setAgingLoading(true);
+    setAgingError('');
+    authFetch('/api/accounting/receivables/aging')
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || 'Aged receivables could not be loaded.');
+        if (current) setAgingReport(data);
+      })
+      .catch((error) => { if (current) setAgingError(error.message || 'Aged receivables could not be loaded.'); })
+      .finally(() => { if (current) setAgingLoading(false); });
+    return () => { current = false; };
+  }, [activeTab, authFetch, canViewFinancialReports]);
 
   const incomeRecords = useMemo(() => {
     return ledger.filter(l => l.type === 'Income');
@@ -222,6 +254,31 @@ export default function Accounting() {
     XLSX.writeFile(wb, `Voix_ERP_Income_DayBook_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
+  const downloadReceipt = async (entry) => {
+    setReceiptDownloadingId(entry.id);
+    setReceiptError('');
+    try {
+      const response = await authFetch(`/api/accounting/ledger/${encodeURIComponent(entry.id)}/receipt.pdf`);
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.message || 'Receipt could not be downloaded.');
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = `Voix-receipt-${entry.id}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (error) {
+      setReceiptError(error.message || 'Receipt could not be downloaded.');
+    } finally {
+      setReceiptDownloadingId(null);
+    }
+  };
+
   return (
     <ModuleLayout
       title="Accounting & Revenue"
@@ -237,6 +294,7 @@ export default function Accounting() {
         <button onClick={() => setActiveTab('excel-grid')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'excel-grid' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📊 Income Day Book</button>
         <button onClick={() => setActiveTab('due-register')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'due-register' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>⏰ Renewal Register</button>
         <button onClick={() => setActiveTab('monthly')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'monthly' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📅 Monthly VAT Summary</button>
+        {canViewFinancialReports && <button onClick={() => setActiveTab('aging')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'aging' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📉 Aged Receivables</button>}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6 w-full">
@@ -270,11 +328,12 @@ export default function Accounting() {
 
       {activeTab === 'excel-grid' && (
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden w-full">
+          {receiptError && <p role="alert" className="border-b border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-900">{receiptError}</p>}
           <div className="overflow-x-auto custom-scrollbar w-full">
-            <table className="w-full text-left text-xs border-collapse font-mono min-w-[1000px]">
+            <table className="w-full text-left text-xs border-collapse font-mono min-w-[1100px]">
               <thead>
                 <tr className="bg-slate-900 text-white font-sans text-[11px]">
-                  <th className="p-2.5 border-r border-slate-800">Date</th><th className="p-2.5 border-r border-slate-800">Invoice #</th><th className="p-2.5 border-r border-slate-800">Customer Name</th><th className="p-2.5 text-center border-r border-slate-800">Type</th><th className="p-2.5 border-r border-slate-800">Category</th><th className="p-2.5 text-right bg-slate-800 border-r border-slate-800">Gross (₦)</th><th className="p-2.5 text-center border-r border-slate-800">VAT Status</th><th className="p-2.5 text-right bg-amber-950/60 border-r border-slate-800">7.5% VAT (₦)</th><th className="p-2.5 text-right bg-emerald-950/60 border-r border-slate-800">Net Revenue (₦)</th><th className="p-2.5 text-center border-r border-slate-800">Next Due</th><th className="p-2.5">Received By</th>
+                  <th className="p-2.5 border-r border-slate-800">Date</th><th className="p-2.5 border-r border-slate-800">Invoice #</th><th className="p-2.5 border-r border-slate-800">Customer Name</th><th className="p-2.5 text-center border-r border-slate-800">Type</th><th className="p-2.5 border-r border-slate-800">Category</th><th className="p-2.5 text-right bg-slate-800 border-r border-slate-800">Gross (₦)</th><th className="p-2.5 text-center border-r border-slate-800">VAT Status</th><th className="p-2.5 text-right bg-amber-950/60 border-r border-slate-800">7.5% VAT (₦)</th><th className="p-2.5 text-right bg-emerald-950/60 border-r border-slate-800">Net Revenue (₦)</th><th className="p-2.5 text-center border-r border-slate-800">Next Due</th><th className="p-2.5">Received By</th>{canDownloadReceipts && <th className="p-2.5">Receipt</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-[11px]">
@@ -291,9 +350,15 @@ export default function Accounting() {
                     <td className="p-2.5 text-right font-bold text-emerald-900 bg-emerald-50/50 border-r border-slate-100">{currencySymbol}{r.net_amount.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
                     <td className="p-2.5 text-center font-bold text-slate-900 border-r border-slate-100">{r.next_due_date}</td>
                     <td className="p-2.5 font-sans text-slate-600">{r.received_by}</td>
+                    {canDownloadReceipts && <td className="p-2.5">
+                      <button type="button" onClick={() => downloadReceipt(r)} disabled={receiptDownloadingId === r.id} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 py-1.5 font-sans text-[10px] font-bold text-voix-700 hover:bg-voix-50 disabled:opacity-50">
+                        {receiptDownloadingId === r.id ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                        {receiptDownloadingId === r.id ? 'Preparing…' : 'PDF'}
+                      </button>
+                    </td>}
                   </tr>
                 ))}
-                {filteredRecords.length === 0 && <tr><td colSpan="11" className="p-8 text-center font-sans text-slate-600 font-medium">No ledger entries found.</td></tr>}
+                {filteredRecords.length === 0 && <tr><td colSpan={canDownloadReceipts ? 12 : 11} className="p-8 text-center font-sans text-slate-600 font-medium">No ledger entries found.</td></tr>}
               </tbody>
               <tfoot>
                 <tr className="bg-slate-900 text-white font-bold text-right text-xs">
@@ -302,7 +367,7 @@ export default function Accounting() {
                   <td className="border-r border-slate-800"></td>
                   <td className="p-3 text-amber-400 bg-amber-950">{currencySymbol}{totals.vat.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
                   <td className="p-3 text-emerald-400 bg-emerald-950">{currencySymbol}{totals.net.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
-                  <td colSpan="2" className="text-left font-sans text-slate-400 text-[10px] pl-3">{filteredRecords.length} Receipts</td>
+                  <td colSpan={canDownloadReceipts ? 3 : 2} className="text-left font-sans text-slate-400 text-[10px] pl-3">{filteredRecords.length} Receipts</td>
                 </tr>
               </tfoot>
             </table>
@@ -334,6 +399,67 @@ export default function Accounting() {
             </table>
           </div>
         </div>
+      )}
+
+      {activeTab === 'aging' && (
+        <section className="space-y-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h2 className="text-lg font-black text-slate-900">Aged receivables</h2>
+              <p className="mt-1 text-xs text-slate-600">Outstanding customer balances grouped by days past the next due date.</p>
+            </div>
+            {agingReport?.as_of && <p className="text-xs font-semibold text-slate-500">As of {agingReport.as_of}</p>}
+          </div>
+          {agingError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{agingError}</p>}
+          {agingLoading && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">Loading receivables report…</p>}
+          {!agingLoading && !agingError && agingReport && (
+            <>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+                {[
+                  ['Current', 'current'],
+                  ['1–30 days', '1_30'],
+                  ['31–60 days', '31_60'],
+                  ['61–90 days', '61_90'],
+                  ['90+ days', '90_plus'],
+                  ['Total outstanding', 'total']
+                ].map(([label, key]) => (
+                  <div key={key} className={`rounded-xl border p-3 ${key === 'total' ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-white'}`}>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
+                    <p className={`mt-1 text-sm font-black ${key === 'total' ? 'text-rose-800' : 'text-slate-900'}`}>{currencySymbol}{Number(agingReport.summary?.[key] || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                <table className="w-full min-w-[850px] text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600">
+                    <tr>
+                      <th className="p-3 font-bold">Customer / Voix No.</th>
+                      <th className="p-3 font-bold">Contact</th>
+                      <th className="p-3 font-bold">Next due date</th>
+                      <th className="p-3 font-bold">Aging bucket</th>
+                      <th className="p-3 text-right font-bold">Days overdue</th>
+                      <th className="p-3 text-right font-bold">Outstanding</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(agingReport.customers || []).map((customer) => (
+                      <tr key={customer.customer_id} className="text-slate-700 hover:bg-slate-50">
+                        <td className="p-3"><p className="font-bold text-slate-900">{customer.name}</p><p className="mt-1 font-mono text-[10px] text-slate-500">{customer.voix_no || customer.customer_id}</p></td>
+                        <td className="p-3"><p>{customer.phone || '—'}</p><p className="mt-1 text-[10px] text-slate-500">{customer.email || ''}</p></td>
+                        <td className="p-3 font-mono">{customer.next_due_date || '—'}</td>
+                        <td className="p-3"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${customer.aging_bucket === 'current' ? 'bg-emerald-100 text-emerald-800' : customer.aging_bucket === '90_plus' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'}`}>{RECEIVABLE_BUCKET_LABELS[customer.aging_bucket] || 'Current'}</span></td>
+                        <td className="p-3 text-right">{Number(customer.days_overdue || 0) || '—'}</td>
+                        <td className="p-3 text-right font-mono font-bold text-slate-900">{currencySymbol}{Number(customer.outstanding_balance || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                      </tr>
+                    ))}
+                    {(agingReport.customers || []).length === 0 && <tr><td colSpan="6" className="p-8 text-center text-slate-500">No outstanding customer balances.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-[11px] text-slate-500">Accounts without a valid due date are grouped as current. Confirm balance and due-date data before collections follow-up.</p>
+            </>
+          )}
+        </section>
       )}
 
       {activeTab === 'monthly' && (

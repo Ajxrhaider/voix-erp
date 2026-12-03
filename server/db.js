@@ -71,7 +71,24 @@ db.exec(`
     last_payment_date DATE,
     next_due_date DATE,
     outstanding_balance REAL DEFAULT 0.0,
+    created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_by_label TEXT,
+    updated_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    updated_by_label TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS customer_nin_records (
+    customer_id TEXT PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+    nin_ciphertext TEXT NOT NULL,
+    nin_iv TEXT NOT NULL,
+    nin_auth_tag TEXT NOT NULL,
+    nin_last4 TEXT NOT NULL,
+    consent_recorded_at DATETIME NOT NULL,
+    consent_recorded_by TEXT NOT NULL,
+    verification_status TEXT NOT NULL DEFAULT 'unverified',
+    verification_provider TEXT,
+    verified_at DATETIME,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
   CREATE TABLE IF NOT EXISTS sales_pipeline (
     id TEXT PRIMARY KEY,
@@ -134,6 +151,38 @@ db.exec(`
     received_by TEXT,
     approved_by TEXT,
     reference_id TEXT,
+    created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_by_label TEXT,
+    updated_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    updated_by_label TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS payment_webhook_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    transaction_reference TEXT NOT NULL,
+    customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL,
+    ledger_id INTEGER REFERENCES accounting_ledger(id) ON DELETE SET NULL,
+    payload_sha256 TEXT NOT NULL,
+    receipt_status TEXT NOT NULL DEFAULT 'pending',
+    receipt_attempts INTEGER NOT NULL DEFAULT 0,
+    receipt_attempted_at DATETIME,
+    receipt_dispatched_at DATETIME,
+    received_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    processed_at DATETIME NOT NULL,
+    UNIQUE(provider, event_id),
+    UNIQUE(provider, transaction_reference)
+  );
+  CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_user_id TEXT,
+    actor_label TEXT NOT NULL DEFAULT 'System',
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    old_value_json TEXT,
+    new_value_json TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
   CREATE TABLE IF NOT EXISTS legacy_monthly_totals (
@@ -407,6 +456,20 @@ const migrateSpreadsheetColumns = () => {
   addColumn('customers', 'ip_address', "TEXT DEFAULT 'Unassigned'");
   addColumn('customers', 'balance', 'REAL DEFAULT 0.0');
   addColumn('customers', 'group_id', 'TEXT REFERENCES customer_groups(id) ON DELETE SET NULL');
+  addColumn('customers', 'created_by_user_id', 'TEXT REFERENCES users(id) ON DELETE SET NULL');
+  addColumn('customers', 'created_by_label', 'TEXT');
+  addColumn('customers', 'updated_by_user_id', 'TEXT REFERENCES users(id) ON DELETE SET NULL');
+  addColumn('customers', 'updated_by_label', 'TEXT');
+
+  addColumn('accounting_ledger', 'created_by_user_id', 'TEXT REFERENCES users(id) ON DELETE SET NULL');
+  addColumn('accounting_ledger', 'created_by_label', 'TEXT');
+  addColumn('accounting_ledger', 'updated_by_user_id', 'TEXT REFERENCES users(id) ON DELETE SET NULL');
+  addColumn('accounting_ledger', 'updated_by_label', 'TEXT');
+
+  addColumn('payment_webhook_events', 'receipt_status', "TEXT NOT NULL DEFAULT 'pending'");
+  addColumn('payment_webhook_events', 'receipt_attempts', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('payment_webhook_events', 'receipt_attempted_at', 'DATETIME');
+  addColumn('payment_webhook_events', 'receipt_dispatched_at', 'DATETIME');
 
   addColumn('tickets', 'scope_group_id', 'TEXT REFERENCES customer_groups(id) ON DELETE SET NULL');
 
@@ -442,6 +505,171 @@ const migrateSpreadsheetColumns = () => {
     CREATE INDEX IF NOT EXISTS idx_tickets_customer_id ON tickets(customer_id);
     CREATE INDEX IF NOT EXISTS idx_ledger_customer_id ON accounting_ledger(customer_id);
     CREATE INDEX IF NOT EXISTS idx_deployments_customer_id ON deployments(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_payment_webhook_customer_date
+      ON payment_webhook_events(customer_id, processed_at);
+    CREATE INDEX IF NOT EXISTS idx_payment_webhook_receipt_retry
+      ON payment_webhook_events(receipt_status, receipt_attempted_at);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_entity
+      ON audit_logs(entity_type, entity_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_actor
+      ON audit_logs(actor_user_id, id DESC);
+  `);
+
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS audit_ledger_insert
+    AFTER INSERT ON accounting_ledger
+    BEGIN
+      INSERT INTO audit_logs (
+        actor_user_id, actor_label, entity_type, entity_id, action, new_value_json
+      ) VALUES (
+        NEW.created_by_user_id, coalesce(nullif(NEW.created_by_label, ''), 'System'),
+        'ledger', CAST(NEW.id AS TEXT), 'INSERT',
+        json_object(
+          'customer_id', NEW.customer_id, 'inv_no', NEW.inv_no, 'entry_date', NEW.entry_date,
+          'customer_name', NEW.customer_name, 'customer_type', NEW.customer_type,
+          'type', NEW.type, 'category', NEW.category, 'description', NEW.description,
+          'gross_amount', NEW.gross_amount,
+          'is_vat_exempt', NEW.is_vat_exempt, 'vat_rate', NEW.vat_rate,
+          'vat_amount', NEW.vat_amount, 'net_amount', NEW.net_amount,
+          'payment_mode', NEW.payment_mode, 'duration_months', NEW.duration_months,
+          'next_due_date', NEW.next_due_date, 'received_by', NEW.received_by,
+          'approved_by', NEW.approved_by, 'reference_id', NEW.reference_id
+        )
+      );
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS audit_ledger_update
+    AFTER UPDATE ON accounting_ledger
+    BEGIN
+      INSERT INTO audit_logs (
+        actor_user_id, actor_label, entity_type, entity_id, action, old_value_json, new_value_json
+      ) VALUES (
+        NEW.updated_by_user_id, coalesce(nullif(NEW.updated_by_label, ''), 'System'),
+        'ledger', CAST(NEW.id AS TEXT), 'UPDATE',
+        json_object(
+          'customer_id', OLD.customer_id, 'inv_no', OLD.inv_no, 'entry_date', OLD.entry_date,
+          'customer_name', OLD.customer_name, 'customer_type', OLD.customer_type,
+          'type', OLD.type, 'category', OLD.category, 'description', OLD.description,
+          'gross_amount', OLD.gross_amount,
+          'is_vat_exempt', OLD.is_vat_exempt, 'vat_rate', OLD.vat_rate,
+          'vat_amount', OLD.vat_amount, 'net_amount', OLD.net_amount,
+          'payment_mode', OLD.payment_mode, 'duration_months', OLD.duration_months,
+          'next_due_date', OLD.next_due_date, 'received_by', OLD.received_by,
+          'approved_by', OLD.approved_by, 'reference_id', OLD.reference_id
+        ),
+        json_object(
+          'customer_id', NEW.customer_id, 'inv_no', NEW.inv_no, 'entry_date', NEW.entry_date,
+          'customer_name', NEW.customer_name, 'customer_type', NEW.customer_type,
+          'type', NEW.type, 'category', NEW.category, 'description', NEW.description,
+          'gross_amount', NEW.gross_amount,
+          'is_vat_exempt', NEW.is_vat_exempt, 'vat_rate', NEW.vat_rate,
+          'vat_amount', NEW.vat_amount, 'net_amount', NEW.net_amount,
+          'payment_mode', NEW.payment_mode, 'duration_months', NEW.duration_months,
+          'next_due_date', NEW.next_due_date, 'received_by', NEW.received_by,
+          'approved_by', NEW.approved_by, 'reference_id', NEW.reference_id
+        )
+      );
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS audit_ledger_delete
+    AFTER DELETE ON accounting_ledger
+    BEGIN
+      INSERT INTO audit_logs (
+        actor_user_id, actor_label, entity_type, entity_id, action, old_value_json
+      ) VALUES (
+        OLD.updated_by_user_id, coalesce(nullif(OLD.updated_by_label, ''), 'System'),
+        'ledger', CAST(OLD.id AS TEXT), 'DELETE',
+        json_object(
+          'customer_id', OLD.customer_id, 'inv_no', OLD.inv_no, 'entry_date', OLD.entry_date,
+          'customer_name', OLD.customer_name, 'customer_type', OLD.customer_type,
+          'type', OLD.type, 'category', OLD.category, 'description', OLD.description,
+          'gross_amount', OLD.gross_amount,
+          'is_vat_exempt', OLD.is_vat_exempt, 'vat_rate', OLD.vat_rate,
+          'vat_amount', OLD.vat_amount, 'net_amount', OLD.net_amount,
+          'payment_mode', OLD.payment_mode, 'duration_months', OLD.duration_months,
+          'next_due_date', OLD.next_due_date, 'received_by', OLD.received_by,
+          'approved_by', OLD.approved_by, 'reference_id', OLD.reference_id
+        )
+      );
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS audit_customer_financial_insert
+    AFTER INSERT ON customers
+    BEGIN
+      INSERT INTO audit_logs (
+        actor_user_id, actor_label, entity_type, entity_id, action, new_value_json
+      ) VALUES (
+        NEW.created_by_user_id, coalesce(nullif(NEW.created_by_label, ''), 'System'),
+        'customer_financials', NEW.id, 'INSERT',
+        json_object(
+          'amount_payable', NEW.amount_payable, 'amount_paid', NEW.amount_paid,
+          'outstanding_balance', NEW.outstanding_balance, 'balance', NEW.balance,
+          'last_payment_date', NEW.last_payment_date, 'next_due_date', NEW.next_due_date,
+          'status', NEW.status
+        )
+      );
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS audit_customer_financial_update
+    AFTER UPDATE OF amount_payable, amount_paid, outstanding_balance, balance, last_payment_date, next_due_date, status ON customers
+    WHEN OLD.amount_payable IS NOT NEW.amount_payable
+      OR OLD.amount_paid IS NOT NEW.amount_paid
+      OR OLD.outstanding_balance IS NOT NEW.outstanding_balance
+      OR OLD.balance IS NOT NEW.balance
+      OR OLD.last_payment_date IS NOT NEW.last_payment_date
+      OR OLD.next_due_date IS NOT NEW.next_due_date
+      OR OLD.status IS NOT NEW.status
+    BEGIN
+      INSERT INTO audit_logs (
+        actor_user_id, actor_label, entity_type, entity_id, action, old_value_json, new_value_json
+      ) VALUES (
+        NEW.updated_by_user_id,
+        coalesce(nullif(NEW.updated_by_label, ''), 'System'),
+        'customer_financials', NEW.id, 'UPDATE',
+        json_object(
+          'amount_payable', OLD.amount_payable, 'amount_paid', OLD.amount_paid,
+          'outstanding_balance', OLD.outstanding_balance,
+          'balance', OLD.balance, 'last_payment_date', OLD.last_payment_date,
+          'next_due_date', OLD.next_due_date, 'status', OLD.status
+        ),
+        json_object(
+          'amount_payable', NEW.amount_payable, 'amount_paid', NEW.amount_paid,
+          'outstanding_balance', NEW.outstanding_balance,
+          'balance', NEW.balance, 'last_payment_date', NEW.last_payment_date,
+          'next_due_date', NEW.next_due_date, 'status', NEW.status
+        )
+      );
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS audit_customer_financial_delete
+    AFTER DELETE ON customers
+    BEGIN
+      INSERT INTO audit_logs (
+        actor_user_id, actor_label, entity_type, entity_id, action, old_value_json
+      ) VALUES (
+        OLD.updated_by_user_id,
+        coalesce(nullif(OLD.updated_by_label, ''), 'System'),
+        'customer_financials', OLD.id, 'DELETE',
+        json_object(
+          'amount_payable', OLD.amount_payable, 'amount_paid', OLD.amount_paid,
+          'outstanding_balance', OLD.outstanding_balance, 'balance', OLD.balance,
+          'last_payment_date', OLD.last_payment_date, 'next_due_date', OLD.next_due_date,
+          'status', OLD.status
+        )
+      );
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS prevent_audit_log_update
+    BEFORE UPDATE ON audit_logs
+    BEGIN
+      SELECT RAISE(ABORT, 'Audit records are immutable.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS prevent_audit_log_delete
+    BEFORE DELETE ON audit_logs
+    BEGIN
+      SELECT RAISE(ABORT, 'Audit records are immutable.');
+    END;
   `);
 
   db.prepare(`

@@ -79,8 +79,8 @@ router.post('/', authenticateToken, requireRoles(['Accounting', 'Admin']), (req,
       db.prepare(`
         INSERT INTO accounting_ledger (
           entry_date, inv_no, type, category, description, gross_amount,
-          net_amount, is_vat_exempt, received_by, reference_id
-        ) VALUES (?, ?, 'Expense', 'Inventory Stock Procurement', ?, ?, ?, 1, ?, ?)
+          net_amount, is_vat_exempt, received_by, reference_id, created_by_user_id, created_by_label
+        ) VALUES (?, ?, 'Expense', 'Inventory Stock Procurement', ?, ?, ?, 1, ?, ?, ?, ?)
       `).run(
         today,
         `EXP-INV-${itemId}`,
@@ -88,7 +88,9 @@ router.post('/', authenticateToken, requireRoles(['Accounting', 'Admin']), (req,
         totalCost,
         totalCost,
         req.user.fullname || 'Finance Desk',
-        itemId
+        itemId,
+        req.user.id,
+        req.user.fullname || req.user.username || 'Staff'
       );
       return itemId;
     });
@@ -219,8 +221,8 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
         db.prepare(`
           INSERT INTO accounting_ledger (
             entry_date, inv_no, type, category, description, gross_amount,
-            net_amount, is_vat_exempt, received_by, reference_id
-          ) VALUES (?, ?, 'Expense', 'Approved Cash Requisition', ?, ?, ?, 1, ?, ?)
+            net_amount, is_vat_exempt, received_by, reference_id, created_by_user_id, created_by_label
+          ) VALUES (?, ?, 'Expense', 'Approved Cash Requisition', ?, ?, ?, 1, ?, ?, ?, ?)
         `).run(
           today,
           `EXP-CASH-${requisition.id}`,
@@ -228,7 +230,9 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
           requisition.amount,
           requisition.amount,
           req.user.fullname || 'Finance Desk',
-          requisition.id
+          requisition.id,
+          req.user.id,
+          req.user.fullname || req.user.username || 'Staff'
         );
         message = 'Cash requisition fully approved and posted to the expense ledger.';
         if (requester?.email) notification = { to: requester.email, subject: 'Requisition Approved', body: `Your Cash Requisition ${requisition.id} has been fully approved.` };

@@ -160,31 +160,74 @@ router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOY
         `).get(dep.id, invoiceNumber);
 
         if (existingPayment) {
+          if (existingPayment.customer_id && existingPayment.customer_id !== customer.id) {
+            const conflict = new Error('An installation payment is already linked to a different customer profile.');
+            conflict.code = 'PAYMENT_CUSTOMER_CONFLICT';
+            throw conflict;
+          }
+          const paymentWasUnlinked = !existingPayment.customer_id;
+          const existingGrossAmount = Number(existingPayment.gross_amount || dep.amount);
+          const repairedBalance = paymentWasUnlinked
+            ? Math.max(0, Number(customer.outstanding_balance || customer.balance || 0) - existingGrossAmount)
+            : Number(customer.outstanding_balance || customer.balance || 0);
           // Repair old completed deployments whose payment was posted before it
           // could be attached to the customer profile, without duplicating it.
           db.prepare(`
             UPDATE accounting_ledger
             SET customer_id = ?, customer_name = ?, customer_type = ?,
-                reference_id = coalesce(nullif(reference_id, ''), ?)
+                reference_id = coalesce(nullif(reference_id, ''), ?),
+                updated_by_user_id = ?, updated_by_label = ?
             WHERE id = ?
-          `).run(customer.id, customer.name, customer.customer_type || dep.customer_type || 'FTTH', dep.id, existingPayment.id);
+          `).run(
+            customer.id,
+            customer.name,
+            customer.customer_type || dep.customer_type || 'FTTH',
+            dep.id,
+            req.user.id,
+            req.user.fullname || req.user.username || 'Staff',
+            existingPayment.id
+          );
           const priorPaymentDate = validIsoDate(existingPayment.entry_date) || completedAt;
           if (!customer.last_payment_date || priorPaymentDate >= String(customer.last_payment_date).slice(0, 10)) {
             db.prepare(`
-              UPDATE customers SET amount_paid = ?, last_payment_date = ?, status = 'Active'
+              UPDATE customers SET amount_paid = ?, last_payment_date = ?, status = 'Active',
+                outstanding_balance = ?, balance = ?,
+                updated_by_user_id = ?, updated_by_label = ?
               WHERE id = ?
-            `).run(Number(existingPayment.gross_amount || dep.amount), priorPaymentDate, customer.id);
+            `).run(
+              existingGrossAmount,
+              priorPaymentDate,
+              repairedBalance,
+              repairedBalance,
+              req.user.id,
+              req.user.fullname || req.user.username || 'Staff',
+              customer.id
+            );
+          } else if (paymentWasUnlinked) {
+            db.prepare(`
+              UPDATE customers SET outstanding_balance = ?, balance = ?,
+                updated_by_user_id = ?, updated_by_label = ?
+              WHERE id = ?
+            `).run(
+              repairedBalance,
+              repairedBalance,
+              req.user.id,
+              req.user.fullname || req.user.username || 'Staff',
+              customer.id
+            );
           }
         } else {
           const grossAmount = Number(dep.amount);
+          const remainingBalance = Math.max(0, Number(customer.outstanding_balance || customer.balance || 0) - grossAmount);
           const netAmount = grossAmount / 1.075;
           const vatAmount = grossAmount - netAmount;
           db.prepare(`
             INSERT INTO accounting_ledger (
               customer_id, entry_date, inv_no, customer_name, customer_type, type, category,
               description, gross_amount, is_vat_exempt, vat_rate, vat_amount, net_amount,
-              payment_mode, duration_months, next_due_date, received_by, reference_id
-            ) VALUES (?, ?, ?, ?, ?, 'Income', 'Installation & Setup Fee', ?, ?, 0, 7.5, ?, ?, ?, 0, NULL, ?, ?)
+              payment_mode, duration_months, next_due_date, received_by, reference_id,
+              created_by_user_id, created_by_label
+            ) VALUES (?, ?, ?, ?, ?, 'Income', 'Installation & Setup Fee', ?, ?, 0, 7.5, ?, ?, ?, 0, NULL, ?, ?, ?, ?)
           `).run(
             customer.id,
             completedAt,
@@ -197,7 +240,9 @@ router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOY
             netAmount,
             String(dep.payment_mode || 'Bank Transfer'),
             dep.sales_made_by || 'System Auto',
-            dep.id
+            dep.id,
+            req.user.id,
+            req.user.fullname || req.user.username || 'Staff'
           );
 
           // amount_paid represents the most recently recorded payment in the
@@ -207,15 +252,31 @@ router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOY
             db.prepare(`
               UPDATE customers
               SET amount_paid = ?, last_payment_date = ?, status = 'Active',
-                  outstanding_balance = max(0, coalesce(outstanding_balance, 0) - ?)
+                  outstanding_balance = ?, balance = ?,
+                  updated_by_user_id = ?, updated_by_label = ?
               WHERE id = ?
-            `).run(grossAmount, completedAt, grossAmount, customer.id);
+            `).run(
+              grossAmount,
+              completedAt,
+              remainingBalance,
+              remainingBalance,
+              req.user.id,
+              req.user.fullname || req.user.username || 'Staff',
+              customer.id
+            );
           } else {
             db.prepare(`
               UPDATE customers
-              SET outstanding_balance = max(0, coalesce(outstanding_balance, 0) - ?)
+              SET outstanding_balance = ?, balance = ?,
+                  updated_by_user_id = ?, updated_by_label = ?
               WHERE id = ?
-            `).run(grossAmount, customer.id);
+            `).run(
+              remainingBalance,
+              remainingBalance,
+              req.user.id,
+              req.user.fullname || req.user.username || 'Staff',
+              customer.id
+            );
           }
           paymentCreated = true;
         }
@@ -238,6 +299,9 @@ router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOY
       payment_created: result.paymentCreated
     });
   } catch (error) {
+    if (error.code === 'PAYMENT_CUSTOMER_CONFLICT') {
+      return res.status(409).json({ message: error.message });
+    }
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The deployment could not be completed because of a duplicate or invalid linked record.' });
     }

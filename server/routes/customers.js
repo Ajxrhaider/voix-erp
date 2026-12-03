@@ -6,6 +6,8 @@ import { authenticateToken, requireRoles } from './auth.js';
 import { getPaymentReminderDays, notifyPaymentReceived, syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
 import { importLegacyFiles } from '../utils/dataMigration.js';
 import { getCustomerDowntimeHistory, getTicketDowntimeStats } from '../services/customerDowntime.js';
+import { encryptNin, isNinEncryptionConfigured, maskNin, normalizeNin } from '../services/customerIdentity.js';
+import { writeAuditLog } from '../services/auditLog.js';
 import {
   CUSTOMER_GROUP_TYPES,
   getCustomerGroupPath,
@@ -269,6 +271,99 @@ router.get('/:id/profile', authenticateToken, (req, res) => {
   });
 });
 
+const CAN_MANAGE_CUSTOMER_NIN = ['Customer Service', 'HR', 'Admin', 'Management', 'GM', 'Dev'];
+
+router.get('/:id/nin', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN), (req, res) => {
+  const customer = db.prepare('SELECT id FROM customers WHERE id = ?').get(req.params.id);
+  if (!customer) return res.status(404).json({ message: 'Customer not found.' });
+  const record = db.prepare(`
+    SELECT nin_last4, consent_recorded_at, consent_recorded_by,
+      verification_status, verification_provider, verified_at, updated_at
+    FROM customer_nin_records WHERE customer_id = ?
+  `).get(customer.id);
+  return res.json({
+    nin_on_file: Boolean(record),
+    nin_masked: record ? maskNin(`0000000${record.nin_last4}`) : null,
+    consent_recorded_at: record?.consent_recorded_at || null,
+    consent_recorded_by: record?.consent_recorded_by || null,
+    verification_status: record?.verification_status || 'not_collected',
+    verification_provider: record?.verification_provider || null,
+    verified_at: record?.verified_at || null,
+    updated_at: record?.updated_at || null,
+    storage_available: isNinEncryptionConfigured(),
+    verification_available: false,
+    verification_note: 'A licensed NIN verification provider must be selected and configured before verification can be requested.'
+  });
+});
+
+router.post('/:id/nin', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN), (req, res) => {
+  const customer = db.prepare('SELECT id FROM customers WHERE id = ?').get(req.params.id);
+  if (!customer) return res.status(404).json({ message: 'Customer not found.' });
+  const nin = normalizeNin(req.body.nin);
+  if (!/^\d{11}$/.test(nin)) return res.status(400).json({ message: 'Enter an 11-digit NIN.' });
+  if (req.body.consent !== true) return res.status(400).json({ message: 'Record the customer’s consent before storing their NIN.' });
+
+  let encrypted;
+  try {
+    encrypted = encryptNin(nin);
+  } catch (error) {
+    console.error('NIN encryption configuration error:', error.message);
+    return res.status(503).json({ message: 'Secure NIN storage is not configured. No NIN was saved.' });
+  }
+
+  try {
+    const saveIdentity = db.transaction(() => {
+      const previous = db.prepare('SELECT nin_last4, verification_status FROM customer_nin_records WHERE customer_id = ?').get(customer.id);
+      db.prepare(`
+        INSERT INTO customer_nin_records (
+          customer_id, nin_ciphertext, nin_iv, nin_auth_tag, nin_last4,
+          consent_recorded_at, consent_recorded_by, verification_status,
+          verification_provider, verified_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, 'unverified', NULL, NULL, CURRENT_TIMESTAMP)
+        ON CONFLICT(customer_id) DO UPDATE SET
+          nin_ciphertext = excluded.nin_ciphertext,
+          nin_iv = excluded.nin_iv,
+          nin_auth_tag = excluded.nin_auth_tag,
+          nin_last4 = excluded.nin_last4,
+          consent_recorded_at = CURRENT_TIMESTAMP,
+          consent_recorded_by = excluded.consent_recorded_by,
+          verification_status = 'unverified',
+          verification_provider = NULL,
+          verified_at = NULL,
+          updated_at = CURRENT_TIMESTAMP
+      `).run(
+        customer.id,
+        encrypted.ciphertext,
+        encrypted.iv,
+        encrypted.authTag,
+        encrypted.last4,
+        req.user.fullname || req.user.username || req.user.id
+      );
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel: req.user.fullname || req.user.username || 'Staff',
+        entityType: 'customer_identity',
+        entityId: customer.id,
+        action: previous ? 'NIN_REPLACED' : 'NIN_COLLECTED',
+        oldValue: previous ? { nin_masked: `*******${previous.nin_last4}`, verification_status: previous.verification_status } : null,
+        newValue: { nin_masked: `*******${encrypted.last4}`, verification_status: 'unverified', consent_recorded: true }
+      });
+    });
+    saveIdentity();
+    emitChange(req);
+    return res.status(201).json({
+      message: 'NIN stored encrypted. Verification is not available until a licensed provider is configured.',
+      nin_on_file: true,
+      nin_masked: `*******${encrypted.last4}`,
+      verification_status: 'unverified',
+      verification_available: false
+    });
+  } catch (error) {
+    console.error('Customer NIN save failed:', error.message);
+    return res.status(500).json({ message: 'NIN could not be stored securely.' });
+  }
+});
+
 // Create a new customer profile manually.
 router.post('/', authenticateToken, requireRoles(['Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']), (req, res) => {
   const {
@@ -293,8 +388,8 @@ router.post('/', authenticateToken, requireRoles(['Customer Service', 'Accountin
         id, voix_no, name, mac_address, customer_type, service_plan, ip_address,
         payment_schedule, group_id, amount_payable, amount_paid, bank_received,
         last_payment_date, next_due_date, outstanding_balance, address, email,
-        phone, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        phone, status, created_by_user_id, created_by_label
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       customerId,
       voixNo,
@@ -314,7 +409,9 @@ router.post('/', authenticateToken, requireRoles(['Customer Service', 'Accountin
       String(address || '').trim(),
       String(email || '').trim(),
       String(phone || '').trim(),
-      status || 'Active'
+      status || 'Active',
+      req.user.id,
+      req.user.fullname || req.user.username || 'Staff'
     );
   } catch (error) {
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
@@ -371,6 +468,8 @@ function recordSubscriptionPayment(req, res) {
   const nextDueDate = durationMonths > 0
     ? addMonthsClamped(currentDueDate && currentDueDate > entryDate ? currentDueDate : entryDate, durationMonths)
     : currentDueDate;
+  const currentBalance = Number(customer.outstanding_balance || customer.balance || 0);
+  const remainingBalance = Math.max(0, currentBalance - grossAmount);
 
   if (db.prepare('SELECT id FROM accounting_ledger WHERE inv_no = ?').get(invoiceNumber)) {
     return res.status(409).json({ message: 'That payment reference has already been recorded.' });
@@ -382,8 +481,9 @@ function recordSubscriptionPayment(req, res) {
         INSERT INTO accounting_ledger (
           customer_id, entry_date, inv_no, customer_name, customer_type, type, category,
           description, gross_amount, is_vat_exempt, vat_rate, vat_amount, net_amount,
-          payment_mode, duration_months, next_due_date, received_by, reference_id
-        ) VALUES (?, ?, ?, ?, ?, 'Income', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          payment_mode, duration_months, next_due_date, received_by, reference_id,
+          created_by_user_id, created_by_label
+        ) VALUES (?, ?, ?, ?, ?, 'Income', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         customer.id,
         entryDate,
@@ -401,18 +501,22 @@ function recordSubscriptionPayment(req, res) {
         durationMonths,
         nextDueDate,
         req.body.received_by || req.body.receivedBy || 'Customer Service',
-        customer.id
+        customer.id,
+        req.user.id,
+        req.user.fullname || req.user.username || 'Staff'
       );
 
       db.prepare(`
         UPDATE customers
         SET amount_paid = ?,
-            outstanding_balance = max(0, coalesce(outstanding_balance, 0) - ?),
+            outstanding_balance = ?, balance = ?,
             last_payment_date = ?,
             next_due_date = ?,
-            status = 'Active'
+            status = 'Active',
+            updated_by_user_id = ?,
+            updated_by_label = ?
         WHERE id = ?
-      `).run(grossAmount, grossAmount, entryDate, nextDueDate, customer.id);
+      `).run(grossAmount, remainingBalance, remainingBalance, entryDate, nextDueDate, req.user.id, req.user.fullname || req.user.username || 'Staff', customer.id);
       db.prepare(`
         UPDATE notifications SET is_read = 1
         WHERE reference_id = ? AND type = 'Payment Due' AND is_read = 0
@@ -455,13 +559,24 @@ router.patch('/:id/payment', authenticateToken, requireRoles(['Customer Service'
   if (!customer) return res.status(404).json({ message: 'Customer not found.' });
 
   const nextDue = validIsoDate(req.body.next_due_date) || customer.next_due_date;
+  const remainingBalance = Math.max(0, Number(customer.outstanding_balance || customer.balance || 0) - amount);
   db.prepare(`
     UPDATE customers
     SET amount_paid = ?,
-        outstanding_balance = max(0, coalesce(outstanding_balance, 0) - ?),
-        last_payment_date = ?, next_due_date = ?, status = 'Active'
+        outstanding_balance = ?, balance = ?,
+        last_payment_date = ?, next_due_date = ?, status = 'Active',
+        updated_by_user_id = ?, updated_by_label = ?
     WHERE id = ?
-  `).run(amount, amount, validIsoDate(req.body.last_payment_date) || new Date().toISOString().slice(0, 10), nextDue, customer.id);
+  `).run(
+    amount,
+    remainingBalance,
+    remainingBalance,
+    validIsoDate(req.body.last_payment_date) || new Date().toISOString().slice(0, 10),
+    nextDue,
+    req.user.id,
+    req.user.fullname || req.user.username || 'Staff',
+    customer.id
+  );
   db.prepare(`
     UPDATE notifications SET is_read = 1
     WHERE reference_id = ? AND type = 'Payment Due' AND is_read = 0

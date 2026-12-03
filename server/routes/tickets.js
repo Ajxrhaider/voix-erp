@@ -427,7 +427,7 @@ router.get('/:id/downtime-credit-preview', authenticateToken, requireRoles(CAN_A
 
 router.post('/:id/apply-downtime-credit', authenticateToken, requireRoles(CAN_APPLY_DOWNTIME_CREDIT), (req, res) => {
   try {
-    const result = applyTicketDowntimeCredits(req.params.id, req.user.fullname || req.user.username || 'System');
+    const result = applyTicketDowntimeCredits(req.params.id, req.user.fullname || req.user.username || 'System', req.user.id);
     if (result.notFound) return res.status(404).json({ message: 'Ticket not found.' });
     if (result.invalid) return res.status(400).json({ message: result.message });
     if (!result.alreadyApplied) {

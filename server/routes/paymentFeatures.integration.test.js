@@ -1,0 +1,378 @@
+import assert from 'node:assert/strict';
+import { createDecipheriv, createHmac, randomBytes, randomInt } from 'node:crypto';
+import { after, test } from 'node:test';
+import Database from 'better-sqlite3';
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const tempDirectory = mkdtempSync(path.join(tmpdir(), 'voix-payment-features-'));
+process.env.DB_PATH = path.join(tempDirectory, 'payment-features-test.db');
+process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = 'voix_test_payment_features_secret';
+process.env.PAYMENT_WEBHOOK_SECRET = 'voix_test_payment_webhook_secret_32_bytes_minimum';
+process.env.NIN_ENCRYPTION_KEY = randomBytes(32).toString('base64');
+process.env.SMTP_HOST = '';
+process.env.SMTP_USER = '';
+process.env.SMTP_PASS = '';
+
+const { default: db } = await import('../db.js');
+const { default: customerRoutes } = await import('./customers.js');
+const { default: accountingRoutes } = await import('./accounting.js');
+const { default: paymentWebhookRoutes } = await import('./paymentWebhooks.js');
+const { createEncryptedDatabaseBackup, decryptDatabaseBackup } = await import('../services/encryptedDatabaseBackup.js');
+
+const app = express();
+app.use(express.json({
+  verify(req, _res, buffer) {
+    if (req.originalUrl.startsWith('/api/webhooks/payments/')) req.rawBody = Buffer.from(buffer);
+  }
+}));
+app.use((req, _res, next) => {
+  req.io = { emit() {} };
+  next();
+});
+app.use('/api/crm/customers', customerRoutes);
+app.use('/api/accounting', accountingRoutes);
+app.use('/api/webhooks/payments', paymentWebhookRoutes);
+
+const server = app.listen(0, '127.0.0.1');
+await new Promise((resolve, reject) => {
+  server.once('listening', resolve);
+  server.once('error', reject);
+});
+const baseUrl = `http://127.0.0.1:${server.address().port}`;
+let tokenSequence = 0;
+
+function createTestToken(roles = ['Dev']) {
+  const sessionId = `PAYMENT-SESSION-${++tokenSequence}`;
+  db.prepare('INSERT INTO user_sessions (id, user_id, last_activity_ms) VALUES (?, ?, ?)')
+    .run(sessionId, 'EMP-000', Date.now());
+  return jwt.sign({
+    id: 'EMP-000',
+    username: 'payment-test-user',
+    fullname: 'Payment Feature Test',
+    roles,
+    sid: sessionId
+  }, process.env.JWT_SECRET);
+}
+
+const managerToken = createTestToken();
+const viewerToken = createTestToken(['Sales']);
+
+async function api(pathname, { method = 'GET', body, rawBody, signature, authToken } = {}) {
+  const headers = {};
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  if (rawBody !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    headers['x-voix-signature'] = signature;
+  } else if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  return fetch(`${baseUrl}${pathname}`, {
+    method,
+    headers,
+    ...(rawBody !== undefined ? { body: rawBody } : body === undefined ? {} : { body: JSON.stringify(body) })
+  });
+}
+
+function signPayload(payload) {
+  const rawBody = Buffer.from(JSON.stringify(payload));
+  const signature = createHmac('sha256', process.env.PAYMENT_WEBHOOK_SECRET).update(rawBody).digest('hex');
+  return { rawBody, signature };
+}
+
+const customerId = 'CUS-PAYMENT-001';
+const partialCustomerId = 'CUS-PARTIAL-001';
+const terminalCustomerId = 'CUS-TERMINAL-001';
+const invoiceCustomerId = 'CUS-AGING-001';
+db.prepare(`
+  INSERT INTO customers (
+    id, voix_no, name, email, status, next_due_date,
+    outstanding_balance, balance, amount_paid
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`).run(customerId, 'VN-PAY-001', 'Webhook Customer', 'customer@example.test', 'Suspended', '2025-12-31', 107.5, 107.5, 0);
+db.prepare(`
+  INSERT INTO customers (
+    id, voix_no, name, email, status, next_due_date,
+    outstanding_balance, balance, amount_paid
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`).run(partialCustomerId, 'VN-PART-001', 'Partial Payment Customer', 'partial@example.test', 'Suspended', '2025-12-31', 100, 100, 0);
+db.prepare(`
+  INSERT INTO customers (
+    id, voix_no, name, email, status, next_due_date,
+    outstanding_balance, balance, amount_paid
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`).run(terminalCustomerId, 'VN-TERM-001', 'Cancelled Customer', 'cancelled@example.test', 'Cancelled', '2025-12-31', 50, 50, 0);
+db.prepare(`
+  INSERT INTO customers (
+    id, voix_no, name, email, status, next_due_date,
+    outstanding_balance, balance, amount_paid
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`).run(invoiceCustomerId, 'VN-AGE-001', 'Aged Balance Customer', 'aging@example.test', 'Suspended', '2000-01-01', 0, 300, 0);
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  db.close();
+  rmSync(tempDirectory, { recursive: true, force: true });
+});
+
+test('NIN collection requires consent, encrypts the value, and exposes only a masked status', async () => {
+  const syntheticNin = `9${randomInt(0, 1_000_000_000).toString().padStart(10, '0')}`;
+  const maskedNin = `*******${syntheticNin.slice(-4)}`;
+  const denied = await api(`/api/crm/customers/${customerId}/nin`, {
+    method: 'POST',
+    authToken: managerToken,
+    body: { nin: syntheticNin, consent: false }
+  });
+  assert.equal(denied.status, 400);
+
+  const saved = await api(`/api/crm/customers/${customerId}/nin`, {
+    method: 'POST',
+    authToken: managerToken,
+    body: { nin: syntheticNin, consent: true }
+  });
+  assert.equal(saved.status, 201);
+  const savedBody = await saved.json();
+  assert.equal(savedBody.nin_masked, maskedNin);
+  assert.equal(savedBody.verification_status, 'unverified');
+  assert.equal(savedBody.verification_available, false);
+
+  const record = db.prepare('SELECT * FROM customer_nin_records WHERE customer_id = ?').get(customerId);
+  assert.notEqual(record.nin_ciphertext, Buffer.from(syntheticNin).toString('base64'));
+  const decipher = createDecipheriv(
+    'aes-256-gcm',
+    Buffer.from(process.env.NIN_ENCRYPTION_KEY, 'base64'),
+    Buffer.from(record.nin_iv, 'base64')
+  );
+  decipher.setAuthTag(Buffer.from(record.nin_auth_tag, 'base64'));
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(record.nin_ciphertext, 'base64')),
+    decipher.final()
+  ]).toString('utf8');
+  assert.equal(decrypted, syntheticNin);
+
+  const restrictedStatus = await api(`/api/crm/customers/${customerId}/nin`, { authToken: viewerToken });
+  assert.equal(restrictedStatus.status, 403);
+
+  const status = await api(`/api/crm/customers/${customerId}/nin`, { authToken: managerToken });
+  assert.equal(status.status, 200);
+  const statusBody = await status.json();
+  assert.equal(statusBody.nin_masked, maskedNin);
+  assert.equal(statusBody.storage_available, true);
+  assert.equal(statusBody.verification_available, false);
+  assert.equal(JSON.stringify(statusBody).includes(syntheticNin), false);
+
+  const audit = db.prepare(`
+    SELECT action, old_value_json, new_value_json FROM audit_logs
+    WHERE entity_type = 'customer_identity' AND entity_id = ?
+  `).get(customerId);
+  assert.equal(audit.action, 'NIN_COLLECTED');
+  assert.equal(audit.new_value_json.includes(syntheticNin), false);
+
+  const savedCiphertext = record.nin_ciphertext;
+  const previousKey = process.env.NIN_ENCRYPTION_KEY;
+  process.env.NIN_ENCRYPTION_KEY = '';
+  try {
+    const failClosed = await api(`/api/crm/customers/${customerId}/nin`, {
+      method: 'POST',
+      authToken: managerToken,
+      body: { nin: `8${randomInt(0, 1_000_000_000).toString().padStart(10, '0')}`, consent: true }
+    });
+    assert.equal(failClosed.status, 503);
+    assert.equal(db.prepare('SELECT nin_ciphertext FROM customer_nin_records WHERE customer_id = ?').get(customerId).nin_ciphertext, savedCiphertext);
+  } finally {
+    process.env.NIN_ENCRYPTION_KEY = previousKey;
+  }
+});
+
+test('signed settled payment webhook splits VAT, reconciles once, updates account, and produces a PDF receipt', async () => {
+  const payload = {
+    event_id: 'evt-payment-feature-001',
+    reference: 'bank-payment-feature-001',
+    type: 'payment.succeeded',
+    customer_id: customerId,
+    amount_minor: 10750,
+    currency: 'NGN',
+    paid_at: '2026-01-31T12:30:00.000Z',
+    payment_channel: 'Bank Transfer',
+    duration_months: 1
+  };
+  const signed = signPayload(payload);
+  const response = await api('/api/webhooks/payments/demo-bank', {
+    method: 'POST', rawBody: signed.rawBody, signature: signed.signature
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.duplicate, false);
+  assert.equal(body.gross_amount, 107.5);
+  assert.equal(body.net_amount, 100);
+  assert.equal(body.vat_amount, 7.5);
+  assert.equal(body.vat_rate, 7.5);
+  assert.equal(body.next_due_date, '2026-02-28');
+  assert.equal(body.receipt_dispatched, false, 'no SMTP provider is configured in this test');
+  assert.equal(body.access_reconnection, 'not_configured');
+
+  const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(customerId);
+  assert.equal(customer.outstanding_balance, 0);
+  assert.equal(customer.balance, 0);
+  assert.equal(customer.status, 'Active');
+  assert.equal(customer.next_due_date, '2026-02-28');
+
+  const ledger = db.prepare('SELECT * FROM accounting_ledger WHERE id = ?').get(body.ledger_id);
+  assert.equal(ledger.type, 'Income');
+  assert.equal(ledger.gross_amount, 107.5);
+  assert.equal(ledger.vat_amount, 7.5);
+  assert.equal(ledger.net_amount, 100);
+  assert.equal(ledger.created_by_label, 'payment-webhook:demo-bank');
+  const receiptOutbox = db.prepare('SELECT receipt_status, receipt_attempts FROM payment_webhook_events WHERE ledger_id = ?').get(ledger.id);
+  assert.equal(receiptOutbox.receipt_status, 'pending');
+  assert.equal(receiptOutbox.receipt_attempts, 0);
+
+  const duplicateEvent = await api('/api/webhooks/payments/demo-bank', {
+    method: 'POST', rawBody: signed.rawBody, signature: signed.signature
+  });
+  assert.equal(duplicateEvent.status, 200);
+  assert.equal((await duplicateEvent.json()).duplicate, true);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM accounting_ledger WHERE customer_id = ?').get(customerId).count, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM payment_webhook_events').get().count, 1);
+
+  const duplicateReferencePayload = { ...payload, event_id: 'evt-payment-feature-002' };
+  const duplicateReferenceSigned = signPayload(duplicateReferencePayload);
+  const duplicateReferenceResponse = await api('/api/webhooks/payments/demo-bank', {
+    method: 'POST', rawBody: duplicateReferenceSigned.rawBody, signature: duplicateReferenceSigned.signature
+  });
+  assert.equal(duplicateReferenceResponse.status, 200);
+  assert.equal((await duplicateReferenceResponse.json()).duplicate, true);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM payment_webhook_events').get().count, 1);
+
+  const invalidSignature = await api('/api/webhooks/payments/demo-bank', {
+    method: 'POST', rawBody: signed.rawBody, signature: '0'.repeat(64)
+  });
+  assert.equal(invalidSignature.status, 401);
+
+  const hiddenReceipt = await api(`/api/accounting/ledger/${body.ledger_id}/receipt.pdf`, { authToken: viewerToken });
+  assert.equal(hiddenReceipt.status, 403);
+  const receipt = await api(`/api/accounting/ledger/${body.ledger_id}/receipt.pdf`, { authToken: managerToken });
+  assert.equal(receipt.status, 200);
+  assert.match(receipt.headers.get('content-type'), /application\/pdf/);
+  assert.match(receipt.headers.get('content-disposition'), /RCPT-2026-/);
+  const pdf = Buffer.from(await receipt.arrayBuffer());
+  assert.equal(pdf.subarray(0, 4).toString('ascii'), '%PDF');
+
+  const auditRows = db.prepare(`
+    SELECT action FROM audit_logs WHERE entity_type = 'ledger' AND entity_id = ? ORDER BY id
+  `).all(String(body.ledger_id));
+  assert.deepEqual(auditRows.map((entry) => entry.action), ['INSERT']);
+  assert.throws(() => db.prepare('UPDATE audit_logs SET actor_label = ? WHERE entity_type = ?').run('tampered', 'ledger'), /immutable/);
+  assert.throws(() => db.prepare('DELETE FROM audit_logs WHERE entity_type = ?').run('ledger'), /immutable/);
+
+  const partialPayload = {
+    ...payload,
+    event_id: 'evt-payment-feature-partial',
+    reference: 'bank-payment-feature-partial',
+    customer_id: partialCustomerId,
+    amount_minor: 5000
+  };
+  const partialSigned = signPayload(partialPayload);
+  const partialResponse = await api('/api/webhooks/payments/demo-bank', {
+    method: 'POST', rawBody: partialSigned.rawBody, signature: partialSigned.signature
+  });
+  assert.equal(partialResponse.status, 200);
+  const partialCustomer = db.prepare('SELECT status, outstanding_balance, balance FROM customers WHERE id = ?').get(partialCustomerId);
+  assert.equal(partialCustomer.status, 'Suspended', 'a partial settlement does not reconnect a suspended account');
+  assert.equal(partialCustomer.outstanding_balance, 50);
+  assert.equal(partialCustomer.balance, 50);
+
+  const terminalPayload = {
+    ...payload,
+    event_id: 'evt-payment-feature-terminal',
+    reference: 'bank-payment-feature-terminal',
+    customer_id: terminalCustomerId,
+    amount_minor: 5000
+  };
+  const terminalSigned = signPayload(terminalPayload);
+  const terminalResponse = await api('/api/webhooks/payments/demo-bank', {
+    method: 'POST', rawBody: terminalSigned.rawBody, signature: terminalSigned.signature
+  });
+  assert.equal(terminalResponse.status, 200);
+  const terminalCustomer = db.prepare('SELECT status, outstanding_balance FROM customers WHERE id = ?').get(terminalCustomerId);
+  assert.equal(terminalCustomer.status, 'Cancelled', 'a payment does not reopen a terminally closed account');
+  assert.equal(terminalCustomer.outstanding_balance, 0);
+});
+
+test('daily SQLite backups are encrypted, authenticated on restore, and pruned by retention', async () => {
+  const previousKey = process.env.BACKUP_ENCRYPTION_KEY;
+  const backupKey = randomBytes(32).toString('base64');
+  const backupDirectory = path.join(tempDirectory, 'encrypted-backups');
+  const restorePath = path.join(tempDirectory, 'restored.sqlite');
+  const wrongRestorePath = path.join(tempDirectory, 'wrong-key.sqlite');
+  process.env.BACKUP_ENCRYPTION_KEY = backupKey;
+
+  try {
+    const dayOne = await createEncryptedDatabaseBackup({
+      backupDirectory,
+      retentionDays: 2,
+      date: new Date('2026-05-10T02:00:00.000Z')
+    });
+    const duplicate = await createEncryptedDatabaseBackup({
+      backupDirectory,
+      retentionDays: 2,
+      date: new Date('2026-05-10T08:00:00.000Z')
+    });
+    assert.equal(dayOne.already_exists, false);
+    assert.equal(duplicate.already_exists, true);
+    const encryptedBytes = readFileSync(dayOne.path);
+    assert.equal(encryptedBytes.subarray(0, 8).toString('ascii'), 'VOIXBK01');
+    assert.equal(encryptedBytes.includes(Buffer.from(customerId)), false);
+
+    await decryptDatabaseBackup({ inputPath: dayOne.path, outputPath: restorePath });
+    const restored = new Database(restorePath, { readonly: true });
+    assert.equal(restored.prepare('SELECT name FROM customers WHERE id = ?').get(customerId).name, 'Webhook Customer');
+    assert.equal(restored.prepare('SELECT COUNT(*) AS count FROM payment_webhook_events').get().count, 3);
+    restored.close();
+    await assert.rejects(
+      decryptDatabaseBackup({ inputPath: dayOne.path, outputPath: restorePath }),
+      /already exists/i
+    );
+    assert.equal(existsSync(restorePath), true, 'an existing restore target is never removed or overwritten');
+
+    process.env.BACKUP_ENCRYPTION_KEY = randomBytes(32).toString('base64');
+    await assert.rejects(
+      decryptDatabaseBackup({ inputPath: dayOne.path, outputPath: wrongRestorePath }),
+      /authentication failed/i
+    );
+    assert.equal(existsSync(wrongRestorePath), false, 'an unauthenticated partial restore is removed');
+    process.env.BACKUP_ENCRYPTION_KEY = backupKey;
+
+    await createEncryptedDatabaseBackup({
+      backupDirectory,
+      retentionDays: 2,
+      date: new Date('2026-05-11T02:00:00.000Z')
+    });
+    await createEncryptedDatabaseBackup({
+      backupDirectory,
+      retentionDays: 2,
+      date: new Date('2026-05-12T02:00:00.000Z')
+    });
+    assert.equal(existsSync(dayOne.path), false, 'backups older than the configured retention are removed');
+  } finally {
+    if (previousKey === undefined) delete process.env.BACKUP_ENCRYPTION_KEY;
+    else process.env.BACKUP_ENCRYPTION_KEY = previousKey;
+  }
+});
+
+test('aged receivables use legacy balance values and expose aging buckets to finance roles', async () => {
+  const denied = await api('/api/accounting/receivables/aging', { authToken: viewerToken });
+  assert.equal(denied.status, 403);
+  const response = await api('/api/accounting/receivables/aging', { authToken: managerToken });
+  assert.equal(response.status, 200);
+  const report = await response.json();
+  const agingCustomer = report.customers.find((customer) => customer.customer_id === invoiceCustomerId);
+  assert.equal(agingCustomer.outstanding_balance, 300);
+  assert.equal(agingCustomer.aging_bucket, '90_plus');
+  assert.equal(report.summary['90_plus'], 350);
+  assert.equal(report.summary.account_count, 2);
+});

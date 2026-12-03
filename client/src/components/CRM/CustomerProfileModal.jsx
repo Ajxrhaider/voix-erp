@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { formatDowntimeDateTime, formatDowntimeDuration } from '../../utils/downtime.js';
 import {
   AlertTriangle,
   CalendarClock,
   Cable,
   CreditCard,
+  Download,
+  LoaderCircle,
   Mail,
   MapPin,
   Phone,
@@ -49,8 +51,106 @@ function Detail({ label, value, icon: Icon }) {
   );
 }
 
-export default function CustomerProfileModal({ customer, profileData, loading, onClose, onRecordPayment }) {
+export default function CustomerProfileModal({ customer, profileData, loading, onClose, onRecordPayment, authFetch, hasRole }) {
   const profile = profileData?.customer || customer;
+  const request = useCallback((url, options = {}) => {
+    if (authFetch) return authFetch(url, options);
+    const token = localStorage.getItem('token');
+    return fetch(url, {
+      ...options,
+      headers: { ...(options.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+    });
+  }, [authFetch]);
+  const [identity, setIdentity] = React.useState(null);
+  const [identityLoading, setIdentityLoading] = React.useState(false);
+  const [identitySaving, setIdentitySaving] = React.useState(false);
+  const [identityDraft, setIdentityDraft] = React.useState('');
+  const [identityConsent, setIdentityConsent] = React.useState(false);
+  const [identityError, setIdentityError] = React.useState('');
+  const [identityMessage, setIdentityMessage] = React.useState('');
+  const [receiptDownloadingId, setReceiptDownloadingId] = React.useState(null);
+  const [receiptError, setReceiptError] = React.useState('');
+  const canManageIdentity = Boolean(hasRole?.(['Customer Service', 'HR', 'Admin']));
+  const canViewReceipts = Boolean(hasRole?.(['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev']));
+  const customerId = profile?.id;
+
+  const loadIdentity = useCallback(async () => {
+    if (!customerId || !canManageIdentity) return;
+    setIdentityLoading(true);
+    setIdentityError('');
+    try {
+      const response = await request(`/api/crm/customers/${encodeURIComponent(customerId)}/nin`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'NIN status could not be loaded.');
+      setIdentity(data);
+    } catch (error) {
+      setIdentityError(error.message || 'NIN status could not be loaded.');
+    } finally {
+      setIdentityLoading(false);
+    }
+  }, [customerId, canManageIdentity, request]);
+
+  useEffect(() => { loadIdentity(); }, [loadIdentity]);
+
+  const handleSaveIdentity = async (event) => {
+    event.preventDefault();
+    setIdentityError('');
+    setIdentityMessage('');
+    const normalized = identityDraft.replace(/[\s-]/g, '');
+    if (!/^\d{11}$/.test(normalized)) {
+      setIdentityError('Enter a valid 11-digit NIN.');
+      return;
+    }
+    if (!identityConsent) {
+      setIdentityError('Confirm that the customer gave consent before saving their NIN.');
+      return;
+    }
+
+    setIdentitySaving(true);
+    try {
+      const response = await request(`/api/crm/customers/${encodeURIComponent(customerId)}/nin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nin: normalized, consent: true })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'NIN could not be saved.');
+      setIdentityDraft('');
+      setIdentityConsent(false);
+      setIdentityMessage(data.message || 'NIN securely stored.');
+      await loadIdentity();
+    } catch (error) {
+      setIdentityError(error.message || 'NIN could not be saved.');
+    } finally {
+      setIdentitySaving(false);
+    }
+  };
+
+  const handleDownloadReceipt = async (payment) => {
+    setReceiptDownloadingId(payment.id);
+    setReceiptError('');
+    try {
+      const response = await request(`/api/accounting/ledger/${encodeURIComponent(payment.id)}/receipt.pdf`);
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.message || 'Receipt could not be downloaded.');
+      }
+      const fileBlob = await response.blob();
+      const objectUrl = URL.createObjectURL(fileBlob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = `Voix-receipt-${payment.id}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch (error) {
+      setReceiptError(error.message || 'Receipt could not be downloaded.');
+    } finally {
+      setReceiptDownloadingId(null);
+    }
+  };
+
   if (!profile) return null;
 
   const queries = profileData?.queries || [];
@@ -137,6 +237,52 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
               <Detail label="Account created" value={formatDate(profile.created_at)} />
             </div>
           </section>
+
+          {canManageIdentity && (
+            <section aria-label="Customer identity and NIN" className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">NIN and identity checks</h3>
+                  <p className="mt-1 max-w-2xl text-xs text-slate-600">NIN is encrypted before it is saved. The full number cannot be viewed again; only its last four digits are shown.</p>
+                </div>
+                <span className="w-fit rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-slate-700">
+                  {identityLoading ? 'Checking…' : identity?.nin_on_file ? identity.nin_masked : 'No NIN on file'}
+                </span>
+              </div>
+              {identityError && <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-900">{identityError}</p>}
+              {identityMessage && <p role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-900">{identityMessage}</p>}
+              {identity?.nin_on_file && <p className="mt-2 text-[11px] text-slate-600">Consent recorded {formatDate(identity.consent_recorded_at)} by {identity.consent_recorded_by || 'staff'} · Status: <strong>{identity.verification_status}</strong></p>}
+              {identity && !identity.storage_available && <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Secure NIN storage is not configured. Set a 32-byte NIN_ENCRYPTION_KEY before collecting identity information.</p>}
+              <p className="mt-2 text-[11px] text-slate-500">Live NIN verification is unavailable until a licensed provider and authorization are configured. Do not describe an unverified record as verified.</p>
+              {identity?.storage_available && (
+                <form onSubmit={handleSaveIdentity} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                  <div>
+                    <label htmlFor="customer-nin-input" className="mb-1 block text-xs font-bold text-slate-700">{identity?.nin_on_file ? 'Replace NIN' : 'Customer NIN'}</label>
+                    <input
+                      id="customer-nin-input"
+                      type="password"
+                      autoComplete="off"
+                      inputMode="numeric"
+                      maxLength={13}
+                      value={identityDraft}
+                      onChange={(event) => setIdentityDraft(event.target.value)}
+                      placeholder="Enter 11-digit NIN"
+                      aria-describedby="nin-consent-note"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-mono focus:border-voix-500 focus:outline-none focus:ring-2 focus:ring-voix-100"
+                    />
+                    <label id="nin-consent-note" className="mt-2 flex items-start gap-2 text-xs text-slate-600">
+                      <input type="checkbox" checked={identityConsent} onChange={(event) => setIdentityConsent(event.target.checked)} className="mt-0.5 accent-voix-600" />
+                      <span>The customer has given consent for their NIN to be securely stored for KYC purposes.</span>
+                    </label>
+                  </div>
+                  <button type="submit" disabled={identitySaving || identityDraft.replace(/[\s-]/g, '').length !== 11 || !identityConsent} className="flex h-fit items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50 sm:mt-6">
+                    {identitySaving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}
+                    {identitySaving ? 'Saving securely…' : identity?.nin_on_file ? 'Replace NIN' : 'Save encrypted NIN'}
+                  </button>
+                </form>
+              )}
+            </section>
+          )}
 
           <section>
             <div className="mb-3 flex items-center justify-between gap-3">
@@ -283,6 +429,8 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
             ) : payments.length === 0 ? (
               <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-500">No payment or financial history is linked to this customer yet.</p>
             ) : (
+              <>
+              {receiptError && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-900">{receiptError}</p>}
               <div className="overflow-x-auto rounded-xl border border-slate-200">
                 <table className="w-full min-w-[850px] text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600">
@@ -294,6 +442,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
                       <th className="p-3 text-right font-bold">VAT</th>
                       <th className="p-3 font-bold">Coverage / due date</th>
                       <th className="p-3 font-bold">Received by</th>
+                      {canViewReceipts && <th className="p-3 font-bold">Receipt</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -313,11 +462,27 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
                           {payment.next_due_date && <p className="mt-1 text-slate-500">Due {formatDate(payment.next_due_date)}</p>}
                         </td>
                         <td className="p-3">{payment.received_by || payment.approved_by || '—'}</td>
+                        {canViewReceipts && (
+                          <td className="p-3">
+                            {String(payment.type || '').toLowerCase() === 'income' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadReceipt(payment)}
+                                disabled={receiptDownloadingId === payment.id}
+                                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10px] font-bold text-voix-700 hover:bg-voix-50 disabled:opacity-50"
+                              >
+                                {receiptDownloadingId === payment.id ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                                {receiptDownloadingId === payment.id ? 'Preparing…' : 'PDF receipt'}
+                              </button>
+                            ) : '—'}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              </>
             )}
             <p className="mt-2 text-[11px] text-slate-500">Legacy monthly spreadsheet amounts are retained as month-level totals; the original sheets did not provide individual payment references or exact dates.</p>
           </section>
