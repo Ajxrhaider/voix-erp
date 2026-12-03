@@ -2,14 +2,24 @@ import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
+import { syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
 import {
   getCustomerGroupPath,
   getCustomerIdsInGroup,
   linkTicketToScope
 } from '../services/customerGroups.js';
+import {
+  applyTicketDowntimeCredits,
+  getTicketDowntimeStats,
+  previewTicketDowntimeCredits,
+  getElapsedSeconds,
+  normalizeIsoDateTime,
+  recordClosedTicketDowntime
+} from '../services/customerDowntime.js';
 
 const router = express.Router();
 const CAN_DISPATCH_WORK_ORDER = ['NOC', 'HOD NOC', 'HOD Fiber', 'Management', 'GM', 'Dev'];
+const CAN_APPLY_DOWNTIME_CREDIT = ['Customer Service', 'Accounting', 'Admin', 'NOC', 'HOD NOC', 'HOD Fiber', 'Management', 'GM', 'Dev'];
 const DISPATCHABLE_TICKET_STATUSES = new Set(['open', 'escalated', 'on hold']);
 const ESCALATABLE_TICKET_STATUSES = new Set(['open', 'on hold']);
 
@@ -42,6 +52,7 @@ router.get('/', authenticateToken, (_req, res) => {
     const scopeGroupPaths = effectiveScopeIds.map((id) => getCustomerGroupPath(id)).filter(Boolean);
     return {
       ...ticket,
+      ...getTicketDowntimeStats(ticket),
       scope_group_ids: effectiveScopeIds,
       scope_group_paths: scopeGroupPaths,
       scope_group_path: scopeGroupPaths.join('; ')
@@ -53,7 +64,8 @@ router.post('/', authenticateToken, (req, res) => {
   const {
     customer_id, customer_name, title, description, category, priority,
     date_received, time_received, customer_ip, query_type, location,
-    service_type, whatsapp_sos_sent, assigned_to, scope_group_id, scope_group_ids
+    service_type, whatsapp_sos_sent, assigned_to, scope_group_id, scope_group_ids,
+    is_full_outage, outage_start_at
   } = req.body;
   const requestedGroupIds = [...new Set([
     ...(Array.isArray(scope_group_ids) ? scope_group_ids : []),
@@ -83,6 +95,14 @@ router.post('/', authenticateToken, (req, res) => {
     && !scopeGroups.some((group) => getCustomerIdsInGroup(group.id).includes(linkedCustomer.id))) {
     return res.status(400).json({ message: 'The reporting customer must belong to at least one selected impact group.' });
   }
+  const fullOutage = is_full_outage === true || is_full_outage === 1 || ['1', 'true'].includes(String(is_full_outage || '').toLowerCase());
+  const outageStartAt = fullOutage ? normalizeIsoDateTime(outage_start_at) : null;
+  if (fullOutage && !outageStartAt) {
+    return res.status(400).json({ message: 'Enter the actual date and time the full outage began.' });
+  }
+  if (fullOutage && requestedGroupIds.length === 0 && !linkedCustomer) {
+    return res.status(400).json({ message: 'A full-outage record needs a linked customer or affected group.' });
+  }
   const locationLabel = String(location || '').trim() || scopeGroupPaths.join('; ');
 
   try {
@@ -92,8 +112,8 @@ router.post('/', authenticateToken, (req, res) => {
         INSERT INTO tickets (
           id, customer_id, scope_group_id, customer_name, title, description, category, priority, status,
           date_received, time_received, customer_ip, query_type, location, service_type,
-          opened_by, whatsapp_sos_sent, assigned_to
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          opened_by, whatsapp_sos_sent, assigned_to, is_full_outage, outage_start_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         ticketId,
         linkedCustomer?.id || null,
@@ -111,7 +131,9 @@ router.post('/', authenticateToken, (req, res) => {
         String(service_type || 'FTTH').trim(),
         req.user.fullname || req.user.username || 'System',
         whatsapp_sos_sent ? 1 : 0,
-        String(assigned_to || '').trim()
+        String(assigned_to || '').trim(),
+        fullOutage ? 1 : 0,
+        outageStartAt
       );
       linkTicketToScope(ticketId, { customerId: linkedCustomer?.id || null, groupIds: requestedGroupIds });
       return ticketId;
@@ -124,7 +146,9 @@ router.post('/', authenticateToken, (req, res) => {
       scope_group_id: requestedGroupIds[0] || null,
       scope_group_ids: requestedGroupIds,
       scope_group_paths: scopeGroupPaths,
-      affected_customer_count: affectedCustomerCount
+      affected_customer_count: affectedCustomerCount,
+      is_full_outage: fullOutage ? 1 : 0,
+      outage_start_at: outageStartAt
     });
   } catch (error) {
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
@@ -317,30 +341,111 @@ router.patch('/work-orders/:id/complete', authenticateToken, (req, res) => {
 });
 
 router.patch('/:id/close', authenticateToken, (req, res) => {
-  const ticket = db.prepare('SELECT id FROM tickets WHERE id = ?').get(req.params.id);
+  const ticket = db.prepare('SELECT * FROM tickets WHERE id = ?').get(req.params.id);
   if (!ticket) return res.status(404).json({ message: 'Ticket not found.' });
   const requestedStatus = req.body.status || 'Closed';
   if (!['Closed', 'Resolved'].includes(requestedStatus)) {
     return res.status(400).json({ message: 'Ticket status must be Closed or Resolved.' });
   }
+
+  const isFullOutage = req.body.is_full_outage === undefined
+    ? Boolean(ticket.is_full_outage)
+    : (req.body.is_full_outage === true || req.body.is_full_outage === 1
+      || ['1', 'true'].includes(String(req.body.is_full_outage || '').toLowerCase()));
+  const outageStartAt = isFullOutage
+    ? normalizeIsoDateTime(Object.hasOwn(req.body, 'outage_start_at') ? req.body.outage_start_at : ticket.outage_start_at)
+    : null;
+  const outageRestoredAt = isFullOutage
+    ? normalizeIsoDateTime(Object.hasOwn(req.body, 'outage_restored_at') ? req.body.outage_restored_at : ticket.outage_restored_at)
+    : null;
+  if (isFullOutage && !outageStartAt) {
+    return res.status(400).json({ message: 'Enter the actual date and time the full outage began.' });
+  }
+  if (isFullOutage && !outageRestoredAt) {
+    return res.status(400).json({ message: 'Enter the date and time service was restored before closing this full-outage ticket.' });
+  }
+  if (isFullOutage && getElapsedSeconds(outageStartAt, outageRestoredAt) === null) {
+    return res.status(400).json({ message: 'Service restoration must be later than the full-outage start time.' });
+  }
+
+  const outageRecords = db.prepare('SELECT * FROM customer_downtime_records WHERE ticket_id = ?').all(ticket.id);
+  const hasAppliedCredits = outageRecords.some((record) => record.credit_applied_at);
+  const outageChanged = Boolean(ticket.is_full_outage) !== isFullOutage
+    || (isFullOutage && (
+      normalizeIsoDateTime(ticket.outage_start_at) !== outageStartAt
+      || normalizeIsoDateTime(ticket.outage_restored_at) !== outageRestoredAt
+    ));
+  if (hasAppliedCredits && outageChanged) {
+    return res.status(409).json({ message: 'Downtime credits have already been applied; the outage interval can no longer be changed.' });
+  }
+
   const { resolution_datetime, mttr, customer_feedback, closure_notes, resolution_by } = req.body;
-  db.prepare(`
-    UPDATE tickets
-    SET status = ?, resolution_datetime = ?, mttr = ?, resolution_by = ?,
-        customer_feedback = ?, closure_notes = ?, ticket_closed_by = ?
-    WHERE id = ?
-  `).run(
-    requestedStatus,
-    String(resolution_datetime || new Date().toISOString().replace('T', ' ').slice(0, 19)),
-    String(mttr || ''),
-    String(resolution_by || ''),
-    String(customer_feedback || ''),
-    String(closure_notes || ''),
-    req.user.fullname || req.user.username || 'System',
-    ticket.id
-  );
+  try {
+    const closeTicket = db.transaction(() => {
+      db.prepare(`
+        UPDATE tickets
+        SET status = ?, resolution_datetime = ?, mttr = ?, resolution_by = ?,
+            customer_feedback = ?, closure_notes = ?, ticket_closed_by = ?,
+            is_full_outage = ?, outage_start_at = ?, outage_restored_at = ?
+        WHERE id = ?
+      `).run(
+        requestedStatus,
+        String(resolution_datetime || new Date().toISOString().replace('T', ' ').slice(0, 19)),
+        String(mttr || ''),
+        String(resolution_by || ''),
+        String(customer_feedback || ''),
+        String(closure_notes || ''),
+        req.user.fullname || req.user.username || 'System',
+        isFullOutage ? 1 : 0,
+        outageStartAt,
+        outageRestoredAt,
+        ticket.id
+      );
+      if (isFullOutage) recordClosedTicketDowntime(ticket.id);
+      else if (outageRecords.length > 0) db.prepare('DELETE FROM customer_downtime_records WHERE ticket_id = ?').run(ticket.id);
+    });
+    closeTicket();
+  } catch (error) {
+    console.error('Ticket closure failed:', error.message);
+    return res.status(500).json({ message: 'The ticket could not be closed.' });
+  }
   emitChange(req);
-  res.json({ message: 'Ticket updated.' });
+  res.json({ message: 'Ticket updated.', is_full_outage: isFullOutage ? 1 : 0 });
+});
+
+router.get('/:id/downtime-credit-preview', authenticateToken, requireRoles(CAN_APPLY_DOWNTIME_CREDIT), (req, res) => {
+  try {
+    const result = previewTicketDowntimeCredits(req.params.id);
+    if (result.notFound) return res.status(404).json({ message: 'Ticket not found.' });
+    if (result.invalid) return res.status(400).json({ message: result.message });
+    return res.json(result);
+  } catch (error) {
+    console.error('Downtime credit preview failed:', error.message);
+    return res.status(500).json({ message: 'The downtime review could not be loaded.' });
+  }
+});
+
+router.post('/:id/apply-downtime-credit', authenticateToken, requireRoles(CAN_APPLY_DOWNTIME_CREDIT), (req, res) => {
+  try {
+    const result = applyTicketDowntimeCredits(req.params.id, req.user.fullname || req.user.username || 'System');
+    if (result.notFound) return res.status(404).json({ message: 'Ticket not found.' });
+    if (result.invalid) return res.status(400).json({ message: result.message });
+    if (!result.alreadyApplied) {
+      try {
+        syncUpcomingPaymentNotifications(req.io);
+      } catch (error) {
+        console.error('Payment reminders could not be refreshed after downtime credit:', error.message);
+      }
+      emitChange(req);
+    }
+    const message = result.alreadyApplied
+      ? 'Downtime credits for this ticket were already reviewed and applied.'
+      : `Applied reviewed downtime for ${result.processedCustomers} customer(s); extended ${result.extendedCustomers} due date(s) by ${result.totalDaysAdded} day(s).`;
+    return res.json({ message, ...result });
+  } catch (error) {
+    console.error('Downtime credit application failed:', error.message);
+    return res.status(500).json({ message: 'Downtime credits could not be applied.' });
+  }
 });
 
 router.get('/cc-reports', authenticateToken, (_req, res) => {

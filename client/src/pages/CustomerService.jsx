@@ -2,12 +2,15 @@ import React, { useState, useContext, useEffect, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import CustomerGroupScopeSelect from '../components/CRM/CustomerGroupScopeSelect';
+import DowntimeCreditReviewModal from '../components/CRM/DowntimeCreditReviewModal.jsx';
 import { canEscalateTicket } from '../utils/ticketFilters.js';
+import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, toLocalDateTimeValue } from '../utils/downtime.js';
 import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard } from 'lucide-react';
 
 const blankTicketForm = () => ({
   date_received: new Date().toISOString().split('T')[0], time_received: '', customer_ip: '', customer_name: '', query_type: '',
-  location: '', service_type: 'FTTH', description: '', whatsapp_sos_sent: false, assigned_to: '', priority: 'Medium', scope_group_ids: []
+  location: '', service_type: 'FTTH', description: '', whatsapp_sos_sent: false, assigned_to: '', priority: 'Medium', scope_group_ids: [],
+  is_full_outage: false, outage_start_at: ''
 });
 
 export default function CustomerService() {
@@ -16,11 +19,17 @@ export default function CustomerService() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [closingTicket, setClosingTicket] = useState(null);
+  const [reviewingDowntimeTicket, setReviewingDowntimeTicket] = useState(null);
   const [ccReports, setCcReports] = useState([]);
   const [viewingReport, setViewingReport] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
   
   const [formData, setFormData] = useState(blankTicketForm);
+  const closingDowntimeSeconds = closingTicket?.is_full_outage
+    ? getElapsedDowntimeSeconds(closingTicket.outage_start_at, closingTicket.outage_restored_at)
+    : null;
+  const visibleQueryTickets = tickets.filter((ticket) => ticket.status !== 'Closed'
+    || (ticket.is_full_outage && Number(ticket.downtime_credit_applied_count || 0) < Number(ticket.downtime_record_count || 0)));
 
   const [paymentData, setPaymentData] = useState({
     customer_id: '', customer_name: '', date: new Date().toISOString().split('T')[0], amount: '', 
@@ -69,7 +78,13 @@ export default function CustomerService() {
     e.preventDefault();
     setErrorMessage('');
     try {
-      const response = await authFetch('/api/tickets', { method: 'POST', body: JSON.stringify(formData) });
+      const response = await authFetch('/api/tickets', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...formData,
+          outage_start_at: formData.is_full_outage ? localDateTimeToIso(formData.outage_start_at) : null
+        })
+      });
       await readResponse(response, 'The customer query could not be created.');
       setIsModalOpen(false);
       setFormData(blankTicketForm());
@@ -83,7 +98,14 @@ export default function CustomerService() {
     e.preventDefault();
     setErrorMessage('');
     try {
-      const response = await authFetch(`/api/tickets/${encodeURIComponent(closingTicket.id)}/close`, { method: 'PATCH', body: JSON.stringify(closingTicket) });
+      const response = await authFetch(`/api/tickets/${encodeURIComponent(closingTicket.id)}/close`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          ...closingTicket,
+          outage_start_at: closingTicket.is_full_outage ? localDateTimeToIso(closingTicket.outage_start_at) : null,
+          outage_restored_at: closingTicket.is_full_outage ? localDateTimeToIso(closingTicket.outage_restored_at) : null
+        })
+      });
       await readResponse(response, 'The ticket could not be updated.');
       setClosingTicket(null);
       await refreshSystemData();
@@ -239,7 +261,7 @@ export default function CustomerService() {
       {/* TAB: ACTIVE QUERIES */}
       {activeTab === 'queries' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
-          {tickets.filter(t => t.status !== 'Closed').map(t => (
+          {visibleQueryTickets.map(t => (
             <div key={t.id} className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between transition hover:shadow-md">
               <div>
                 <div className="flex items-center gap-2 mb-1 justify-between">
@@ -251,6 +273,7 @@ export default function CustomerService() {
                 <div className="text-[11px] sm:text-xs text-slate-600 mt-3 bg-slate-50 p-2 rounded-lg border border-slate-100 flex flex-wrap gap-x-4 gap-y-1">
                   <span className="font-medium"><strong className="text-slate-800">Loc:</strong> {t.location}</span>
                   {t.scope_group_path && <span className="font-medium text-violet-800"><strong>Impact:</strong> {t.scope_group_path} · {t.affected_customer_count || 0} customer(s)</span>}
+                  {t.is_full_outage === 1 && <span className="font-bold text-rose-700">Full outage · {t.downtime_seconds === null ? 'ongoing' : formatDowntimeDuration(t.downtime_seconds)}</span>}
                   <span className="font-medium"><strong className="text-slate-800">IP:</strong> <span className="font-mono">{t.customer_ip}</span></span>
                   {t.priority === 'High' && <span className="font-bold text-red-700">URGENT PRIORITY</span>}
                 </div>
@@ -259,15 +282,42 @@ export default function CustomerService() {
                 {canEscalateTicket(t) && (
                   <button onClick={() => handleEscalate(t.id)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition flex items-center justify-center gap-1 shadow-sm w-full sm:w-auto"><AlertTriangle className="w-3.5 h-3.5"/> Escalate</button>
                 )}
-                {(t.status === 'Resolved' || hasRole(['Management', 'Dev'])) && (
-                  <button onClick={() => { setErrorMessage(''); setClosingTicket({ ...t, status: t.status === 'Resolved' ? 'Closed' : 'Resolved', resolution_datetime: '', mttr: '', resolution_by: '', customer_feedback: '', closure_notes: '' }); }} className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition shadow-sm w-full sm:w-auto">Close Query</button>
+                {t.is_full_outage === 1
+                  && ['Resolved', 'Closed'].includes(t.status)
+                  && Number(t.downtime_record_count || 0) > Number(t.downtime_credit_applied_count || 0)
+                  && hasRole(['Customer Service', 'Accounting', 'Admin', 'NOC', 'HOD NOC', 'HOD Fiber', 'Management', 'GM', 'Dev']) && (
+                    <button onClick={() => setReviewingDowntimeTicket(t)} className="bg-violet-700 hover:bg-violet-600 text-white font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition shadow-sm w-full sm:w-auto">Review downtime credits</button>
+                )}
+                {t.status !== 'Closed' && (t.status === 'Resolved' || hasRole(['Management', 'Dev'])) && (
+                  <button onClick={() => {
+                    setErrorMessage('');
+                    setClosingTicket({
+                      ...t,
+                      status: t.status === 'Resolved' ? 'Closed' : 'Resolved',
+                      resolution_datetime: '',
+                      mttr: t.mttr || '',
+                      resolution_by: t.resolution_by || '',
+                      customer_feedback: t.customer_feedback || '',
+                      closure_notes: t.closure_notes || '',
+                      is_full_outage: Boolean(t.is_full_outage),
+                      outage_start_at: toLocalDateTimeValue(t.outage_start_at),
+                      outage_restored_at: toLocalDateTimeValue(t.outage_restored_at) || (t.is_full_outage ? toLocalDateTimeValue(new Date().toISOString()) : '')
+                    });
+                  }} className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition shadow-sm w-full sm:w-auto">Close Query</button>
                 )}
               </div>
             </div>
           ))}
-          {tickets.filter(t => t.status !== 'Closed').length === 0 && <p className="text-slate-600 font-medium p-4 col-span-2">No active queries found.</p>}
+          {visibleQueryTickets.length === 0 && <p className="text-slate-600 font-medium p-4 col-span-2">No active queries or pending downtime reviews found.</p>}
         </div>
       )}
+
+      {reviewingDowntimeTicket && <DowntimeCreditReviewModal
+        ticket={reviewingDowntimeTicket}
+        authFetch={authFetch}
+        onClose={() => setReviewingDowntimeTicket(null)}
+        onApplied={refreshSystemData}
+      />}
 
       {/* RECORD PAYMENT MODAL */}
       {isPaymentModalOpen && (
@@ -507,6 +557,14 @@ export default function CustomerService() {
               
               <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Location</label><input type="text" required placeholder="Location" onChange={e => setFormData({...formData, location: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               <CustomerGroupScopeSelect authFetch={authFetch} value={formData.scope_group_ids} onChange={(scope_group_ids) => setFormData({ ...formData, scope_group_ids })} />
+              <div className="sm:col-span-2 md:col-span-4 rounded-lg border border-rose-200 bg-rose-50 p-3">
+                <label className="flex items-start gap-2 text-xs font-bold text-rose-900">
+                  <input type="checkbox" checked={formData.is_full_outage} onChange={(event) => setFormData({ ...formData, is_full_outage: event.target.checked, outage_start_at: event.target.checked ? formData.outage_start_at : '' })} className="mt-0.5 h-4 w-4 rounded border-rose-300 text-rose-700" />
+                  <span>Full service outage for the selected customer group(s)</span>
+                </label>
+                <p className="mt-1 text-[10px] text-rose-800">Mark only when affected customers had no service. The elapsed start-to-restoration time is recorded on every affected profile.</p>
+                {formData.is_full_outage && <label className="mt-3 block text-[10px] font-bold text-rose-900">Actual outage start date and time<input type="datetime-local" required value={formData.outage_start_at} onChange={(event) => setFormData({ ...formData, outage_start_at: event.target.value })} className="mt-1 w-full rounded-lg border border-rose-300 bg-white p-2.5 text-sm text-slate-900" /></label>}
+              </div>
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Service Type</label><select value={formData.service_type} onChange={e => setFormData({...formData, service_type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option>FTTH</option><option>Enterprise</option></select></div>
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Priority</label><select value={formData.priority} onChange={e => setFormData({...formData, priority: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option>Low</option><option>Medium</option><option>High</option></select></div>
               
@@ -534,7 +592,19 @@ export default function CustomerService() {
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCloseTicket} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-sm">
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Query Status</label><select required value={closingTicket.status} onChange={e => setClosingTicket({...closingTicket, status: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option value="Resolved">Resolved</option><option value="Closed">Closed</option></select></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Resolution Date/Time</label><input type="datetime-local" onChange={e => setClosingTicket({...closingTicket, resolution_datetime: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
+              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Resolution Date/Time</label><input type="datetime-local" value={closingTicket.resolution_datetime || ''} onChange={e => setClosingTicket({...closingTicket, resolution_datetime: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
+              <div className="sm:col-span-2 rounded-lg border border-rose-200 bg-rose-50 p-3">
+                <label className="flex items-start gap-2 text-xs font-bold text-rose-900">
+                  <input type="checkbox" checked={Boolean(closingTicket.is_full_outage)} onChange={(event) => setClosingTicket({ ...closingTicket, is_full_outage: event.target.checked, outage_start_at: event.target.checked ? closingTicket.outage_start_at : '', outage_restored_at: event.target.checked ? closingTicket.outage_restored_at : '' })} className="mt-0.5 h-4 w-4 rounded border-rose-300 text-rose-700" />
+                  <span>This ticket documented a full service outage for affected customers</span>
+                </label>
+                {closingTicket.is_full_outage && <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="text-[10px] font-bold text-rose-900">Actual outage started<input type="datetime-local" required value={closingTicket.outage_start_at || ''} onChange={(event) => setClosingTicket({ ...closingTicket, outage_start_at: event.target.value })} className="mt-1 w-full rounded-lg border border-rose-300 bg-white p-2.5 text-sm text-slate-900" /></label>
+                  <label className="text-[10px] font-bold text-rose-900">Service restored at<input type="datetime-local" required value={closingTicket.outage_restored_at || ''} onChange={(event) => setClosingTicket({ ...closingTicket, outage_restored_at: event.target.value })} className="mt-1 w-full rounded-lg border border-rose-300 bg-white p-2.5 text-sm text-slate-900" /></label>
+                  <p className="text-[10px] text-rose-900 sm:col-span-2"><strong>Review recorded duration:</strong> {closingDowntimeSeconds === null ? 'enter a restoration time later than the outage start.' : `${formatDowntimeDuration(closingDowntimeSeconds)} total · ${Math.floor(closingDowntimeSeconds / 86400)} complete 24-hour day(s).`}</p>
+                  <p className="text-[10px] text-rose-800 sm:col-span-2">Saving records this interval for every affected customer. Their due dates will not change until staff explicitly select Apply downtime after closure.</p>
+                </div>}
+              </div>
               
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Mean Time to Resolve (MTTR)</label><input type="text" placeholder="e.g. 2 Hours" onChange={e => setClosingTicket({...closingTicket, mttr: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-500" /></div>
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Resolved By (Tech Name)</label><input type="text" placeholder="Technician Name" onChange={e => setClosingTicket({...closingTicket, resolution_by: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-500" /></div>
