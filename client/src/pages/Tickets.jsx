@@ -3,6 +3,7 @@ import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import CustomerGroupScopeSelect from '../components/CRM/CustomerGroupScopeSelect';
 import DowntimeCreditReviewModal from '../components/CRM/DowntimeCreditReviewModal.jsx';
+import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { canEscalateTicket, isDispatchableTicket } from '../utils/ticketFilters.js';
 import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, toLocalDateTimeValue } from '../utils/downtime.js';
 import { AlertCircle, Plus, Wrench, CheckSquare, AlertTriangle } from 'lucide-react';
@@ -26,6 +27,7 @@ const blankTicketForm = () => ({
 
 export default function Tickets() {
   const { tickets, teams, authFetch, refreshSystemData, hasRole, user } = useContext(AppContext);
+  const { confirm, notify } = useFeedback();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [closingTicket, setClosingTicket] = useState(null);
   const [reviewingDowntimeTicket, setReviewingDowntimeTicket] = useState(null);
@@ -63,6 +65,7 @@ export default function Tickets() {
       setIsModalOpen(false);
       setFormData(blankTicketForm());
       await refreshSystemData();
+      notify('Customer query created.', { type: 'success' });
     } catch (error) {
       setErrorMessage(error.message || 'The customer query could not be created.');
     } finally {
@@ -87,6 +90,7 @@ export default function Tickets() {
       await readResponse(response, 'The ticket could not be updated.');
       setClosingTicket(null);
       await refreshSystemData();
+      notify('Ticket updated.', { type: 'success' });
     } catch (error) {
       setErrorMessage(error.message || 'The ticket could not be updated.');
     } finally {
@@ -95,13 +99,20 @@ export default function Tickets() {
   };
 
   const handleEscalate = async (id) => {
-    if (!window.confirm('Are you sure you want to escalate this ticket to Management?')) return;
+    const shouldEscalate = await confirm({
+      title: 'Escalate this ticket?',
+      message: 'The ticket will be sent to Management for review.',
+      confirmLabel: 'Escalate ticket',
+      tone: 'danger'
+    });
+    if (!shouldEscalate) return;
     setErrorMessage('');
     setIsSaving(true);
     try {
       const response = await authFetch(`/api/tickets/${encodeURIComponent(id)}/escalate`, { method: 'PATCH' });
       await readResponse(response, 'The ticket could not be escalated.');
       await refreshSystemData();
+      notify('Ticket escalated to Management.', { type: 'success' });
     } catch (error) {
       setErrorMessage(error.message || 'The ticket could not be escalated.');
     } finally {

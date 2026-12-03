@@ -1,10 +1,12 @@
 import React, { useState, useContext, useEffect } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { UserCircle, Shield, Key } from 'lucide-react';
 
 export default function Profile() {
   const { user, authFetch, login, token } = useContext(AppContext);
+  const { notify } = useFeedback();
   const [profileData, setProfileData] = useState({ fullname: '', email: '', phone: '' });
   const [passData, setPassData] = useState({ currentPassword: '', newPassword: '' });
 
@@ -14,24 +16,31 @@ export default function Profile() {
 
   const updateProfile = async (e) => {
     e.preventDefault();
-    const res = await authFetch('/api/auth/profile', { method: 'PATCH', body: JSON.stringify(profileData) });
-    if (res.ok) {
-      alert("Profile updated successfully.");
-      // Refresh local user state
+    try {
+      const response = await authFetch('/api/auth/profile', { method: 'PATCH', body: JSON.stringify(profileData) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || 'Profile could not be updated.');
+
+      // Update the current tab without waiting for another login.
       const updatedUser = { ...user, ...profileData };
       login(token, updatedUser);
+      notify('Profile updated successfully.', { type: 'success' });
+    } catch (error) {
+      notify(error.message || 'Profile could not be updated.', { type: 'error' });
     }
   };
 
   const changePassword = async (e) => {
     e.preventDefault();
-    const res = await authFetch('/api/auth/change-password', { method: 'POST', body: JSON.stringify(passData) });
-    if (res.ok) {
-      alert("Password changed securely.");
+    try {
+      const response = await authFetch('/api/auth/change-password', { method: 'POST', body: JSON.stringify(passData) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || 'Password could not be changed.');
+
       setPassData({ currentPassword: '', newPassword: '' });
-    } else {
-      const err = await res.json();
-      alert(err.message);
+      notify('Password changed securely.', { type: 'success' });
+    } catch (error) {
+      notify(error.message || 'Password could not be changed.', { type: 'error' });
     }
   };
 

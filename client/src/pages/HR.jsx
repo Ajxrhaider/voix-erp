@@ -1,5 +1,6 @@
 import React, { useState, useContext, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
+import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { Users, UserPlus } from 'lucide-react';
 
 const AVAILABLE_ROLES = ['GM', 'Management', 'HR', 'Accounting', 'HOD NOC', 'NOC', 'HOD Fiber', 'Fiber', 'Customer Service', 'Sales', 'Inventory', 'Dev', 'Admin'];
@@ -7,6 +8,7 @@ const PRIVILEGED_ROLES = new Set(['GM', 'Management', 'Dev', 'Admin']);
 
 export default function HR() {
   const { staff, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
+  const { notify } = useFeedback();
   const canManagePrivilegedRoles = hasRole(['Management']);
   const assignableRoles = canManagePrivilegedRoles
     ? AVAILABLE_ROLES
@@ -31,21 +33,40 @@ export default function HR() {
 
   const handleRegister = async (e) => {
     e.preventDefault();
-    if (formData.roles.length === 0) return alert("Select at least one role.");
-    const res = await authFetch('/api/auth/staff', { method: 'POST', body: JSON.stringify(formData) });
-    if (res.ok) {
+    if (formData.roles.length === 0) {
+      notify('Select at least one role for the new staff member.', { type: 'error' });
+      return;
+    }
+
+    try {
+      const response = await authFetch('/api/auth/staff', { method: 'POST', body: JSON.stringify(formData) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || 'Staff account could not be created.');
+
       setIsModalOpen(false);
-      refreshSystemData();
       setFormData({ fullname: '', username: '', email: '', password: '', roles: [], department: 'Commercial' });
-    } else {
-      alert((await res.json()).message);
+      await refreshSystemData();
+      notify('Staff account created.', { type: 'success' });
+    } catch (error) {
+      notify(error.message || 'Staff account could not be created.', { type: 'error' });
     }
   };
 
   const saveRoles = async (id) => {
-    await authFetch(`/api/auth/staff/${id}/role`, { method: 'PATCH', body: JSON.stringify({ roles: editingRolesFor.roles }) });
-    setEditingRolesFor(null);
-    refreshSystemData();
+    try {
+      const response = await authFetch(`/api/auth/staff/${encodeURIComponent(id)}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ roles: editingRolesFor.roles })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || 'Staff roles could not be updated.');
+
+      setEditingRolesFor(null);
+      await refreshSystemData();
+      notify('Staff roles updated.', { type: 'success' });
+    } catch (error) {
+      notify(error.message || 'Staff roles could not be updated.', { type: 'error' });
+    }
   };
 
   return (

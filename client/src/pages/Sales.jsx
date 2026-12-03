@@ -1,10 +1,12 @@
 import React, { useState, useContext } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { TrendingUp, Plus, MapPin } from 'lucide-react';
 
 export default function Sales() {
   const { sales, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
+  const { confirm, notify } = useFeedback();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [formData, setFormData] = useState({
@@ -22,19 +24,29 @@ export default function Sales() {
       setIsModalOpen(false);
       setFormData({ customer_name: '', customer_type: 'FTTH', contact_email: '', contact_phone: '', location: '', survey_details: '', proposed_plan: '', amount: '', stage: 'Lead' });
       await refreshSystemData();
+      notify('Sales lead added to the pipeline.', { type: 'success' });
     } catch (error) {
       setErrorMessage(error.message || 'The sales lead could not be saved.');
     }
   };
 
   const handleStageChange = async (id, newStage) => {
-    if (newStage === 'Closing/Won' && !window.confirm('Marking this as Won will immediately auto-create a Provisioning Deployment. Proceed?')) return;
+    if (newStage === 'Closing/Won') {
+      const shouldCreateDeployment = await confirm({
+        title: 'Mark deal as won?',
+        message: 'This immediately creates a provisioning deployment for the customer.',
+        confirmLabel: 'Mark as won',
+        tone: 'primary'
+      });
+      if (!shouldCreateDeployment) return;
+    }
     setErrorMessage('');
     try {
       const response = await authFetch(`/api/sales/pipeline/${encodeURIComponent(id)}/stage`, { method: 'PATCH', body: JSON.stringify({ stage: newStage }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || 'The deal stage could not be changed.');
       await refreshSystemData();
+      notify(newStage === 'Closing/Won' ? 'Deal marked won and deployment created.' : 'Deal stage updated.', { type: 'success' });
     } catch (error) {
       setErrorMessage(error.message || 'The deal stage could not be changed.');
     }

@@ -1,10 +1,12 @@
 import React, { useState, useContext } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { FileSignature, Plus, CheckCircle, Clock, PackagePlus, Trash2, XCircle } from 'lucide-react';
 
 export default function Requisitions() {
   const { requisitions, inventory, workOrders, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
+  const { confirm, notify } = useFeedback();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' });
   const [selectedItem, setSelectedItem] = useState('');
@@ -44,6 +46,7 @@ export default function Requisitions() {
       setSelectedItem('');
       setSelectedQty('');
       await refreshSystemData();
+      notify('Requisition submitted for approval.', { type: 'success' });
     } catch (error) {
       setErrorMessage(error.message || 'Requisition could not be submitted.');
     }
@@ -55,21 +58,28 @@ export default function Requisitions() {
       const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/approve`, { method: 'PATCH' });
       await readResponse(response, 'This requisition could not be approved.');
       await refreshSystemData();
+      notify('Requisition approved.', { type: 'success' });
     } catch (error) {
       setErrorMessage(error.message || 'This requisition could not be approved.');
     }
   };
 
   const handleReject = async (id) => {
-    if (window.confirm("Are you sure you want to officially reject this requisition? The requester will be notified.")) {
-      setErrorMessage('');
-      try {
-        const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/reject`, { method: 'PATCH' });
-        await readResponse(response, 'This requisition could not be rejected.');
-        await refreshSystemData();
-      } catch (error) {
-        setErrorMessage(error.message || 'This requisition could not be rejected.');
-      }
+    const shouldReject = await confirm({
+      title: 'Reject this requisition?',
+      message: 'The requester will be notified that this requisition was rejected.',
+      confirmLabel: 'Reject requisition',
+      tone: 'danger'
+    });
+    if (!shouldReject) return;
+    setErrorMessage('');
+    try {
+      const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/reject`, { method: 'PATCH' });
+      await readResponse(response, 'This requisition could not be rejected.');
+      await refreshSystemData();
+      notify('Requisition rejected.', { type: 'info' });
+    } catch (error) {
+      setErrorMessage(error.message || 'This requisition could not be rejected.');
     }
   };
 
