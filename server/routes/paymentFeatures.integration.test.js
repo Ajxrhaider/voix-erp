@@ -498,6 +498,82 @@ test('aged receivables use legacy balance values and expose aging buckets to fin
   assert.equal(report.summary.account_count, 2);
 });
 
+test('subscription payments validate currency inputs and calculate VAT on the server', async () => {
+  const testCustomerId = 'CUS-VAT-AUTH-001';
+  db.prepare(`
+    INSERT INTO customers (
+      id, voix_no, name, customer_type, status, outstanding_balance, balance, amount_paid
+    ) VALUES (?, ?, ?, 'FTTH', 'Suspended', 107.5, 107.5, 0)
+  `).run(testCustomerId, 'VN-VAT-AUTH-001', 'Synthetic VAT Validation Customer');
+
+  const response = await api(`/api/crm/customers/${testCustomerId}/payments`, {
+    method: 'POST',
+    authToken: managerToken,
+    body: {
+      entry_date: '2026-11-15',
+      inv_no: 'VAT-AUTHORITATIVE-001',
+      gross_amount: 107.5,
+      vat_rate: 90,
+      vat_amount: 101.25,
+      net_amount: 6.25,
+      is_vat_exempt: false,
+      duration_months: 1
+    }
+  });
+  assert.equal(response.status, 201);
+  const payment = await response.json();
+  const savedLedgerRow = db.prepare(`
+    SELECT gross_amount, vat_rate, vat_amount, net_amount, is_vat_exempt, next_due_date
+    FROM accounting_ledger WHERE id = ?
+  `).get(payment.payment_id);
+  assert.deepEqual(savedLedgerRow, {
+    gross_amount: 107.5,
+    vat_rate: 7.5,
+    vat_amount: 7.5,
+    net_amount: 100,
+    is_vat_exempt: 0,
+    next_due_date: '2026-12-15'
+  });
+
+  const paymentCountBeforeInvalidRequests = db.prepare(`
+    SELECT COUNT(*) AS count FROM accounting_ledger WHERE customer_id = ?
+  `).get(testCustomerId).count;
+  for (const invalidPayment of [
+    { entry_date: '2026-02-30', duration_months: 1, inv_no: 'VAT-INVALID-DATE' },
+    { entry_date: '2026-11-15', duration_months: 1.5, inv_no: 'VAT-INVALID-DURATION' },
+    { entry_date: '2026-11-15', duration_months: '', inv_no: 'VAT-EMPTY-DURATION' },
+    { entry_date: '2026-11-15', duration_months: 1, inv_no: 'VAT-UNSAFE-AMOUNT', gross_amount: Number.MAX_VALUE }
+  ]) {
+    const invalidResponse = await api(`/api/crm/customers/${testCustomerId}/payments`, {
+      method: 'POST',
+      authToken: managerToken,
+      body: {
+        gross_amount: 50,
+        is_vat_exempt: false,
+        ...invalidPayment
+      }
+    });
+    assert.equal(invalidResponse.status, 400);
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM accounting_ledger WHERE customer_id = ?').get(testCustomerId).count,
+    paymentCountBeforeInvalidRequests);
+  assert.equal(db.prepare('SELECT outstanding_balance FROM customers WHERE id = ?').get(testCustomerId).outstanding_balance, 0);
+
+  const duplicateReference = await api(`/api/crm/customers/${testCustomerId}/payments`, {
+    method: 'POST',
+    authToken: managerToken,
+    body: {
+      entry_date: '2026-11-15',
+      inv_no: 'VAT-AUTHORITATIVE-001',
+      gross_amount: 107.5,
+      is_vat_exempt: false,
+      duration_months: 1
+    }
+  });
+  assert.equal(duplicateReference.status, 409);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM accounting_ledger WHERE customer_id = ?').get(testCustomerId).count, 1);
+});
+
 test('NOC payment recording returns only the payment metadata needed by the client', async () => {
   const nocToken = createTestToken(['NOC']);
   const response = await api(`/api/crm/customers/${activeCustomerId}/payments`, {
@@ -516,4 +592,13 @@ test('NOC payment recording returns only the payment metadata needed by the clie
   assert.deepEqual(Object.keys(body).sort(), ['message', 'payment_id', 'next_due_date'].sort());
   assert.equal(Object.hasOwn(body, 'customer'), false, 'a NOC payment response does not bypass the limited customer lookup');
   assert.equal(body.next_due_date, '2027-01-01');
+  const savedPayment = db.prepare('SELECT gross_amount, vat_rate, vat_amount, net_amount, is_vat_exempt FROM accounting_ledger WHERE id = ?')
+    .get(body.payment_id);
+  assert.deepEqual(savedPayment, {
+    gross_amount: 100,
+    vat_rate: 0,
+    vat_amount: 0,
+    net_amount: 100,
+    is_vat_exempt: 1
+  });
 });
