@@ -96,6 +96,31 @@ describe('requisition amount projection', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign & Approve' }).disabled).toBe(false));
   });
 
+  it('previews a cash request and prevents duplicate submissions while saving', async () => {
+    let resolveRequest;
+    const authFetch = vi.fn(() => new Promise((resolve) => { resolveRequest = resolve; }));
+    const refreshSystemData = vi.fn(async () => {});
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', { authFetch, refreshSystemData });
+
+    fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
+    fireEvent.change(screen.getByPlaceholderText('Detailed justification...'), { target: { value: 'Emergency line repair' } });
+    fireEvent.change(screen.getByLabelText('Amount Requested'), { target: { value: '1234.50' } });
+    expect(screen.getByText(/Cash request: ₦1,234.50/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Request' }));
+    const submittingButton = screen.getByRole('button', { name: 'Submitting…' });
+    expect(submittingButton.disabled).toBe(true);
+    fireEvent.click(submittingButton);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(authFetch.mock.calls[0][1].body)).toMatchObject({
+      type: 'Cash', purpose: 'Emergency line repair', amount: '1234.50'
+    });
+
+    resolveRequest({ ok: true, status: 201, json: async () => ({ id: 'REQ-UI-CASH' }) });
+    await waitFor(() => expect(refreshSystemData).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Submit Requisition' })).toBeNull());
+  });
+
   it('filters pending requests by approval stage and keeps the export scoped to the filtered list', () => {
     const requests = [
       { id: 'REQ-UI-001', type: 'Cash', requested_by: 'EMP-UI-REQUESTER', department: 'Operations', purpose: 'Synthetic cash request', materials_list: '[]', approval_stage: 'Pending Accounting', work_order_id: null },

@@ -1449,10 +1449,11 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
 test('requisition rejection applies once against the stage the reviewer saw', async () => {
   const creation = await api('/api/inventory/requisitions', {
     method: 'POST',
-    body: { type: 'Cash', purpose: 'Synthetic rejection stage check', amount: 2500 }
+    body: { type: 'Cash', purpose: 'Synthetic rejection stage check', amount: '25.50' }
   });
   assert.equal(creation.status, 201);
   const { id } = await creation.json();
+  assert.equal(db.prepare('SELECT amount FROM requisitions WHERE id = ?').get(id).amount, 25.5);
 
   const rejection = await api(`/api/inventory/requisitions/${id}/reject`, {
     method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
@@ -1465,6 +1466,26 @@ test('requisition rejection applies once against the stage the reviewer saw', as
   });
   assert.equal(duplicateRejection.status, 409);
   assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(id).approval_stage, 'Rejected');
+});
+
+test('cash requisitions reject amounts that cannot be represented safely in kobo', async () => {
+  const invalidAmounts = [true, 0, -1, '1.001', '1e3', '90071992547409.92', Number.MAX_SAFE_INTEGER];
+  for (let index = 0; index < invalidAmounts.length; index += 1) {
+    const response = await api('/api/inventory/requisitions', {
+      method: 'POST',
+      body: {
+        type: 'Cash',
+        purpose: `Unsafe Cash Amount ${index}`,
+        amount: invalidAmounts[index]
+      }
+    });
+    assert.equal(response.status, 400, `unsafe cash amount at index ${index} must be rejected`);
+    assert.ok((await response.json()).message);
+  }
+
+  const malformedBody = await api('/api/inventory/requisitions', { method: 'POST', body: null });
+  assert.equal(malformedBody.status, 400, 'non-object request bodies receive a validation response');
+  assert.equal(db.prepare("SELECT count(*) AS count FROM requisitions WHERE purpose LIKE 'Unsafe Cash Amount %'").get().count, 0);
 });
 
 test('payment-due trigger applies the notice window without returning customer details', async () => {
