@@ -9,6 +9,7 @@ export default function Profile() {
   const { notify } = useFeedback();
   const [profileData, setProfileData] = useState({ fullname: '', email: '', phone: '' });
   const [passData, setPassData] = useState({ currentPassword: '', newPassword: '' });
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   useEffect(() => {
@@ -17,17 +18,28 @@ export default function Profile() {
 
   const updateProfile = async (e) => {
     e.preventDefault();
+    if (isSavingProfile) return;
+
+    setIsSavingProfile(true);
     try {
       const response = await authFetch('/api/auth/profile', { method: 'PATCH', body: JSON.stringify(profileData) });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.message || 'Profile could not be updated.');
 
-      // Update the current tab without waiting for another login.
-      const updatedUser = { ...user, ...profileData };
-      login(token, updatedUser);
-      notify('Profile updated successfully.', { type: 'success' });
+      const savedProfile = result.user || profileData;
+      const normalizedProfile = {
+        fullname: savedProfile.fullname || '',
+        email: savedProfile.email || '',
+        phone: savedProfile.phone || ''
+      };
+      setProfileData(normalizedProfile);
+      // Keep the signed-in identity in sync with the values validated by the server.
+      login(token, { ...user, ...normalizedProfile });
+      notify(result.message || 'Profile updated successfully.', { type: 'success' });
     } catch (error) {
       notify(error.message || 'Profile could not be updated.', { type: 'error' });
+    } finally {
+      setIsSavingProfile(false);
     }
   };
 
@@ -73,20 +85,52 @@ export default function Profile() {
             </div>
           </div>
 
-          <form onSubmit={updateProfile} className="space-y-4">
+          <form onSubmit={updateProfile} className="space-y-4" aria-busy={isSavingProfile}>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
-              <input type="text" value={profileData.fullname} onChange={e => setProfileData({...profileData, fullname: e.target.value})} className="w-full border p-2.5 rounded-lg text-sm bg-slate-50" />
+              <label htmlFor="profile-fullname" className="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
+              <input
+                id="profile-fullname"
+                type="text"
+                required
+                maxLength={120}
+                disabled={isSavingProfile}
+                value={profileData.fullname}
+                onChange={e => setProfileData({ ...profileData, fullname: e.target.value })}
+                className="w-full border p-2.5 rounded-lg text-sm bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+              />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Email Address</label>
-              <input type="email" value={profileData.email} onChange={e => setProfileData({...profileData, email: e.target.value})} className="w-full border p-2.5 rounded-lg text-sm bg-slate-50" />
+              <label htmlFor="profile-email" className="block text-xs font-semibold text-slate-600 mb-1">Email Address</label>
+              <input
+                id="profile-email"
+                type="email"
+                maxLength={254}
+                disabled={isSavingProfile}
+                value={profileData.email}
+                onChange={e => setProfileData({ ...profileData, email: e.target.value })}
+                className="w-full border p-2.5 rounded-lg text-sm bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+              />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Phone Number</label>
-              <input type="text" value={profileData.phone} onChange={e => setProfileData({...profileData, phone: e.target.value})} className="w-full border p-2.5 rounded-lg text-sm bg-slate-50" />
+              <label htmlFor="profile-phone" className="block text-xs font-semibold text-slate-600 mb-1">Phone Number</label>
+              <input
+                id="profile-phone"
+                name="phone"
+                type="tel"
+                maxLength={40}
+                disabled={isSavingProfile}
+                value={profileData.phone}
+                onChange={e => setProfileData({ ...profileData, phone: e.target.value })}
+                className="w-full border p-2.5 rounded-lg text-sm bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+              />
             </div>
-            <button type="submit" className="bg-emerald-600 text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-emerald-500 transition w-full">Update Profile</button>
+            <button
+              type="submit"
+              disabled={isSavingProfile}
+              className="bg-emerald-600 text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-emerald-500 transition w-full disabled:cursor-wait disabled:opacity-60"
+            >
+              {isSavingProfile ? 'Saving profile…' : 'Update Profile'}
+            </button>
           </form>
         </div>
 

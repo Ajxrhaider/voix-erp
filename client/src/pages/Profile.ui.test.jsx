@@ -24,7 +24,70 @@ function renderProfile(authFetch) {
       </AppContext.Provider>
     </FeedbackProvider>
   );
+  return contextValue;
 }
+
+describe('profile details updates', () => {
+  it('prevents duplicate saves and applies the normalized profile returned by the server', async () => {
+    let resolveRequest;
+    const authFetch = vi.fn(() => new Promise((resolve) => { resolveRequest = resolve; }));
+    const contextValue = renderProfile(authFetch);
+
+    fireEvent.change(screen.getByLabelText('Full Name'), { target: { value: '  Updated Profile User  ' } });
+    fireEvent.change(screen.getByLabelText('Email Address'), { target: { value: 'USER@EXAMPLE.TEST' } });
+    fireEvent.change(screen.getByLabelText('Phone Number'), { target: { value: '+234 800 000 0000' } });
+    const form = screen.getByRole('button', { name: 'Update Profile' }).closest('form');
+    fireEvent.submit(form);
+
+    expect(await screen.findByRole('button', { name: 'Saving profile…' })).toBeTruthy();
+    fireEvent.submit(form);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    expect(authFetch).toHaveBeenCalledWith('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        fullname: '  Updated Profile User  ',
+        email: 'USER@EXAMPLE.TEST',
+        phone: '+234 800 000 0000'
+      })
+    });
+
+    await act(async () => {
+      resolveRequest({
+        ok: true,
+        json: async () => ({
+          message: 'Profile updated.',
+          user: { fullname: 'Updated Profile User', email: 'user@example.test', phone: '+234 800 000 0000' }
+        })
+      });
+    });
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Profile updated.'));
+    expect(screen.getByLabelText('Full Name').value).toBe('Updated Profile User');
+    expect(screen.getByLabelText('Email Address').value).toBe('user@example.test');
+    expect(contextValue.login).toHaveBeenCalledWith(contextValue.token, {
+      ...contextValue.user,
+      fullname: 'Updated Profile User',
+      email: 'user@example.test',
+      phone: '+234 800 000 0000'
+    });
+  });
+
+  it('preserves the current draft and reports server validation errors', async () => {
+    const authFetch = vi.fn(async () => ({
+      ok: false,
+      status: 409,
+      json: async () => ({ message: 'That email address is already associated with another account.' })
+    }));
+    const contextValue = renderProfile(authFetch);
+    fireEvent.change(screen.getByLabelText('Email Address'), { target: { value: 'taken@example.test' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Update Profile' }).closest('form'));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toContain('That email address is already associated with another account.');
+    expect(screen.getByLabelText('Email Address').value).toBe('taken@example.test');
+    expect(contextValue.login).not.toHaveBeenCalled();
+  });
+});
 
 describe('account password updates', () => {
   it('uses password-manager hints and prevents duplicate requests while the update is pending', async () => {

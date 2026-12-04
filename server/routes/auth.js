@@ -310,10 +310,62 @@ router.patch('/notifications/read-all', authenticateToken, (req, res) => {
   res.json({ message: 'Notifications marked as read.' });
 });
 
-router.patch('/profile', authenticateToken, (req, res) => {
-  const { fullname, email, phone } = req.body;
-  db.prepare(`UPDATE users SET fullname = ?, email = ?, phone = ? WHERE id = ?`).run(fullname, email, phone, req.user.id);
-  res.json({ message: 'Profile updated' });
+router.patch('/profile', authenticateToken, (req, res, next) => {
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ message: 'Provide profile details as a JSON object.' });
+  }
+
+  const existing = db.prepare('SELECT fullname, email, phone FROM users WHERE id = ?').get(req.user.id);
+  if (!existing) return res.status(404).json({ message: 'User profile not found.' });
+
+  const fullname = Object.hasOwn(body, 'fullname')
+    ? (typeof body.fullname === 'string' ? body.fullname.trim() : null)
+    : existing.fullname;
+  if (!fullname || fullname.length > 120) {
+    return res.status(400).json({ message: 'Full name is required and must be no longer than 120 characters.' });
+  }
+
+  let email = existing.email;
+  if (Object.hasOwn(body, 'email')) {
+    if (body.email !== null && typeof body.email !== 'string') {
+      return res.status(400).json({ message: 'Enter a valid email address.' });
+    }
+    email = String(body.email || '').trim().toLowerCase() || null;
+    if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      return res.status(400).json({ message: 'Enter a valid email address.' });
+    }
+    if (email && db.prepare('SELECT id FROM users WHERE email = ? COLLATE NOCASE AND id <> ?').get(email, req.user.id)) {
+      return res.status(409).json({ message: 'That email address is already associated with another account.' });
+    }
+  }
+
+  let phone = existing.phone;
+  if (Object.hasOwn(body, 'phone')) {
+    if (body.phone !== null && typeof body.phone !== 'string') {
+      return res.status(400).json({ message: 'Phone number must be text no longer than 40 characters.' });
+    }
+    phone = String(body.phone || '').trim() || null;
+    if (phone && (phone.length > 40 || /[\u0000-\u001f\u007f]/.test(phone))) {
+      return res.status(400).json({ message: 'Phone number must be text no longer than 40 characters.' });
+    }
+  }
+
+  try {
+    db.prepare('UPDATE users SET fullname = ?, email = ?, phone = ? WHERE id = ?')
+      .run(fullname, email, phone, req.user.id);
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return res.status(409).json({ message: 'That email address is already associated with another account.' });
+    }
+    return next(error);
+  }
+
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.json({
+    message: 'Profile updated.',
+    user: { fullname, email, phone }
+  });
 });
 
 router.post('/change-password', authenticateToken, passwordChangeRateLimiter.middleware, async (req, res, next) => {
