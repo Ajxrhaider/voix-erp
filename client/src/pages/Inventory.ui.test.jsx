@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
 import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import Inventory from './Inventory.jsx';
@@ -13,9 +13,8 @@ function renderInventory(roles, item, requisitions = [], inventoryRows = [item],
     requisitions,
     authFetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
     refreshSystemData: async () => {},
-    hasRole: (allowedRoles = []) => roles.some((role) => [
-      ...allowedRoles, 'Management', 'GM', 'Dev'
-    ].includes(role)),
+    hasRole: (allowedRoles = []) => roles.some((role) => allowedRoles.includes(role))
+      || roles.some((role) => ['Management', 'GM', 'Dev'].includes(role)),
     ...contextOverrides
   };
 
@@ -94,6 +93,14 @@ describe('inventory field projection rendering', () => {
     expect(screen.queryByText(/₦/)).toBeNull();
   });
 
+  it('does not show the procurement action to stock controllers who cannot post expenses', () => {
+    const item = { id: 'INV-UI-PERMISSION', item_name: 'Synthetic Permission Stock', qty: 4, is_low_stock: 0 };
+    renderInventory(['Inventory'], item);
+
+    expect(screen.queryByRole('button', { name: /Add Stock/ })).toBeNull();
+    expect(screen.getByRole('button', { name: `Count stock: ${item.item_name}` })).toBeTruthy();
+  });
+
   it('previews the expense ledger total and constrains new-stock currency inputs', () => {
     const item = { id: 'INV-UI-PROCURE', item_name: 'Synthetic Procurement Item', qty: 4, is_low_stock: 0 };
     renderInventory(['Accounting'], item);
@@ -109,6 +116,48 @@ describe('inventory field projection rendering', () => {
     fireEvent.change(quantityInput, { target: { value: '3' } });
     fireEvent.change(unitCostInput, { target: { value: '12.34' } });
     expect(screen.getByText('Total expense to post: ₦37.02')).toBeTruthy();
+  });
+
+  it('prevents duplicate procurement posts and distinguishes a saved item from refresh failures', async () => {
+    const item = { id: 'INV-UI-PROCURE-PENDING', item_name: 'Synthetic Pending Procurement', qty: 4, is_low_stock: 0 };
+    let resolveCreate;
+    const authFetch = vi.fn(() => new Promise((resolve) => { resolveCreate = resolve; }));
+    const refreshSystemData = vi.fn(async () => { throw new Error('Synthetic refresh failure'); });
+    renderInventory(['Accounting'], item, [], [item], { authFetch, refreshSystemData });
+
+    fireEvent.click(screen.getByRole('button', { name: /Add Stock/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Procure New Stock' });
+    fireEvent.change(screen.getByLabelText('Item Name'), { target: { value: 'Synthetic Pending Procurement' } });
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Cost/Unit (₦)'), { target: { value: '10.99' } });
+    const form = screen.getByRole('button', { name: 'Add & Post Expense' }).closest('form');
+    fireEvent.submit(form);
+
+    expect(await screen.findByRole('button', { name: 'Adding stock…' })).toBeTruthy();
+    expect(dialog.getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Cancel' }).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => resolveCreate({ ok: true, status: 201, json: async () => ({ id: 'INV-UI-PROCURE-PENDING' }) }));
+    expect(refreshSystemData).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: 'Procure New Stock' })).toBeNull();
+    expect(screen.getByText(/Stock and expense were saved, but inventory could not be refreshed/)).toBeTruthy();
+  });
+
+  it('resets a cancelled procurement draft before the next stock item', () => {
+    const item = { id: 'INV-UI-PROCURE-RESET', item_name: 'Synthetic Procurement Draft', qty: 4, is_low_stock: 0 };
+    renderInventory(['Accounting'], item);
+    fireEvent.click(screen.getByRole('button', { name: /Add Stock/ }));
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText('Cost/Unit (₦)'), { target: { value: '3.20' } });
+    expect(screen.getByText('Total expense to post: ₦12.80')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: /Add Stock/ }));
+    expect(screen.getByLabelText('Quantity').value).toBe('');
+    expect(screen.getByLabelText('Cost/Unit (₦)').value).toBe('');
+    expect(screen.getByText(/Enter a supported whole quantity and unit cost/)).toBeTruthy();
   });
 
   it('renders cost and stock-threshold fields for inventory/finance viewers', () => {

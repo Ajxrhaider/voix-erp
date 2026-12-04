@@ -5,6 +5,7 @@ import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
 import { parseJsonArray, parseJsonStringArray } from '../../shared/safeJson.js';
 import { writeAuditLog } from '../services/auditLog.js';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 
 const router = express.Router();
 const ERP_READ_ROLES = [
@@ -120,7 +121,7 @@ router.post('/', authenticateToken, requireRoles(['Accounting', 'Admin']), (req,
         VALUES (?, ?, ?, ?, ?, ?)
       `).run(itemId, itemName, category, quantity, unitCost, minAlertQty);
 
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getBusinessDateIso();
       db.prepare(`
         INSERT INTO accounting_ledger (
           entry_date, inv_no, type, category, description, gross_amount,
@@ -374,7 +375,7 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
         message = 'HR approved. Forwarded to GM.';
       } else if (currentStage === 'Pending GM' && requisition.type === 'Cash') {
         nextStage = 'Completed';
-        const today = new Date().toISOString().slice(0, 10);
+        const today = getBusinessDateIso();
         db.prepare(`
           INSERT INTO accounting_ledger (
             entry_date, inv_no, type, category, description, gross_amount,
