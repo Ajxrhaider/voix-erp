@@ -3,11 +3,17 @@ import { Bell, CheckCheck, LogOut, Menu, User, X } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AppContext } from '../../context/AppContext';
 import { MODULE_NAV_ITEMS } from '../../utils/moduleAccess.js';
+import { getRoleWorkspaceBySlug } from '../../../../shared/roleWorkspaces.js';
 import ServiceStatus from './ServiceStatus.jsx';
 import RealtimeStatus from './RealtimeStatus.jsx';
 
 function getPageTitle(pathname) {
   if (pathname === '/profile') return 'My account';
+  const roleOverviewMatch = pathname.match(/^\/roles\/([^/]+)$/);
+  if (roleOverviewMatch) {
+    const workspace = getRoleWorkspaceBySlug(roleOverviewMatch[1]);
+    if (workspace) return `${workspace.title} overview`;
+  }
   return MODULE_NAV_ITEMS.find((item) => item.path === pathname)?.name || 'Workspace';
 }
 

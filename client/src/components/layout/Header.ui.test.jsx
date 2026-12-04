@@ -42,6 +42,11 @@ describe('application header', () => {
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
   });
 
+  it('labels a role-specific overview in the application header', () => {
+    renderHeader({ pathname: '/roles/sales' });
+    expect(screen.getByText('Sales overview')).toBeTruthy();
+  });
+
   it('opens the notification dialog, marks an item read, and closes with Escape', async () => {
     const notificationRows = [{
       id: 12,
