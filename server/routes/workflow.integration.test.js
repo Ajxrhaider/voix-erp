@@ -591,6 +591,34 @@ test('sales and ticket endpoints reject invalid data and return created ticket I
   });
   assert.equal(badSale.status, 400);
 
+  const validSale = {
+    customer_name: 'Synthetic Validation Lead',
+    customer_type: 'FTTH',
+    contact_email: 'validation@example.test',
+    contact_phone: '+2348000000150',
+    location: 'TEST-ONLY validation lab',
+    survey_details: 'Synthetic test only.',
+    proposed_plan: 'Synthetic 30 Mbps',
+    amount: '100.00',
+    stage: 'Lead'
+  };
+  const invalidSales = [
+    { contact_email: 'not-an-email' },
+    { customer_name: 'L'.repeat(161) },
+    { location: 'X'.repeat(241) },
+    { survey_details: 'S'.repeat(2001) },
+    { contact_phone: `+2348000000${String.fromCharCode(1)}` },
+    { amount: '1000000000000.01' }
+  ];
+  for (const invalidFields of invalidSales) {
+    const response = await api('/api/sales/pipeline', {
+      method: 'POST',
+      body: { ...validSale, ...invalidFields }
+    });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM sales_pipeline WHERE customer_name = ?').get(validSale.customer_name).count, 0);
+
   const zeroPaymentDeployment = await api('/api/deployments', {
     method: 'POST',
     body: { customer_name: 'Unpaid Deployment', location: 'Lagos', plan: 'FTTH 50Mbps', amount: 0 }
@@ -883,5 +911,24 @@ test('payment-due trigger applies the notice window without returning customer d
   } finally {
     if (originalReminderDays === undefined) delete process.env.PAYMENT_DUE_NOTICE_DAYS;
     else process.env.PAYMENT_DUE_NOTICE_DAYS = originalReminderDays;
+  }
+});
+
+test('sales summary returns safe JSON when its database query fails', async () => {
+  db.exec('ALTER TABLE sales_pipeline RENAME TO sales_pipeline_unavailable_for_test');
+  const previousConsoleError = console.error;
+  const logMessages = [];
+  console.error = (message) => logMessages.push(message);
+
+  try {
+    const response = await api('/api/sales/summary');
+    assert.equal(response.status, 500);
+    assert.equal(response.headers.get('content-type')?.includes('application/json'), true);
+    assert.deepEqual(await response.json(), { message: 'Sales pipeline summary could not be loaded.' });
+    assert.equal(logMessages.length, 1);
+    assert.equal(JSON.parse(logMessages[0]).event, 'sales_pipeline_summary_could_not_be_loaded');
+  } finally {
+    console.error = previousConsoleError;
+    db.exec('ALTER TABLE sales_pipeline_unavailable_for_test RENAME TO sales_pipeline');
   }
 });

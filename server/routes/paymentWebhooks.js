@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { paymentWebhookSignature, reconcileSettledPayment } from '../services/paymentReconciliation.js';
@@ -45,7 +46,7 @@ router.post('/:provider', async (req, res) => {
     return res.status(200).json({ received: true, ...result });
   } catch (error) {
     if (error.statusCode === 400) return res.status(400).json({ message: error.message });
-    console.error('Signed payment webhook reconciliation failed:', error.message);
+    logServerError('signed_payment_webhook_reconciliation_failed', error, req);
     return res.status(500).json({ message: 'Payment could not be reconciled. The provider may safely retry this event.' });
   }
 });

@@ -1,37 +1,14 @@
 import db from './db.js';
-// --- DATABASE INITIAL SEEDER ---
-(async () => {
-  try {
-    const existingUser = db.prepare("SELECT * FROM users WHERE username = ?").get("admin");
-    if (!existingUser) {
-      const hashedPassword = await bcrypt.hash("admin123", 10);
-      db.prepare("INSERT INTO users (id, username, password, role, fullname) VALUES (?, ?, ?, ?, ?)")
-        .run("EMP-000", "admin", hashedPassword, "Management", "System Administrator");
-      console.log("Database initialized: Created default admin account (username: admin, pass: admin123)");
-    }
-  } catch (err) {
-    console.error("Database seeding error:", err.message);
-  }
-})();
-import bcrypt from 'bcryptjs';
+import { logServerError, logServerInfo } from './utils/safeLogger.js';
 
+// Schema setup and first-admin bootstrap are owned by db.js. This legacy entry
+// point only checks the initialized database; it must not insert a second account.
 try {
-  const passwordHash = bcrypt.hashSync('VoixAdmin2026!', 10);
-  
-  const insertUser = db.prepare(`
-    INSERT INTO staff (id, name, email, password_hash, role) 
-    VALUES (?, ?, ?, ?, ?)
-  `);
-  
-  insertUser.run('EMP-000', 'Master Admin', 'admin@voix.ng', passwordHash, 'Dev');
-  
-  console.log('✅ Success: Initial Admin created!');
-  console.log('Email: admin@voix.ng');
-  console.log('Password: VoixAdmin2026!');
-} catch (err) {
-  if (err.message.includes('UNIQUE constraint failed')) {
-    console.log('⚠️ Admin user already exists in the database.');
-  } else {
-    console.error('Error seeding database:', err);
-  }
+  db.prepare('SELECT 1 AS ok').get();
+  logServerInfo('database_initialization_managed_by_db_module');
+} catch (error) {
+  logServerError('database_initialization_check_failed', error);
+  process.exitCode = 1;
+} finally {
+  db.close();
 }

@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import db from '../db.js';
@@ -56,7 +57,7 @@ router.post('/wipe', authenticateToken, requireRoles(CAN_RESET), (req, res) => {
       freshAdminResetEnabled: false
     });
   } catch (error) {
-    console.error('Test-data reset failed:', error.message);
+    logServerError('test_data_reset_failed', error, req);
     return res.status(500).json({ message: 'The test-data reset failed; no partial reset was committed.' });
   }
 });

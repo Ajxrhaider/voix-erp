@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
@@ -55,7 +56,7 @@ router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_DEPLOYMENT_SUMMA
     `).get().count;
     return res.json({ pending_count: Number(pendingCount) || 0 });
   } catch (error) {
-    console.error('Deployment summary could not be loaded:', error.message);
+    logServerError('deployment_summary_could_not_be_loaded', error, req);
     return res.status(500).json({ message: 'Deployment summary could not be loaded.' });
   }
 });
@@ -120,7 +121,7 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_DEPLOYMENT), (req, r
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The deployment could not be saved because a linked record is invalid.' });
     }
-    console.error('Deployment creation failed:', error.message);
+    logServerError('deployment_creation_failed', error, req);
     res.status(500).json({ message: 'The deployment could not be saved.' });
   }
 });
@@ -353,7 +354,7 @@ router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOY
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The deployment could not be completed because of a duplicate or invalid linked record.' });
     }
-    console.error('Deployment completion failed:', error.message);
+    logServerError('deployment_completion_failed', error, req);
     res.status(500).json({ message: 'The deployment could not be completed.' });
   }
 });

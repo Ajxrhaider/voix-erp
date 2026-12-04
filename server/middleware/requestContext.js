@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { logServerError } from '../utils/safeLogger.js';
 
 export function requestContext(req, res, next) {
   const requestId = randomUUID();
@@ -26,12 +27,7 @@ export function apiErrorHandler(error, req, res, next) {
   if (status >= 500) {
     // Do not log request bodies, query strings, URLs, or error messages that may
     // contain customer data. The request ID is enough to correlate this event.
-    console.error(JSON.stringify({
-      event: 'api_request_failed',
-      requestId,
-      method: req.method,
-      errorName: error?.name || 'Error'
-    }));
+    logServerError('api_request_failed', error, req);
   }
 
   let message = 'Internal server error.';

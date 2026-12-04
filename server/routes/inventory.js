@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
@@ -122,7 +123,7 @@ router.post('/', authenticateToken, requireRoles(['Accounting', 'Admin']), (req,
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'Stock could not be added because a linked record already exists.' });
     }
-    console.error('Inventory stock creation failed:', error.message);
+    logServerError('inventory_stock_creation_failed', error, req);
     res.status(500).json({ message: 'Stock could not be added.' });
   }
 });
@@ -203,7 +204,7 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The requisition could not be saved because a linked record is invalid.' });
     }
-    console.error('Requisition creation failed:', error.message);
+    logServerError('requisition_creation_failed', error, req);
     res.status(500).json({ message: 'The requisition could not be saved.' });
   }
 });
@@ -221,7 +222,7 @@ router.patch('/requisitions/:id/reject', authenticateToken, (req, res) => {
     });
     result = rejectRequest();
   } catch (error) {
-    console.error('Requisition rejection failed:', error.message);
+    logServerError('requisition_rejection_failed', error, req);
     return res.status(500).json({ message: 'The requisition could not be rejected.' });
   }
 
@@ -337,7 +338,7 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The requisition could not be approved because of a duplicate or invalid linked record.' });
     }
-    console.error('Requisition approval failed:', error.message);
+    logServerError('requisition_approval_failed', error, req);
     return res.status(500).json({ message: 'The requisition could not be approved.' });
   }
 

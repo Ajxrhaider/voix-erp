@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { Users, AlertCircle, CheckCircle2, ShieldAlert, Plus, Radio, Wifi, Database } from 'lucide-react';
+import { getLocalIsoDate } from '../../utils/billingDates.js';
 
 export default function CRMModule() {
   const { customers, authFetch, refreshData } = useContext(AppContext);
@@ -49,7 +50,7 @@ export default function CRMModule() {
         body: JSON.stringify({
           id: selectedProfileId,
           interaction: {
-            date: new Date().toISOString().substring(0, 10),
+            date: getLocalIsoDate(),
             type: interactionType,
             details: interactionDetails,
             agent: 'Active Terminal CRM Desk'
@@ -62,7 +63,7 @@ export default function CRMModule() {
           method: 'POST',
           body: JSON.stringify({
             ticketNo: `TKT-2026-${Date.now().toString().slice(-4)}`,
-            dateReceived: new Date().toISOString().substring(0, 10),
+            dateReceived: getLocalIsoDate(),
             timeReceived: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             customerIp: targetCust?.ipAddress || 'Dynamic Allocation',
             customerName: targetCust?.name,

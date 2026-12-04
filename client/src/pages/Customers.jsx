@@ -3,11 +3,9 @@ import { AlertTriangle, CreditCard, MapPin, Plus, Search, Upload, Users, X } fro
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import CustomerProfileModal from '../components/CRM/CustomerProfileModal';
+import { addMonthsClamped, getLocalIsoDate } from '../utils/billingDates.js';
 
-const todayIso = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-};
+const todayIso = getLocalIsoDate;
 
 const blankCustomer = () => ({
   voix_no: '', name: '', mac_address: '', customer_type: 'FTTH', service_plan: '', ip_address: '',
@@ -38,16 +36,6 @@ function parseDate(value) {
     return Number.isNaN(date.getTime()) ? null : date;
   }
   return null;
-}
-
-function addMonthsClamped(dateValue, months) {
-  const base = parseDate(dateValue);
-  if (!base || !Number.isFinite(months) || months <= 0) return '';
-  const monthIndex = base.getMonth() + months;
-  const year = base.getFullYear() + Math.floor(monthIndex / 12);
-  const targetMonth = ((monthIndex % 12) + 12) % 12;
-  const day = Math.min(base.getDate(), new Date(year, targetMonth + 1, 0).getDate());
-  return `${year}-${String(targetMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 function dueLabel(dateValue, noticeDays = 7) {

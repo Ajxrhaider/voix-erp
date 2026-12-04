@@ -1,6 +1,6 @@
 import React, { useContext } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AppContext, AppProvider } from './AppContext.jsx';
 import { SESSION_ACTIVITY_STORAGE_KEY } from '../utils/sessionTimeout.js';
 
@@ -19,6 +19,9 @@ function ContextProbe() {
   return (
     <>
       <output data-testid="context-loading">{String(context.loading)}</output>
+      <output data-testid="context-sync-status">{context.dataSync?.status || 'missing'}</output>
+      <output data-testid="context-sync-failures">{context.dataSync?.failedRequests || 0}</output>
+      <button type="button" data-testid="refresh-context-data" onClick={() => context.refreshSystemData()}>Refresh</button>
       <output data-testid="context-record-counts">{JSON.stringify({
         sales: context.sales.length,
         deployments: context.deployments.length,
@@ -139,5 +142,31 @@ describe('role-scoped ERP context loading', () => {
     }));
     expect(requestedPaths(fetchMock).filter((path) => path === '/api/sales/pipeline')).toHaveLength(1);
     expect(requestedPaths(fetchMock).filter((path) => path === '/api/deployments')).toHaveLength(1);
+  });
+
+  it('reports partial API data failures and recovers after a manual refresh', async () => {
+    localStorage.setItem('token', 'test-session-token');
+    localStorage.setItem('user', JSON.stringify({ id: 'EMP-UI-NOC', fullname: 'NOC Test', roles: ['NOC'] }));
+    localStorage.setItem(SESSION_ACTIVITY_STORAGE_KEY, String(Date.now()));
+    let ticketsUnavailable = true;
+    const fetchMock = vi.fn(async (url) => {
+      const path = new URL(url, window.location.origin).pathname;
+      if (path === '/api/tickets' && ticketsUnavailable) {
+        return { ok: false, status: 503, json: async () => ({ message: 'Temporarily unavailable.' }) };
+      }
+      return { ok: true, status: 200, json: async () => [] };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AppProvider><ContextProbe /></AppProvider>);
+    await waitFor(() => expect(screen.getByTestId('context-loading').textContent).toBe('false'));
+    expect(screen.getByTestId('context-sync-status').textContent).toBe('partial');
+    expect(screen.getByTestId('context-sync-failures').textContent).toBe('1');
+
+    ticketsUnavailable = false;
+    fireEvent.click(screen.getByTestId('refresh-context-data'));
+    await waitFor(() => expect(screen.getByTestId('context-sync-status').textContent).toBe('ready'));
+    expect(screen.getByTestId('context-sync-failures').textContent).toBe('0');
+    expect(requestedPaths(fetchMock).filter((path) => path === '/api/tickets')).toHaveLength(2);
   });
 });

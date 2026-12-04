@@ -5,13 +5,14 @@ import CustomerGroupScopeSelect from '../components/CRM/CustomerGroupScopeSelect
 import DowntimeCreditReviewModal from '../components/CRM/DowntimeCreditReviewModal.jsx';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { canEscalateTicket } from '../utils/ticketFilters.js';
+import { addMonthsClamped, getLocalIsoDate } from '../utils/billingDates.js';
 import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, toLocalDateTimeValue } from '../utils/downtime.js';
 import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard } from 'lucide-react';
 
 const CC_REPORT_ACCESS_ROLES = ['Customer Service', 'Management', 'GM', 'Dev'];
 
 const blankTicketForm = () => ({
-  date_received: new Date().toISOString().split('T')[0], time_received: '', customer_ip: '', customer_name: '', query_type: '',
+  date_received: getLocalIsoDate(), time_received: '', customer_ip: '', customer_name: '', query_type: '',
   location: '', service_type: 'FTTH', description: '', whatsapp_sos_sent: false, assigned_to: '', priority: 'Medium', scope_group_ids: [],
   is_full_outage: false, outage_start_at: ''
 });
@@ -38,13 +39,13 @@ export default function CustomerService() {
   const canOverrideTicketClosure = hasRole(['Management']);
 
   const [paymentData, setPaymentData] = useState({
-    customer_id: '', customer_name: '', date: new Date().toISOString().split('T')[0], amount: '', 
+    customer_id: '', customer_name: '', date: getLocalIsoDate(), amount: '',
     method: 'Bank Transfer', reference: '', durationMonths: 1, customMonths: '', isVatExempt: false, vatCalculationType: 'INCLUSIVE',
     receivedBy: user?.fullname || 'Customer Service'
   });
 
   const getInitialReportData = () => ({
-    report_date: new Date().toISOString().split('T')[0],
+    report_date: getLocalIsoDate(),
     channels: { 
       phone: { success: 0, pending: 0 }, 
       whatsapp: { success: 0, pending: 0 }, 
@@ -191,19 +192,15 @@ export default function CustomerService() {
 
   // Payment Logic Engine
   const calculatedDueDate = useMemo(() => {
-    const monthsToAdd = paymentData.durationMonths === -1 ? (parseInt(paymentData.customMonths, 10) || 0) : Number(paymentData.durationMonths);
+    const monthsToAdd = paymentData.durationMonths === -1
+      ? (parseInt(paymentData.customMonths, 10) || 0)
+      : Number(paymentData.durationMonths);
     if (!paymentData.date || monthsToAdd <= 0) return '';
     const linkedCustomer = customers.find(customer => customer.id === paymentData.customer_id);
     const baseDate = linkedCustomer?.next_due_date && linkedCustomer.next_due_date > paymentData.date
       ? linkedCustomer.next_due_date
       : paymentData.date;
-    const [year, month, day] = baseDate.split('-').map(Number);
-    if (!year || !month || !day) return '';
-    const monthIndex = month - 1 + monthsToAdd;
-    const targetYear = year + Math.floor(monthIndex / 12);
-    const targetMonth = ((monthIndex % 12) + 12) % 12;
-    const lastDay = new Date(targetYear, targetMonth + 1, 0).getDate();
-    return `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`;
+    return addMonthsClamped(baseDate, monthsToAdd);
   }, [customers, paymentData.customer_id, paymentData.date, paymentData.durationMonths, paymentData.customMonths]);
 
   const calculatedTax = useMemo(() => {
@@ -224,7 +221,13 @@ export default function CustomerService() {
       return;
     }
 
-    const monthsNum = paymentData.durationMonths === -1 ? (parseInt(paymentData.customMonths) || 1) : paymentData.durationMonths;
+    const customMonths = Number(paymentData.customMonths);
+    if (paymentData.durationMonths === -1
+      && (!Number.isSafeInteger(customMonths) || customMonths < 1 || customMonths > 120)) {
+      notify('Custom subscription duration must be a whole number from 1 to 120 months.', { type: 'error' });
+      return;
+    }
+    const monthsNum = paymentData.durationMonths === -1 ? customMonths : paymentData.durationMonths;
     const custType = customers.find(c => c.id === paymentData.customer_id)?.customer_type || 'FTTH';
 
     try {
@@ -252,7 +255,7 @@ export default function CustomerService() {
       if (!response.ok) throw new Error(result.message || 'Payment could not be recorded.');
 
       setIsPaymentModalOpen(false);
-      setPaymentData({ customer_id: '', customer_name: '', date: new Date().toISOString().split('T')[0], amount: '', method: 'Bank Transfer', reference: '', durationMonths: 1, customMonths: '', isVatExempt: false, vatCalculationType: 'INCLUSIVE', receivedBy: user?.fullname || 'Customer Service' });
+      setPaymentData({ customer_id: '', customer_name: '', date: getLocalIsoDate(), amount: '', method: 'Bank Transfer', reference: '', durationMonths: 1, customMonths: '', isVatExempt: false, vatCalculationType: 'INCLUSIVE', receivedBy: user?.fullname || 'Customer Service' });
       await refreshSystemData();
       notify('Payment saved to the customer profile and accounting ledger.', { type: 'success' });
     } catch (error) {
@@ -388,7 +391,7 @@ export default function CustomerService() {
               </div>
 
               {paymentData.durationMonths === -1 && (
-                <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Custom Months</label><input type="number" min="1" value={paymentData.customMonths} onChange={e => setPaymentData({...paymentData, customMonths: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold" /></div>
+                <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Custom Months</label><input type="number" min="1" max="120" step="1" required value={paymentData.customMonths} onChange={e => setPaymentData({...paymentData, customMonths: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold" /></div>
               )}
 
               <div className={paymentData.durationMonths === -1 ? '' : 'sm:col-span-2'}>

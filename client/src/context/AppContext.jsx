@@ -55,8 +55,13 @@ export function AppProvider({ children }) {
   const [token, setToken] = useState(storedSession.token);
   const [user, setUser] = useState(storedSession.user);
 
-  // Strict boot-loading flag
+  // Strict boot-loading flag plus observable role-scoped data refresh state.
   const [loading, setLoading] = useState(true);
+  const [dataSync, setDataSync] = useState(() => ({
+    status: storedSession.token ? 'syncing' : 'idle',
+    failedRequests: 0,
+    lastSyncedAt: null
+  }));
 
   const [staff, setStaff] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -128,6 +133,7 @@ export function AppProvider({ children }) {
     setUser(null);
     clearCachedData();
     setLoading(false);
+    setDataSync({ status: 'idle', failedRequests: 0, lastSyncedAt: null });
     isSyncing.current = false;
 
     // Sever the real-time link completely on logout.
@@ -152,6 +158,7 @@ export function AppProvider({ children }) {
     lastServerActivitySyncAtRef.current = now;
     dataAccessGenerationRef.current += 1;
     setLoading(true);
+    setDataSync((current) => ({ ...current, status: 'syncing', failedRequests: 0 }));
     setToken(sessionToken);
     setUser(normalizedUser);
   }, []);
@@ -183,6 +190,7 @@ export function AppProvider({ children }) {
     const syncAccessGeneration = dataAccessGenerationRef.current;
     if (!syncToken) {
       setLoading(false);
+      setDataSync({ status: 'idle', failedRequests: 0, lastSyncedAt: null });
       return;
     }
 
@@ -192,14 +200,19 @@ export function AppProvider({ children }) {
       // an old session populate the next user's context after logout/login.
       if (tokenRef.current !== syncToken || dataAccessGenerationRef.current !== syncAccessGeneration) return;
       isSyncing.current = true;
+      setDataSync((current) => ({ ...current, status: 'syncing', failedRequests: 0 }));
 
       const safeFetch = async (route, setter) => {
         try {
           const res = await authFetch(route);
-          if (!res.ok || tokenRef.current !== syncToken || dataAccessGenerationRef.current !== syncAccessGeneration) return;
+          if (!res.ok || tokenRef.current !== syncToken || dataAccessGenerationRef.current !== syncAccessGeneration) return false;
           const data = await res.json();
-          if (tokenRef.current === syncToken && dataAccessGenerationRef.current === syncAccessGeneration) setter(data);
-        } catch (err) {}
+          if (tokenRef.current !== syncToken || dataAccessGenerationRef.current !== syncAccessGeneration) return false;
+          setter(data);
+          return true;
+        } catch {
+          return false;
+        }
       };
 
       try {
@@ -265,8 +278,20 @@ export function AppProvider({ children }) {
           }
         }
 
-        await Promise.all(dataRequests);
-        if (tokenRef.current === syncToken && dataAccessGenerationRef.current === syncAccessGeneration) setLoading(false);
+        const requestResults = await Promise.all(dataRequests);
+        if (tokenRef.current === syncToken && dataAccessGenerationRef.current === syncAccessGeneration) {
+          const failedRequests = requestResults.filter((succeeded) => !succeeded).length;
+          setDataSync((current) => ({
+            status: failedRequests === 0
+              ? 'ready'
+              : failedRequests === requestResults.length
+                ? 'error'
+                : 'partial',
+            failedRequests,
+            lastSyncedAt: failedRequests === 0 ? Date.now() : current.lastSyncedAt
+          }));
+          setLoading(false);
+        }
       } finally {
         isSyncing.current = false;
       }
@@ -366,6 +391,7 @@ export function AppProvider({ children }) {
         if (event.newValue !== tokenRef.current) {
           dataAccessGenerationRef.current += 1;
           clearCachedData();
+          setDataSync({ status: 'syncing', failedRequests: 0, lastSyncedAt: null });
           tokenRef.current = event.newValue;
           setToken(event.newValue);
           const activityAt = Number(localStorage.getItem(SESSION_ACTIVITY_STORAGE_KEY));
@@ -375,9 +401,12 @@ export function AppProvider({ children }) {
             lastServerActivitySyncAtRef.current = activityAt;
           }
           try {
-            setUser(JSON.parse(localStorage.getItem('user') || 'null'));
+            const nextUser = JSON.parse(localStorage.getItem('user') || 'null');
+            if (!nextUser) throw new Error('missing user');
+            setUser(nextUser);
           } catch {
             logout();
+            return;
           }
         }
         return;
@@ -452,7 +481,7 @@ export function AppProvider({ children }) {
   return (
     <AppContext.Provider value={{
       token, user, staff, customers, customerSummary, sales, salesSummary, deployments, deploymentSummary, tickets, teams,
-      workOrders, inventory, ledger, revenueSummary, requisitions, loading,
+      workOrders, inventory, ledger, revenueSummary, requisitions, loading, dataSync,
       authFetch, refreshSystemData, login, logout, hasRole
     }}>
       {children}

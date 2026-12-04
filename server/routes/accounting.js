@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import db from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
@@ -76,7 +77,7 @@ router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_REVENUE_SUMMARY)
     `).get().total_kobo;
     return res.json({ gross_income_kobo: Number(grossIncomeKobo) || 0 });
   } catch (error) {
-    console.error('Accounting revenue summary could not be loaded:', error.message);
+    logServerError('accounting_revenue_summary_could_not_be_loaded', error, req);
     return res.status(500).json({ message: 'Accounting revenue summary could not be loaded.' });
   }
 });
@@ -93,7 +94,7 @@ router.get('/ledger', authenticateToken, requireRoles(CAN_VIEW_LEDGER), (_req, r
       ORDER BY entry_date DESC, id DESC
     `).all());
   } catch (error) {
-    console.error('Accounting ledger could not be loaded:', error.message);
+    logServerError('accounting_ledger_could_not_be_loaded', error, req);
     return res.status(500).json({ message: 'Accounting ledger could not be loaded.' });
   }
 });
@@ -151,7 +152,7 @@ router.post('/ledger', authenticateToken, requireRoles(['Accounting', 'Managemen
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'That invoice/reference number has already been recorded.' });
     }
-    console.error('Accounting ledger entry could not be posted:', error.message);
+    logServerError('accounting_ledger_entry_could_not_be_posted', error, req);
     return res.status(500).json({ message: 'Transaction could not be posted to the ledger.' });
   }
 });
@@ -166,7 +167,7 @@ router.get('/invoices', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (_
     `).all();
     return res.json(invoices);
   } catch (error) {
-    console.error('Invoice list could not be loaded:', error.message);
+    logServerError('invoice_list_could_not_be_loaded', error, req);
     return res.status(500).json({ message: 'Invoices could not be loaded.' });
   }
 });
@@ -310,7 +311,7 @@ router.post('/invoices', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The invoice could not be issued because a unique value conflicted.' });
     }
-    console.error('Invoice could not be issued:', error.message);
+    logServerError('invoice_could_not_be_issued', error, req);
     return res.status(500).json({ message: 'Invoice could not be issued.' });
   }
 });
@@ -329,7 +330,7 @@ router.get('/invoices/:id/pdf', authenticateToken, requireRoles(CAN_MANAGE_INVOI
     res.setHeader('Cache-Control', 'private, no-store');
     return res.status(200).send(pdf);
   } catch (error) {
-    console.error('Invoice PDF generation failed:', error.message);
+    logServerError('invoice_pdf_generation_failed', error, req);
     return res.status(500).json({ message: 'Invoice PDF could not be generated.' });
   }
 });
@@ -389,7 +390,7 @@ router.get('/ledger/:id/receipt.pdf', authenticateToken, requireRoles(CAN_VIEW_R
     res.setHeader('Cache-Control', 'private, no-store');
     return res.status(200).send(pdf);
   } catch (error) {
-    console.error('Payment receipt generation failed:', error.message);
+    logServerError('payment_receipt_generation_failed', error, req);
     return res.status(500).json({ message: 'Payment receipt could not be generated.' });
   }
 });
@@ -403,7 +404,7 @@ router.get('/audit-log', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPO
     });
     return res.json(entries);
   } catch (error) {
-    console.error('Audit log could not be loaded:', error.message);
+    logServerError('audit_log_could_not_be_loaded', error, req);
     return res.status(500).json({ message: 'Audit log could not be loaded.' });
   }
 });
@@ -435,7 +436,7 @@ router.get('/receivables/aging', authenticateToken, requireRoles(CAN_VIEW_FINANC
     }, { current: 0, '1_30': 0, '31_60': 0, '61_90': 0, '90_plus': 0, total: 0, account_count: 0 });
     return res.json({ as_of: new Date().toISOString().slice(0, 10), summary, customers });
   } catch (error) {
-    console.error('Aged receivables report failed:', error.message);
+    logServerError('aged_receivables_report_failed', error, req);
     return res.status(500).json({ message: 'Aged receivables report could not be loaded.' });
   }
 });
