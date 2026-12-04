@@ -25,23 +25,19 @@ const Admin = lazy(() => import('./pages/Admin.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
 
 const PageLoading = () => (
-  <div role="status" aria-live="polite" className="flex min-h-[40vh] flex-col items-center justify-center gap-3 text-sm text-slate-600">
-    <div className="h-7 w-7 animate-spin rounded-full border-4 border-emerald-500 border-t-transparent" />
-    <span className="font-semibold">Loading module…</span>
+  <div role="status" aria-live="polite" className="flex min-h-[45vh] flex-col items-center justify-center gap-4 text-sm text-slate-600">
+    <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-md ring-1 ring-slate-200">
+      <img src="/voix-logo.png" alt="" className="h-8 w-8 object-contain" />
+    </span>
+    <span className="h-6 w-6 animate-spin rounded-full border-[3px] border-voix-600 border-t-transparent" />
+    <span className="font-semibold">Preparing your workspace…</span>
   </div>
 );
 
 const ProtectedRoute = ({ children }) => {
   const { user, token, loading } = useContext(AppContext);
 
-  if (loading) {
-    return (
-      <div role="status" aria-live="polite" className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-950 font-sans text-sm text-slate-300">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-emerald-500 border-t-transparent" />
-        <span className="text-xs font-bold uppercase tracking-widest text-emerald-500">Initializing Core Engine…</span>
-      </div>
-    );
-  }
+  if (loading) return <PageLoading />;
 
   return (user && token) ? children : <Navigate to="/login" replace />;
 };

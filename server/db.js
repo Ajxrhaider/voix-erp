@@ -574,8 +574,15 @@ const migrateSpreadsheetColumns = () => {
     CREATE INDEX IF NOT EXISTS idx_legacy_monthly_totals_period ON legacy_monthly_totals(period);
     CREATE INDEX IF NOT EXISTS idx_customers_next_due_date ON customers(next_due_date);
     CREATE INDEX IF NOT EXISTS idx_tickets_customer_id ON tickets(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_tickets_created_at_id ON tickets(created_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_work_orders_created_at_id ON work_orders(created_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_sales_pipeline_created_at_id ON sales_pipeline(created_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_deployments_created_at_id ON deployments(created_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_ledger_customer_id ON accounting_ledger(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_accounting_ledger_entry_date_id ON accounting_ledger(entry_date DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_deployments_customer_id ON deployments(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_notifications_user_unread_created
+      ON notifications(user_id, is_read, created_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_payment_webhook_customer_date
       ON payment_webhook_events(customer_id, processed_at);
     CREATE INDEX IF NOT EXISTS idx_payment_webhook_receipt_retry

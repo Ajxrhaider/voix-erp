@@ -13,6 +13,11 @@ export default defineConfig({
         changeOrigin: true,
         secure: false
       },
+      '/health': {
+        target: process.env.API_PROXY_TARGET || 'http://localhost:5000',
+        changeOrigin: true,
+        secure: false
+      },
       '/socket.io': {
         target: process.env.API_PROXY_TARGET || 'http://localhost:5000',
         changeOrigin: true,

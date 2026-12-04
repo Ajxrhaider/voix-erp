@@ -68,71 +68,104 @@ export default function Login() {
       : 'Sign In';
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900 rounded-2xl shadow-2xl border border-slate-800 p-8">
-        <div className="text-center mb-8">
-          <div className="w-16 h-16 bg-voix-600 rounded-2xl flex items-center justify-center mx-auto mb-4 p-2 shadow-lg shadow-voix-600/30">
-            <img src="/voix-logo.png" alt="Voix Network" className="w-full h-full object-contain" />
-          </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Voix ERP Portal</h1>
-          <p className="text-slate-400 text-sm mt-1">Enterprise Operations &amp; Management</p>
-        </div>
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-950 p-3 sm:p-6">
+      <div aria-hidden="true" className="pointer-events-none absolute -left-24 -top-20 h-80 w-80 rounded-full bg-voix-600/20 blur-3xl" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 -right-20 h-96 w-96 rounded-full bg-teal-500/10 blur-3xl" />
 
-        {error && (
-          <div role="alert" aria-live="assertive" className="mb-6 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-300 text-sm text-center">
-            {error}
+      <div className="relative grid w-full max-w-5xl overflow-hidden rounded-[1.75rem] border border-white/10 bg-slate-900/90 shadow-2xl shadow-black/30 backdrop-blur-xl lg:grid-cols-[1fr_0.94fr]">
+        <section className="relative hidden min-h-[38rem] flex-col justify-between overflow-hidden border-r border-white/10 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 p-10 text-white lg:flex xl:p-12">
+          <div aria-hidden="true" className="pointer-events-none absolute -right-20 top-24 h-64 w-64 rounded-full border border-voix-400/20" />
+          <div aria-hidden="true" className="pointer-events-none absolute -right-5 top-40 h-36 w-36 rounded-full border border-voix-400/20" />
+          <div className="relative flex items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-voix-600 p-2 shadow-lg shadow-voix-600/25">
+              <img src="/voix-logo.png" alt="" className="h-full w-full object-contain" />
+            </span>
+            <span className="text-lg font-extrabold tracking-wide">Voix <span className="text-voix-400">ERP</span></span>
           </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-5" aria-busy={isSubmitting}>
-          <div>
-            <label htmlFor="login-username" className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
-              Username
-            </label>
-            <input
-              id="login-username"
-              name="username"
-              type="text"
-              maxLength={128}
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              placeholder="e.g. admin"
-              autoComplete="username"
-              disabled={isSubmitting || retryAfterSeconds > 0}
-              className="w-full px-4 py-3 bg-slate-950 border border-slate-700 rounded-xl text-white placeholder-slate-400 focus:outline-none focus:border-voix-500 focus:ring-1 focus:ring-voix-500 disabled:cursor-not-allowed disabled:opacity-60 transition-colors"
-              required
-            />
+          <div className="relative max-w-md">
+            <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-emerald-300/15 bg-emerald-300/[0.08] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Operations workspace
+            </p>
+            <h2 className="text-4xl font-black leading-[1.1] tracking-tight xl:text-5xl">Your operations, <span className="text-voix-400">in focus.</span></h2>
+            <p className="mt-5 max-w-sm text-sm leading-7 text-slate-300">
+              One secure workspace for customer care, network operations, provisioning, finance, and your team.
+            </p>
           </div>
+          <p className="relative text-xs font-medium text-slate-500">Role-based access · Session protection · Voix Networks</p>
+        </section>
 
-          <div>
-            <label htmlFor="login-password" className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
-              Password
-            </label>
-            <input
-              id="login-password"
-              name="password"
-              type="password"
-              maxLength={1024}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="••••••••"
-              autoComplete="current-password"
-              disabled={isSubmitting || retryAfterSeconds > 0}
-              className="w-full px-4 py-3 bg-slate-950 border border-slate-700 rounded-xl text-white placeholder-slate-400 focus:outline-none focus:border-voix-500 focus:ring-1 focus:ring-voix-500 disabled:cursor-not-allowed disabled:opacity-60 transition-colors"
-              required
-            />
+        <section className="flex min-h-[36rem] flex-col justify-center p-5 sm:p-8 lg:p-10 xl:p-12" aria-labelledby="login-title">
+          <div className="mx-auto w-full max-w-md">
+            <div className="mb-8 text-center lg:text-left">
+              <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-voix-600 p-2.5 shadow-lg shadow-voix-600/25 lg:hidden">
+                <img src="/voix-logo.png" alt="Voix Networks" className="h-full w-full object-contain" />
+              </div>
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-voix-300">Welcome back</p>
+              <h1 id="login-title" className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Sign in to Voix ERP</h1>
+              <p className="mt-2 text-sm text-slate-400">Use your work account to continue.</p>
+            </div>
+
+            {error && (
+              <div role="alert" aria-live="assertive" className="mb-5 rounded-xl border border-rose-400/25 bg-rose-500/10 p-3.5 text-sm leading-relaxed text-rose-200">
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-5" aria-busy={isSubmitting}>
+              <div>
+                <label htmlFor="login-username" className="mb-2 block text-xs font-bold text-slate-300">
+                  Username
+                </label>
+                <input
+                  id="login-username"
+                  name="username"
+                  type="text"
+                  maxLength={128}
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  placeholder="Enter your username"
+                  autoComplete="username"
+                  disabled={isSubmitting || retryAfterSeconds > 0}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950/80 px-4 py-3.5 text-sm text-white placeholder:text-slate-500 focus:border-voix-500 focus:outline-none focus:ring-2 focus:ring-voix-500/30 disabled:cursor-not-allowed disabled:opacity-60"
+                  required
+                />
+              </div>
+
+              <div>
+                <label htmlFor="login-password" className="mb-2 block text-xs font-bold text-slate-300">
+                  Password
+                </label>
+                <input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  maxLength={1024}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="Enter your password"
+                  autoComplete="current-password"
+                  disabled={isSubmitting || retryAfterSeconds > 0}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950/80 px-4 py-3.5 text-sm text-white placeholder:text-slate-500 focus:border-voix-500 focus:outline-none focus:ring-2 focus:ring-voix-500/30 disabled:cursor-not-allowed disabled:opacity-60"
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSubmitting || retryAfterSeconds > 0}
+                className="flex min-h-12 w-full items-center justify-center rounded-xl bg-gradient-to-r from-voix-600 to-voix-500 px-4 py-3 text-sm font-extrabold text-white shadow-lg shadow-voix-600/20 transition duration-200 hover:-translate-y-0.5 hover:from-voix-500 hover:to-amber-500 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
+              >
+                {isSubmitting && <LoaderCircle aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" />}
+                {submitLabel}
+              </button>
+            </form>
+
+            <p className="mt-6 text-center text-[11px] leading-relaxed text-slate-500 lg:text-left">
+              Sessions end after 10 minutes of inactivity. If you need access, contact your administrator.
+            </p>
           </div>
-
-          <button
-            type="submit"
-            disabled={isSubmitting || retryAfterSeconds > 0}
-            className="w-full py-3.5 bg-voix-600 hover:bg-voix-700 text-white font-semibold rounded-xl transition-all shadow-lg shadow-voix-600/25 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-voix-600"
-          >
-            {isSubmitting && <LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin" />}
-            {submitLabel}
-          </button>
-        </form>
+        </section>
       </div>
-    </div>
+    </main>
   );
 }
