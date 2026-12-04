@@ -3,6 +3,7 @@ import db from '../db.js';
 import { hasModuleAccess, hasRoleWorkspaceAccess, normalizeRoles } from '../../shared/moduleAccess.js';
 import { getRoleWorkspaceBySlug } from '../../shared/roleWorkspaces.js';
 import { logServerError } from '../utils/safeLogger.js';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 import { authenticateToken } from './auth.js';
 
 const router = express.Router();
@@ -142,10 +143,14 @@ function getRoleMetrics(role, request) {
       return [
         openTickets(),
         pendingDeployments(),
-        count(
-          'active-teams', 'Active field teams', 'Teams currently marked active for daily operations.',
-          'daily_teams', "is_active = 1 AND created_date = date('now')", '/noc'
-        ),
+        metricReader({
+          id: 'active-teams',
+          label: 'Active field teams',
+          description: 'Teams currently marked active for daily operations.',
+          sql: 'SELECT COUNT(*) AS value FROM daily_teams WHERE is_active = 1 AND created_date = ?',
+          params: [getBusinessDateIso()],
+          href: '/noc'
+        }),
         pendingRequests()
       ];
     case 'HOD Fiber':

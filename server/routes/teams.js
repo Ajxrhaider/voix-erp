@@ -5,6 +5,7 @@ import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
 import { parseJsonArray, parseJsonStringArray } from '../../shared/safeJson.js';
 import { writeAuditLog } from '../services/auditLog.js';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 import {
   canonicalizeLeftoverMaterials,
   normalizeLeftoverMaterials,
@@ -36,7 +37,7 @@ function validMemberIds(value, leaderId = '') {
 }
 
 router.get('/daily', authenticateToken, requireRoles(CAN_VIEW_DAILY_TEAMS), (req, res) => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getBusinessDateIso();
   const teams = db.prepare(`
     SELECT id, name, leader_id, member_ids, assigned_vehicle
     FROM daily_teams
@@ -70,7 +71,7 @@ router.post('/daily', authenticateToken, requireRoles(CAN_MANAGE_FIBER), (req, r
 
   try {
     const teamId = generateId('team', 'TEAM');
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getBusinessDateIso();
     db.prepare(`
       INSERT INTO daily_teams (id, name, leader_id, member_ids, assigned_vehicle, created_date, is_active)
       VALUES (?, ?, ?, ?, ?, ?, 1)
@@ -131,7 +132,7 @@ router.post('/daily/:id/split', authenticateToken, requireRoles(CAN_MANAGE_FIBER
         leaderId,
         JSON.stringify(newMemberIds),
         vehicle,
-        new Date().toISOString().slice(0, 10)
+        getBusinessDateIso()
       );
       return { id: teamId, remainingMembers };
     });

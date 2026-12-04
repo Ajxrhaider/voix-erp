@@ -1124,6 +1124,13 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
   });
   assert.equal(teamResponse.status, 201);
   const originalTeam = await teamResponse.json();
+  assert.equal(
+    db.prepare('SELECT created_date FROM daily_teams WHERE id = ?').get(originalTeam.id).created_date,
+    getBusinessDateIso()
+  );
+  const dailyTeamsResponse = await api('/api/teams/daily', { authToken: nocToken });
+  assert.equal(dailyTeamsResponse.status, 200);
+  assert.ok((await dailyTeamsResponse.json()).some((team) => team.id === originalTeam.id));
 
   const splitResponse = await api(`/api/teams/daily/${originalTeam.id}/split`, {
     method: 'POST',
@@ -1139,6 +1146,10 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
   });
   assert.equal(splitResponse.status, 201);
   const subTeam = await splitResponse.json();
+  assert.equal(
+    db.prepare('SELECT created_date FROM daily_teams WHERE id = ?').get(subTeam.id).created_date,
+    getBusinessDateIso()
+  );
   assert.deepEqual(JSON.parse(db.prepare('SELECT member_ids FROM daily_teams WHERE id = ?').get(originalTeam.id).member_ids), []);
 
   const stockResponse = await api('/api/inventory', {

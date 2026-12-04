@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 
 const tempDirectory = mkdtempSync(path.join(tmpdir(), 'voix-read-access-'));
 process.env.DB_PATH = path.join(tempDirectory, 'read-access-test.db');
@@ -85,7 +86,7 @@ insertUser('EMP-READ-LEAD', 'read-team-lead', ['HOD Fiber'], 'Fiber');
 insertUser('EMP-READ-MEMBER', 'read-team-member', ['Fiber'], 'Fiber');
 const requesterToken = createTestToken(['Sales'], 'EMP-READ-REQUESTER');
 
-const today = new Date().toISOString().slice(0, 10);
+const today = getBusinessDateIso();
 db.prepare(`
   INSERT INTO tickets (
     id, external_ref, customer_name, title, description, category, priority, status,

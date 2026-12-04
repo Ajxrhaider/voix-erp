@@ -4,6 +4,7 @@ import { authenticateToken, requireRoles } from './auth.js';
 import { MODULE_ACCESS_ROLES, hasModuleAccess } from '../../shared/moduleAccess.js';
 import { parseJsonStringArray } from '../../shared/safeJson.js';
 import { logServerError } from '../utils/safeLogger.js';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 
 const router = express.Router();
 const SEARCH_ACCESS_ROLES = [...new Set(Object.values(MODULE_ACCESS_ROLES).flat().filter((role) => role !== 'All'))];
@@ -207,6 +208,7 @@ router.get('/', authenticateToken, requireRoles(SEARCH_ACCESS_ROLES), (req, res)
 
     const teamPath = canOpen('/fiber') ? '/fiber' : roles.includes('HOD NOC') ? '/noc' : null;
     if (teamPath) {
+      const today = getBusinessDateIso();
       const canViewTeamRoster = roles.some((role) => ['NOC', 'Fiber', 'HOD Fiber', 'Management', 'GM', 'Dev'].includes(role));
       const teamRows = canViewTeamRoster
         ? db.prepare(`
@@ -220,7 +222,7 @@ router.get('/', authenticateToken, requireRoles(SEARCH_ACCESS_ROLES), (req, res)
               OR lower(coalesce(member_ids, '')) LIKE ? ESCAPE '!')
           ORDER BY name COLLATE NOCASE, id
           LIMIT ${RESULTS_PER_TYPE}
-        `).all(new Date().toISOString().slice(0, 10), pattern, pattern, pattern, pattern, pattern)
+        `).all(today, pattern, pattern, pattern, pattern, pattern)
         : db.prepare(`
           SELECT id, name
           FROM daily_teams
@@ -229,7 +231,7 @@ router.get('/', authenticateToken, requireRoles(SEARCH_ACCESS_ROLES), (req, res)
               OR lower(coalesce(name, '')) LIKE ? ESCAPE '!')
           ORDER BY name COLLATE NOCASE, id
           LIMIT ${RESULTS_PER_TYPE}
-        `).all(new Date().toISOString().slice(0, 10), pattern, pattern);
+        `).all(today, pattern, pattern);
       addResults(results, 'Field team', teamRows, teamPath,
         (row) => row.name,
         (row) => canViewTeamRoster ? [row.id, row.assigned_vehicle].filter(Boolean).join(' · ') : row.id);
