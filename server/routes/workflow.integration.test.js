@@ -1063,6 +1063,12 @@ test('sales and ticket endpoints reject invalid data and return created ticket I
   });
   assert.equal(zeroPaymentDeployment.status, 400);
 
+  const ticketCountBeforeMalformedCreate = db.prepare('SELECT COUNT(*) AS count FROM tickets').get().count;
+  const malformedTicket = await api('/api/tickets', { method: 'POST', body: [] });
+  assert.equal(malformedTicket.status, 400);
+  assert.equal((await malformedTicket.json()).message, 'Ticket request must be a JSON object.');
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM tickets').get().count, ticketCountBeforeMalformedCreate);
+
   const ticketResponse = await api('/api/tickets', {
     method: 'POST',
     body: {

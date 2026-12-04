@@ -142,12 +142,14 @@ router.get('/:id/activity', authenticateToken, requireRoles(CAN_VIEW_TICKETS), (
 });
 
 router.post('/', authenticateToken, requireRoles(CAN_CREATE_TICKETS), (req, res) => {
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+  if (!body) return res.status(400).json({ message: 'Ticket request must be a JSON object.' });
   const {
     customer_id, customer_name, title, description, category, priority,
     date_received, time_received, customer_ip, query_type, location,
     service_type, whatsapp_sos_sent, assigned_to, scope_group_id, scope_group_ids,
     is_full_outage, outage_start_at
-  } = req.body;
+  } = body;
   const requestedGroupIds = [...new Set([
     ...(Array.isArray(scope_group_ids) ? scope_group_ids : []),
     scope_group_id

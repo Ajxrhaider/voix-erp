@@ -67,6 +67,9 @@ describe('ticket inbox and closure controls', () => {
     const resolvedTicket = { ...ticketFixture('Resolved'), id: 'TKT-UI-SEARCH-RESOLVED', external_ref: 'VNQ-SEARCH-002', query_type: 'Power restored' };
     renderTickets(['NOC'], [openTicket, resolvedTicket]);
 
+    const exportButton = screen.getByRole('button', { name: 'Export tickets (2 rows)' });
+    expect(exportButton.disabled).toBe(false);
+
     const search = screen.getByRole('searchbox', { name: 'Search tickets' });
     fireEvent.change(search, { target: { value: 'ikeja' } });
     expect(screen.getByText(openTicket.external_ref)).toBeTruthy();
@@ -75,9 +78,11 @@ describe('ticket inbox and closure controls', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter tickets by status' }), { target: { value: 'resolved' } });
     expect(screen.queryByText(openTicket.external_ref)).toBeNull();
     expect(screen.getByText(resolvedTicket.external_ref)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Export tickets (1 rows)' }).disabled).toBe(false);
 
     fireEvent.change(search, { target: { value: 'no matching ticket' } });
     expect(screen.getByText('No tickets match these filters.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Export tickets (0 rows)' }).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Clear ticket search' }));
     expect(screen.getByText(resolvedTicket.external_ref)).toBeTruthy();
   });
