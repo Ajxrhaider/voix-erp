@@ -5,11 +5,27 @@ import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { FileSignature, Plus, CheckCircle, Clock, PackagePlus, Trash2, XCircle, Search, X } from 'lucide-react';
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
 
+function parseMoneyMinorUnits(value) {
+  const match = String(value ?? '').trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  if (!match) return null;
+  const minorUnits = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
+  return Number.isSafeInteger(minorUnits) && minorUnits > 0 ? minorUnits : null;
+}
+
+function formatNairaAmount(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount)
+    ? amount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : '0.00';
+}
+
 export default function Requisitions() {
   const { requisitions, inventory, workOrders, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
   const { confirm, notify } = useFeedback();
   const inventoryRows = Array.isArray(inventory) ? inventory : [];
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
+  const createRequestPendingRef = useRef(false);
   const [formData, setFormData] = useState({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' });
   const [selectedItem, setSelectedItem] = useState('');
   const [selectedQty, setSelectedQty] = useState('');
@@ -19,6 +35,7 @@ export default function Requisitions() {
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState('all');
   const selectedInventoryItem = inventoryRows.find((item) => item.id === selectedItem) || null;
+  const cashAmountMinorUnits = formData.type === 'Cash' ? parseMoneyMinorUnits(formData.amount) : null;
 
   const readResponse = async (response, fallback) => {
     const body = await response.json().catch(() => ({}));
@@ -44,6 +61,13 @@ export default function Requisitions() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    if (createRequestPendingRef.current) return;
+    if (formData.type === 'Cash' && cashAmountMinorUnits === null) {
+      setErrorMessage('Enter a positive cash amount with no more than two decimal places.');
+      return;
+    }
+    createRequestPendingRef.current = true;
+    setIsSubmittingRequest(true);
     setErrorMessage('');
     try {
       const response = await authFetch('/api/inventory/requisitions', { method: 'POST', body: JSON.stringify(formData) });
@@ -52,10 +76,18 @@ export default function Requisitions() {
       setFormData({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' });
       setSelectedItem('');
       setSelectedQty('');
-      await refreshSystemData();
       notify('Requisition submitted for approval.', { type: 'success' });
+      try {
+        await refreshSystemData();
+      } catch (refreshError) {
+        const detail = refreshError.message ? `: ${refreshError.message}` : '';
+        notify(`The requisition was saved, but the list could not be refreshed${detail}.`, { type: 'error' });
+      }
     } catch (error) {
       setErrorMessage(error.message || 'Requisition could not be submitted.');
+    } finally {
+      createRequestPendingRef.current = false;
+      setIsSubmittingRequest(false);
     }
   };
 
@@ -219,7 +251,7 @@ export default function Requisitions() {
                 <p className="text-[11px] sm:text-xs text-slate-800 mt-1 font-medium">By: <span className="font-bold text-slate-900">{req.requested_by}</span> • {req.department}</p>
                 {req.type === 'Cash' && (
                   <p className="font-mono font-bold text-emerald-800 mt-2 text-lg sm:text-base">
-                    {req.amount === undefined ? 'Amount restricted' : `₦${Number(req.amount || 0).toLocaleString()}`}
+                    {req.amount === undefined ? 'Amount restricted' : `₦${formatNairaAmount(req.amount)}`}
                   </p>
                 )}
                 
@@ -255,7 +287,8 @@ export default function Requisitions() {
           <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Submit Requisition</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
-            <form onSubmit={handleCreate} className="space-y-4">
+            <form onSubmit={handleCreate} aria-busy={isSubmittingRequest}>
+              <fieldset disabled={isSubmittingRequest} className="min-w-0 space-y-4 border-0 p-0">
               <div>
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Requisition Type</label>
                 <select aria-label="Requisition Type" value={formData.type} onChange={e => setFormData({...formData, type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
@@ -269,8 +302,13 @@ export default function Requisitions() {
               </div>
               {formData.type === 'Cash' ? (
                 <div>
-                  <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Amount Requested</label>
-                  <input type="number" min="0.01" step="0.01" required value={formData.amount} placeholder="Amount (₦)" onChange={e => setFormData({...formData, amount: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 placeholder:text-slate-500 font-mono font-bold" />
+                  <label htmlFor="cash-requisition-amount" className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Amount Requested</label>
+                  <input id="cash-requisition-amount" type="number" min="0.01" step="0.01" required value={formData.amount} placeholder="Amount (₦)" onChange={e => setFormData({...formData, amount: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 placeholder:text-slate-500 font-mono font-bold" />
+                  <p role="status" aria-live="polite" className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+                    {cashAmountMinorUnits === null
+                      ? 'Enter a positive amount to two decimal places.'
+                      : `Cash request: ₦${formatNairaAmount(cashAmountMinorUnits / 100)}. This amount posts only after the approval workflow is complete.`}
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
@@ -319,8 +357,9 @@ export default function Requisitions() {
               )}
               <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
                 <button type="button" onClick={() => setIsModalOpen(false)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
-                <button type="submit" className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition">Submit Request</button>
+                <button type="submit" disabled={isSubmittingRequest} className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition disabled:cursor-wait disabled:opacity-60">{isSubmittingRequest ? 'Submitting…' : 'Submit Request'}</button>
               </div>
+              </fieldset>
             </form>
           </div>
         </div>

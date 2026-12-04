@@ -252,17 +252,20 @@ router.get('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITION
 });
 
 router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIONS), (req, res) => {
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    return res.status(400).json({ message: 'Provide requisition details as a JSON object.' });
+  }
   const type = req.body.type;
   const purpose = String(req.body.purpose || '').trim();
-  const amount = req.body.amount === undefined || req.body.amount === '' ? 0 : Number(req.body.amount);
+  const amountMinorUnits = type === 'Cash' ? parseMoneyMinorUnits(req.body.amount) : 0;
   const materials = type === 'Materials' ? parseMaterials(req.body.materials_list) : [];
   const workOrderId = String(req.body.work_order_id || '').trim();
 
   if (!['Cash', 'Materials'].includes(type) || !purpose) {
     return res.status(400).json({ message: 'Select a valid requisition type and enter a purpose.' });
   }
-  if (type === 'Cash' && (!Number.isFinite(amount) || amount <= 0)) {
-    return res.status(400).json({ message: 'Cash requisition amount must be greater than zero.' });
+  if (type === 'Cash' && amountMinorUnits === null) {
+    return res.status(400).json({ message: 'Cash requisition amount must be positive and no more than two decimal places.' });
   }
   if (type === 'Materials' && !materials) {
     return res.status(400).json({ message: 'Add one or more valid inventory items and quantities.' });
@@ -286,7 +289,7 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
         req.user.id,
         requester?.department || 'General',
         purpose,
-        type === 'Cash' ? amount : 0,
+        type === 'Cash' ? amountMinorUnits / 100 : 0,
         JSON.stringify(materials || []),
         workOrderId || null
       );
