@@ -15,9 +15,19 @@ function CurrentPath() {
   return <output data-testid="current-path">{location.pathname}</output>;
 }
 
-function renderHeader({ pathname = '/', notificationRows = [], notificationsOk = true, searchResults = [], searchOk = true } = {}) {
-  const authFetch = vi.fn(async (route) => route === '/api/auth/notifications'
-    ? { ok: notificationsOk, json: async () => notificationRows }
+function renderHeader({
+  pathname = '/',
+  notificationRows = [],
+  notificationsOk = true,
+  notificationResponseFactory,
+  searchResults = [],
+  searchOk = true
+} = {}) {
+  let notificationRequestCount = 0;
+  const authFetch = vi.fn(async (route, options) => route === '/api/auth/notifications'
+    ? notificationResponseFactory
+      ? notificationResponseFactory(notificationRequestCount++, options)
+      : { ok: notificationsOk, json: async () => notificationRows }
     : route.startsWith('/api/search?')
       ? { ok: searchOk, json: async () => searchOk ? ({ results: searchResults }) : ({ message: 'Synthetic search error.' }) }
       : { ok: true, json: async () => ({}) });
@@ -59,7 +69,74 @@ describe('application header', () => {
     renderHeader({ notificationsOk: false });
     fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
     const notificationError = await screen.findByText('Notifications are temporarily unavailable.');
-    expect(notificationError.getAttribute('role')).toBe('status');
+    expect(notificationError.parentElement.getAttribute('role')).toBe('status');
+    expect(screen.getByRole('button', { name: 'Retry notifications' })).toBeTruthy();
+  });
+
+  it('retries a failed notification feed and renders the recovered alerts', async () => {
+    const recoveredAlert = {
+      id: 13,
+      title: 'Recovered payment reminder',
+      message: 'The notification feed recovered after a retry.',
+      type: 'Payment Due',
+      created_at: '2026-11-13 09:30:00'
+    };
+    const { authFetch } = renderHeader({
+      notificationResponseFactory: (call) => call === 0
+        ? { ok: false, json: async () => ({ message: 'Synthetic feed outage.' }) }
+        : { ok: true, json: async () => [recoveredAlert] }
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(await screen.findByText('Notifications are temporarily unavailable.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry notifications' }));
+
+    expect(await screen.findByText('Recovered payment reminder')).toBeTruthy();
+    expect(screen.queryByText('Notifications are temporarily unavailable.')).toBeNull();
+    expect(authFetch.mock.calls.filter(([route]) => route === '/api/auth/notifications')).toHaveLength(2);
+  });
+
+  it('ignores a late notification response after a newer feed refresh has completed', async () => {
+    let resolveFirstRequest;
+    const firstRequest = new Promise((resolve) => { resolveFirstRequest = resolve; });
+    const newestAlert = {
+      id: 14,
+      title: 'Newest notification',
+      message: 'This is the latest notification snapshot.',
+      type: 'System',
+      created_at: '2026-11-13 09:45:00'
+    };
+    const { authFetch } = renderHeader({
+      notificationResponseFactory: (call) => call === 0
+        ? firstRequest
+        : { ok: true, json: async () => [newestAlert] }
+    });
+    const visibilityDescriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+
+    try {
+      await waitFor(() => expect(authFetch.mock.calls.filter(([route]) => route === '/api/auth/notifications')).toHaveLength(1));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await waitFor(() => expect(authFetch.mock.calls.filter(([route]) => route === '/api/auth/notifications')).toHaveLength(2));
+
+      fireEvent.click(screen.getByRole('button', { name: /Notifications/ }));
+      expect(await screen.findByText('Newest notification')).toBeTruthy();
+      resolveFirstRequest({
+        ok: true,
+        json: async () => [{
+          id: 15,
+          title: 'Late stale notification',
+          message: 'This response belongs to an older request.',
+          type: 'System',
+          created_at: '2026-11-13 09:30:00'
+        }]
+      });
+      await waitFor(() => expect(screen.queryByText('Late stale notification')).toBeNull());
+      expect(screen.getByText('Newest notification')).toBeTruthy();
+    } finally {
+      if (visibilityDescriptor) Object.defineProperty(document, 'visibilityState', visibilityDescriptor);
+      else delete document.visibilityState;
+    }
   });
 
   it('offers only role-accessible page commands and opens them without querying records', async () => {

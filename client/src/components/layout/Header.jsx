@@ -23,6 +23,7 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
   const location = useLocation();
   const [notifications, setNotifications] = useState([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationError, setNotificationError] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -30,6 +31,7 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [selectedSearchIndex, setSelectedSearchIndex] = useState(0);
+  const notificationRequestRef = useRef({ sequence: 0, controller: null });
   const panelRef = useRef(null);
   const triggerRef = useRef(null);
   const searchTriggerRef = useRef(null);
@@ -55,20 +57,49 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
   const searchItems = [...matchingPageCommands, ...searchResults];
 
   const loadNotifications = useCallback(async () => {
-    if (!user?.id) return;
+    const previousRequest = notificationRequestRef.current;
+    previousRequest.controller?.abort();
+    const sequence = previousRequest.sequence + 1;
+    const controller = new AbortController();
+    notificationRequestRef.current = { sequence, controller };
+
+    if (!user?.id) {
+      setNotifications([]);
+      setNotificationError('');
+      setNotificationsLoading(false);
+      notificationRequestRef.current = { sequence, controller: null };
+      return;
+    }
+
+    setNotificationsLoading(true);
     try {
-      const response = await authFetch('/api/auth/notifications');
+      const response = await authFetch('/api/auth/notifications', { signal: controller.signal });
       const body = await response.json().catch(() => ({}));
+      if (sequence !== notificationRequestRef.current.sequence || controller.signal.aborted) return;
       if (!response.ok || !Array.isArray(body)) throw new Error(body.message || 'Could not load notifications.');
       setNotifications(body);
       setNotificationError('');
     } catch {
-      setNotificationError('Notifications are temporarily unavailable.');
+      if (sequence === notificationRequestRef.current.sequence && !controller.signal.aborted) {
+        setNotificationError('Notifications are temporarily unavailable.');
+      }
+    } finally {
+      if (sequence === notificationRequestRef.current.sequence) {
+        notificationRequestRef.current = { sequence, controller: null };
+        setNotificationsLoading(false);
+      }
     }
   }, [authFetch, user?.id]);
 
+  const cancelNotificationLoad = useCallback(() => {
+    const currentRequest = notificationRequestRef.current;
+    currentRequest.controller?.abort();
+    notificationRequestRef.current = { sequence: currentRequest.sequence + 1, controller: null };
+    setNotificationsLoading(false);
+  }, []);
+
   useEffect(() => {
-    loadNotifications();
+    void loadNotifications();
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'hidden') void loadNotifications();
     }, 60_000);
@@ -79,6 +110,9 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refreshOnReturn);
+      const currentRequest = notificationRequestRef.current;
+      currentRequest.controller?.abort();
+      notificationRequestRef.current = { sequence: currentRequest.sequence + 1, controller: null };
     };
   }, [loadNotifications]);
 
@@ -212,16 +246,24 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
   };
 
   const markAsRead = async (notificationId) => {
+    cancelNotificationLoad();
+    setNotificationError('');
     try {
       const response = await authFetch(`/api/auth/notifications/${notificationId}/read`, { method: 'PATCH' });
-      if (response.ok) setNotifications((current) => current.filter((item) => item.id !== notificationId));
-      else setNotificationError('This notification could not be marked as read. Try again.');
+      if (response.ok) {
+        setNotifications((current) => current.filter((item) => item.id !== notificationId));
+        setNotificationError('');
+      } else {
+        setNotificationError('This notification could not be marked as read. Try again.');
+      }
     } catch {
       setNotificationError('This notification could not be marked as read. Try again.');
     }
   };
 
   const markAllRead = async () => {
+    cancelNotificationLoad();
+    setNotificationError('');
     try {
       const response = await authFetch('/api/auth/notifications/read-all', { method: 'PATCH' });
       if (response.ok) {
@@ -314,9 +356,26 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
                   </button>
                 )}
               </div>
-              {notificationError && <p role="status" className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900">{notificationError}</p>}
+              {notificationError && (
+                <div role="status" className="flex items-center justify-between gap-3 border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900">
+                  <p>{notificationError}</p>
+                  <button
+                    type="button"
+                    disabled={notificationsLoading}
+                    onClick={() => void loadNotifications()}
+                    className="shrink-0 rounded-md px-2 py-1 font-bold text-amber-950 underline decoration-amber-500 underline-offset-2 hover:bg-amber-100 focus-visible:ring-2 focus-visible:ring-amber-600 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {notificationsLoading ? 'Retrying…' : 'Retry notifications'}
+                  </button>
+                </div>
+              )}
               <div className="erp-readable-list custom-scrollbar max-h-[min(26rem,65vh)] overflow-y-auto divide-y divide-slate-100">
-                {notifications.length === 0 ? (
+                {notifications.length === 0 ? notificationsLoading ? (
+                  <div role="status" aria-live="polite" className="px-5 py-9 text-center text-sm font-semibold text-slate-500">
+                    <span aria-hidden="true" className="mx-auto mb-3 block h-5 w-5 animate-spin rounded-full border-2 border-voix-600 border-t-transparent" />
+                    Loading notifications…
+                  </div>
+                ) : (
                   <div className="px-5 py-9 text-center">
                     <span className="mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
                       <CheckCheck aria-hidden="true" className="h-4 w-4" />

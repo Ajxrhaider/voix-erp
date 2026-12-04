@@ -45,8 +45,6 @@ export function syncUpcomingPaymentNotifications(io) {
   const recipients = db.prepare('SELECT id, roles FROM users WHERE is_active = 1').all()
     .filter((staff) => normalizeRoles(staff.roles).some((role) => REMINDER_ROLES.has(role)));
 
-  if (recipients.length === 0) return 0;
-
   const dueCustomers = db.prepare(`
     SELECT id, name, voix_no, next_due_date
     FROM customers
@@ -62,12 +60,26 @@ export function syncUpcomingPaymentNotifications(io) {
       (user_id, dedupe_key, reference_id, title, message, type, is_read)
     VALUES (?, ?, ?, ?, ?, 'Payment Due', 0)
   `);
+  const selectUnreadReminders = db.prepare(`
+    SELECT id, user_id, reference_id, dedupe_key
+    FROM notifications
+    WHERE type = 'Payment Due' AND is_read = 0 AND dedupe_key LIKE 'payment-due:%'
+  `);
+  const deleteUnreadReminder = db.prepare(`
+    DELETE FROM notifications WHERE id = ? AND is_read = 0
+  `);
 
+  const currentDueDates = new Map();
+  const activeRecipientIds = new Set(recipients.map((recipient) => recipient.id));
   let inserted = 0;
-  const insertForAll = db.transaction(() => {
+  let removedStale = 0;
+  const reconcileReminders = db.transaction(() => {
     for (const customer of dueCustomers) {
       const dueDate = toUtcDate(customer.next_due_date);
       if (!dueDate) continue;
+      const dueDateText = String(customer.next_due_date).slice(0, 10);
+      currentDueDates.set(customer.id, dueDateText);
+
       const daysUntilDue = Math.round((dueDate.getTime() - todayUtc.getTime()) / 86400000);
       const dueText = daysUntilDue < 0
         ? `overdue by ${Math.abs(daysUntilDue)} day${Math.abs(daysUntilDue) === 1 ? '' : 's'}`
@@ -76,12 +88,12 @@ export function syncUpcomingPaymentNotifications(io) {
           : `due in ${daysUntilDue} day${daysUntilDue === 1 ? '' : 's'}`;
       const title = daysUntilDue < 0 ? 'Subscription payment overdue' : 'Subscription payment due soon';
       const account = customer.voix_no ? ` (${customer.voix_no})` : '';
-      const message = `${customer.name}${account} is ${dueText}. Next due date: ${String(customer.next_due_date).slice(0, 10)}.`;
+      const message = `${customer.name}${account} is ${dueText}. Next due date: ${dueDateText}.`;
 
       for (const recipient of recipients) {
         const result = insertNotification.run(
           recipient.id,
-          `payment-due:${customer.id}:${String(customer.next_due_date).slice(0, 10)}:${recipient.id}`,
+          `payment-due:${customer.id}:${dueDateText}:${recipient.id}`,
           customer.id,
           title,
           message
@@ -89,10 +101,24 @@ export function syncUpcomingPaymentNotifications(io) {
         inserted += result.changes;
       }
     }
+
+    // A subscription can be paid, rescheduled, deactivated, or have its
+    // reminder role removed after an alert was created. Reconcile unread
+    // reminders against the current due window so the feed never advertises
+    // an obsolete date or exposes an old reminder to a newly ineligible user.
+    for (const notification of selectUnreadReminders.all()) {
+      const dueDate = currentDueDates.get(notification.reference_id);
+      const expectedKey = dueDate && activeRecipientIds.has(notification.user_id)
+        ? `payment-due:${notification.reference_id}:${dueDate}:${notification.user_id}`
+        : '';
+      if (notification.dedupe_key !== expectedKey) {
+        removedStale += deleteUnreadReminder.run(notification.id).changes;
+      }
+    }
   });
 
-  insertForAll();
-  if (inserted > 0) io?.emit('erp-data-changed');
+  reconcileReminders();
+  if (inserted > 0 || removedStale > 0) io?.emit('erp-data-changed');
   return inserted;
 }
 
