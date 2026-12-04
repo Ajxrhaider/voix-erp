@@ -206,14 +206,17 @@ test('ticket and Customer Care report reads enforce role gates and explicit proj
   const [ticket] = await ticketResponse.json();
   assert.equal(ticket.id, 'TKT-READ-001');
   assert.equal(ticket.customer_name, 'Synthetic Outage Customer');
+  assert.equal(ticket.date_received, today);
+  assert.equal(ticket.time_received, '10:00 AM');
   assert.equal(ticket.customer_ip, '10.20.30.40');
   assert.equal(ticket.is_full_outage, 1);
   assert.equal(ticket.downtime_seconds, 7200);
   assert.equal(ticket.downtime_record_count, 0);
   assert.equal(ticket.downtime_credit_applied_count, 0);
   assert.deepEqual(Object.keys(ticket).sort(), [
-    'id', 'external_ref', 'customer_name', 'title', 'description', 'category', 'priority', 'status',
-    'customer_ip', 'query_type', 'location', 'resolution_datetime', 'mttr', 'resolution_by',
+    'id', 'external_ref', 'customer_name', 'title', 'description', 'date_received', 'time_received',
+    'category', 'priority', 'status', 'customer_ip', 'query_type', 'location', 'resolution_datetime',
+    'mttr', 'resolution_by',
     'customer_feedback', 'closure_notes', 'is_full_outage', 'outage_start_at', 'outage_restored_at',
     'affected_customer_count', 'scope_group_path', 'downtime_seconds', 'downtime_record_count',
     'downtime_credit_applied_count'

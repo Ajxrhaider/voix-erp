@@ -1,4 +1,4 @@
-import React, { useState, useContext } from 'react';
+import React, { useMemo, useState, useContext } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import CustomerGroupScopeSelect from '../components/CRM/CustomerGroupScopeSelect';
@@ -7,7 +7,7 @@ import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { canEscalateTicket, isDispatchableTicket } from '../utils/ticketFilters.js';
 import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, toLocalDateTimeValue } from '../utils/downtime.js';
 import { getLocalIsoDate } from '../utils/billingDates.js';
-import { AlertCircle, Plus, Wrench, CheckSquare, AlertTriangle } from 'lucide-react';
+import { AlertCircle, Plus, Wrench, Search, X } from 'lucide-react';
 
 const blankTicketForm = () => ({
   date_received: getLocalIsoDate(),
@@ -35,6 +35,8 @@ export default function Tickets() {
   const [convertingTicket, setConvertingTicket] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [ticketSearch, setTicketSearch] = useState('');
+  const [ticketStatusFilter, setTicketStatusFilter] = useState('active');
 
   const [formData, setFormData] = useState(blankTicketForm);
 
@@ -141,8 +143,25 @@ export default function Tickets() {
     }
   };
 
-  const visibleTickets = tickets.filter((ticket) => ticket.status !== 'Closed'
-    || (ticket.is_full_outage && Number(ticket.downtime_credit_applied_count || 0) < Number(ticket.downtime_record_count || 0)));
+  const visibleTickets = useMemo(() => (tickets || []).filter((ticket) => String(ticket.status || '').toLowerCase() !== 'closed'
+    || (ticket.is_full_outage && Number(ticket.downtime_credit_applied_count || 0) < Number(ticket.downtime_record_count || 0))), [tickets]);
+  const filteredTickets = useMemo(() => {
+    const source = ticketStatusFilter === 'active' ? visibleTickets : (tickets || []);
+    const query = ticketSearch.trim().toLocaleLowerCase();
+    return source.filter((ticket) => {
+      const status = String(ticket.status || '').trim().toLowerCase();
+      const statusMatches = ticketStatusFilter === 'active' || ticketStatusFilter === 'all'
+        || (ticketStatusFilter === 'open' && ['open', 'escalated', 'on hold'].includes(status))
+        || (ticketStatusFilter === 'resolved' && status === 'resolved')
+        || (ticketStatusFilter === 'closed' && status === 'closed');
+      if (!statusMatches) return false;
+      if (!query) return true;
+      return [ticket.id, ticket.external_ref, ticket.customer_name, ticket.title, ticket.query_type,
+        ticket.category, ticket.location, ticket.scope_group_path, ticket.status, ticket.priority,
+        ticket.date_received, ticket.time_received]
+        .some((value) => String(value || '').toLocaleLowerCase().includes(query));
+    });
+  }, [tickets, visibleTickets, ticketSearch, ticketStatusFilter]);
 
   return (
     <ModuleLayout
@@ -156,6 +175,30 @@ export default function Tickets() {
       {errorMessage && !isModalOpen && !closingTicket && !convertingTicket && (
         <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>
       )}
+      <section aria-label="Ticket filters" className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_13rem_auto] sm:items-end">
+          <label className="block text-xs font-bold text-slate-700">
+            Search tickets
+            <span className="relative mt-1 block">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input type="search" aria-label="Search tickets" value={ticketSearch} onChange={(event) => setTicketSearch(event.target.value)} placeholder="ID, customer, issue, location…" className="min-h-11 w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-9 text-sm text-slate-950 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-voix-600" />
+              {ticketSearch && <button type="button" aria-label="Clear ticket search" onClick={() => setTicketSearch('')} className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X aria-hidden="true" className="h-4 w-4" /></button>}
+            </span>
+          </label>
+          <label className="block text-xs font-bold text-slate-700">
+            Status
+            <select aria-label="Filter tickets by status" value={ticketStatusFilter} onChange={(event) => setTicketStatusFilter(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-voix-600">
+              <option value="active">Open + resolved</option>
+              <option value="open">Open / escalated / on hold</option>
+              <option value="resolved">Resolved</option>
+              <option value="closed">Closed</option>
+              <option value="all">All statuses</option>
+            </select>
+          </label>
+          <p aria-live="polite" className="text-xs font-semibold text-slate-500 sm:pb-3">{filteredTickets.length} ticket{filteredTickets.length === 1 ? '' : 's'}</p>
+        </div>
+      </section>
+
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto custom-scrollbar w-full">
         <table className="erp-readable-table w-full text-left text-sm min-w-[1000px]">
           <thead className="bg-slate-50 border-b border-slate-200">
@@ -171,7 +214,7 @@ export default function Tickets() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {visibleTickets.map(t => (
+            {filteredTickets.map(t => (
               <tr key={t.id} className="hover:bg-slate-50 transition">
                 <td className="p-3 font-mono font-bold text-slate-600 whitespace-nowrap">{t.external_ref || t.id}</td>
                 <td className="p-3">
@@ -226,7 +269,7 @@ export default function Tickets() {
                 </td>
               </tr>
             ))}
-            {visibleTickets.length === 0 && <tr><td colSpan="8" className="p-8 text-center text-slate-600 font-medium">No active tickets or pending downtime credits.</td></tr>}
+            {filteredTickets.length === 0 && <tr><td colSpan="8" className="p-8 text-center text-slate-600 font-medium">{ticketSearch || ticketStatusFilter !== 'active' ? 'No tickets match these filters.' : 'No active tickets or pending downtime credits.'}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -303,11 +346,11 @@ export default function Tickets() {
                 </div>}
               </div>
               
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Mean Time to Resolve (MTTR)</label><input type="text" placeholder="e.g. 2 Hours" onChange={e => setClosingTicket({...closingTicket, mttr: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-500" /></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Resolved By (Tech Name)</label><input type="text" placeholder="Technician Name" onChange={e => setClosingTicket({...closingTicket, resolution_by: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-500" /></div>
+              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Mean Time to Resolve (MTTR)</label><input aria-label="Mean Time to Resolve (MTTR)" type="text" value={closingTicket.mttr || ''} placeholder="e.g. 2 Hours" onChange={e => setClosingTicket({...closingTicket, mttr: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-500" /></div>
+              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Resolved By (Tech Name)</label><input aria-label="Resolved By (Tech Name)" type="text" value={closingTicket.resolution_by || ''} placeholder="Technician Name" onChange={e => setClosingTicket({...closingTicket, resolution_by: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-500" /></div>
               
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Customer Feedback</label><textarea placeholder="Customer Feedback / Notes" onChange={e => setClosingTicket({...closingTicket, customer_feedback: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-500" /></div>
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Official Closure Notes</label><textarea required placeholder="Detailed Closure Notes" onChange={e => setClosingTicket({...closingTicket, closure_notes: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-500" /></div>
+              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Customer Feedback</label><textarea aria-label="Customer Feedback" value={closingTicket.customer_feedback || ''} placeholder="Customer Feedback / Notes" onChange={e => setClosingTicket({...closingTicket, customer_feedback: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-500" /></div>
+              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Official Closure Notes</label><textarea aria-label="Official Closure Notes" required value={closingTicket.closure_notes || ''} placeholder="Detailed Closure Notes" onChange={e => setClosingTicket({...closingTicket, closure_notes: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-500" /></div>
               
               <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Ticket Closed By</label><input type="text" value={user?.fullname || 'System'} readOnly className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-200 text-slate-700 font-bold" /></div>
               

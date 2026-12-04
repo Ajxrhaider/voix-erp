@@ -58,7 +58,8 @@ router.get('/', authenticateToken, requireRoles(CAN_VIEW_TICKETS), (_req, res) =
   const tickets = db.prepare(`
     SELECT tickets.id, tickets.external_ref, tickets.scope_group_id, tickets.customer_name,
       tickets.title, tickets.description, tickets.category, tickets.priority, tickets.status,
-      tickets.customer_ip, tickets.query_type, tickets.location, tickets.resolution_datetime,
+      tickets.date_received, tickets.time_received, tickets.customer_ip, tickets.query_type,
+      tickets.location, tickets.resolution_datetime,
       tickets.mttr, tickets.resolution_by, tickets.customer_feedback, tickets.closure_notes,
       tickets.is_full_outage, tickets.outage_start_at, tickets.outage_restored_at,
       count(DISTINCT ticket_links.customer_id) AS affected_customer_count
@@ -80,6 +81,8 @@ router.get('/', authenticateToken, requireRoles(CAN_VIEW_TICKETS), (_req, res) =
       customer_name: ticket.customer_name,
       title: ticket.title,
       description: ticket.description,
+      date_received: ticket.date_received,
+      time_received: ticket.time_received,
       category: ticket.category,
       priority: ticket.priority,
       status: ticket.status,
