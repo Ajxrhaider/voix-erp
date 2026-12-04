@@ -73,7 +73,7 @@ function parseInvoiceItems(value) {
   return { items, subtotalKobo: Number(subtotal) };
 }
 
-router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_REVENUE_SUMMARY), (_req, res) => {
+router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_REVENUE_SUMMARY), (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
     const grossIncomeKobo = db.prepare(`
@@ -88,7 +88,7 @@ router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_REVENUE_SUMMARY)
   }
 });
 
-router.get('/ledger', authenticateToken, requireRoles(CAN_VIEW_LEDGER), (_req, res) => {
+router.get('/ledger', authenticateToken, requireRoles(CAN_VIEW_LEDGER), (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
     return res.json(db.prepare(`
@@ -163,7 +163,7 @@ router.post('/ledger', authenticateToken, requireRoles(['Accounting', 'Managemen
   }
 });
 
-router.get('/invoices', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (_req, res) => {
+router.get('/invoices', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (req, res) => {
   try {
     const invoices = db.prepare(`
       SELECT id, invoice_number, customer_name, invoice_date, due_date,
@@ -448,7 +448,7 @@ router.get('/audit-events', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_R
   }
 });
 
-router.get('/receivables/aging', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPORTS), (_req, res) => {
+router.get('/receivables/aging', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPORTS), (req, res) => {
   try {
     const customers = db.prepare(`
       SELECT id AS customer_id, voix_no, name, email, phone, next_due_date,

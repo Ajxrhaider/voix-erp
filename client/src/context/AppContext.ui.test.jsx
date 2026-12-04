@@ -228,6 +228,28 @@ describe('role-scoped ERP context loading', () => {
     expect(JSON.parse(screen.getByTestId('context-record-counts').textContent).tickets).toBe(0);
   });
 
+  it('rejects arrays containing non-record values instead of passing them to pages', async () => {
+    localStorage.setItem('token', 'test-session-token');
+    localStorage.setItem('user', JSON.stringify({ id: 'EMP-UI-NOC', fullname: 'NOC Test', roles: ['NOC'] }));
+    localStorage.setItem(SESSION_ACTIVITY_STORAGE_KEY, String(Date.now()));
+    let ticketPayload = [{ id: 'TKT-VALID-SNAPSHOT' }];
+    const fetchMock = vi.fn(async (url) => {
+      const path = new URL(url, window.location.origin).pathname;
+      return { ok: true, status: 200, json: async () => path === '/api/tickets' ? ticketPayload : [] };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AppProvider><ContextProbe /></AppProvider>);
+    await waitFor(() => expect(screen.getByTestId('context-loading').textContent).toBe('false'));
+    expect(JSON.parse(screen.getByTestId('context-record-counts').textContent).tickets).toBe(1);
+
+    ticketPayload = [{ id: 'TKT-BAD-ROW' }, null, 'not a ticket'];
+    fireEvent.click(screen.getByTestId('refresh-context-data'));
+    await waitFor(() => expect(screen.getByTestId('context-sync-status').textContent).toBe('partial'));
+    expect(screen.getByTestId('context-sync-failures').textContent).toBe('1');
+    expect(JSON.parse(screen.getByTestId('context-record-counts').textContent).tickets).toBe(1);
+  });
+
   it('rejects array-shaped aggregate summary responses', async () => {
     localStorage.setItem('token', 'test-session-token');
     localStorage.setItem('user', JSON.stringify({ id: 'EMP-UI-ACCOUNTING', fullname: 'Accounting Test', roles: ['Accounting'] }));
