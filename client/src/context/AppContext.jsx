@@ -32,6 +32,10 @@ function isRecordPayload(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function isRecordListPayload(value) {
+  return Array.isArray(value) && value.every(isRecordPayload);
+}
+
 function normalizeUserData(value) {
   const parsedUser = parseJsonObject(value, null);
   if (!parsedUser) return null;
@@ -217,7 +221,7 @@ export function AppProvider({ children }) {
       isSyncing.current = true;
       setDataSync((current) => ({ ...current, status: 'syncing', failedRequests: 0 }));
 
-      const safeFetch = async (route, setter, validatePayload = Array.isArray) => {
+      const safeFetch = async (route, setter, validatePayload = isRecordListPayload) => {
         try {
           const res = await authFetch(route);
           if (!res.ok || tokenRef.current !== syncToken || dataAccessGenerationRef.current !== syncAccessGeneration) return false;

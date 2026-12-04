@@ -602,3 +602,46 @@ test('NOC payment recording returns only the payment metadata needed by the clie
     is_vat_exempt: 1
   });
 });
+
+test('accounting read endpoints return safe JSON and log errors when backing tables are unavailable', async () => {
+  const failureCases = [
+    {
+      table: 'accounting_ledger',
+      paths: [
+        ['/api/accounting/summary', 'accounting_revenue_summary_could_not_be_loaded', 'Accounting revenue summary could not be loaded.'],
+        ['/api/accounting/ledger', 'accounting_ledger_could_not_be_loaded', 'Accounting ledger could not be loaded.']
+      ]
+    },
+    {
+      table: 'invoices',
+      paths: [['/api/accounting/invoices', 'invoice_list_could_not_be_loaded', 'Invoices could not be loaded.']]
+    },
+    {
+      table: 'customers',
+      paths: [['/api/accounting/receivables/aging', 'aged_receivables_report_failed', 'Aged receivables report could not be loaded.']]
+    }
+  ];
+  const previousConsoleError = console.error;
+  const logMessages = [];
+  console.error = (message) => logMessages.push(message);
+  let renamedTable = null;
+
+  try {
+    for (const { table, paths } of failureCases) {
+      renamedTable = `${table}_unavailable_for_test`;
+      db.exec(`ALTER TABLE ${table} RENAME TO ${renamedTable}`);
+      for (const [pathname, expectedEvent, expectedMessage] of paths) {
+        const response = await api(pathname, { authToken: managerToken });
+        assert.equal(response.status, 500, pathname);
+        assert.equal(response.headers.get('content-type')?.includes('application/json'), true, pathname);
+        assert.deepEqual(await response.json(), { message: expectedMessage }, pathname);
+        assert.equal(JSON.parse(logMessages.at(-1)).event, expectedEvent, pathname);
+      }
+      db.exec(`ALTER TABLE ${renamedTable} RENAME TO ${table}`);
+      renamedTable = null;
+    }
+  } finally {
+    if (renamedTable) db.exec(`ALTER TABLE ${renamedTable} RENAME TO ${renamedTable.replace('_unavailable_for_test', '')}`);
+    console.error = previousConsoleError;
+  }
+});
