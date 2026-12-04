@@ -63,6 +63,13 @@ const numericValue = (value, fallback = 0) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+function requireJsonObject(req, res, next) {
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    return res.status(400).json({ message: 'Request body must be a JSON object.' });
+  }
+  return next();
+}
+
 function validCustomerEmail(value) {
   const email = String(value || '').trim();
   return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -154,7 +161,7 @@ router.get('/import-archives/:id/download', authenticateToken, requireRoles(CAN_
   res.send(archive.file_data);
 });
 
-router.post('/customer-groups', authenticateToken, requireRoles(['Customer Service', 'NOC', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']), (req, res) => {
+router.post('/customer-groups', authenticateToken, requireRoles(['Customer Service', 'NOC', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']), requireJsonObject, (req, res) => {
   const name = String(req.body.name || '').trim();
   const groupType = String(req.body.group_type || '').trim().toLowerCase();
   const parentId = String(req.body.parent_id || '').trim() || null;
@@ -177,7 +184,7 @@ router.post('/customer-groups', authenticateToken, requireRoles(['Customer Servi
   }
 });
 
-router.patch('/customer-groups/:id', authenticateToken, requireRoles(['Customer Service', 'NOC', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']), (req, res) => {
+router.patch('/customer-groups/:id', authenticateToken, requireRoles(['Customer Service', 'NOC', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']), requireJsonObject, (req, res) => {
   const group = db.prepare('SELECT * FROM customer_groups WHERE id = ?').get(req.params.id);
   if (!group) return res.status(404).json({ message: 'Customer group not found.' });
   const name = String(req.body.name ?? group.name).trim();
@@ -214,7 +221,7 @@ router.patch('/customer-groups/:id', authenticateToken, requireRoles(['Customer 
   res.json({ message: 'Customer group updated.' });
 });
 
-router.patch('/:id/group', authenticateToken, requireRoles(['Customer Service', 'NOC', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']), (req, res) => {
+router.patch('/:id/group', authenticateToken, requireRoles(['Customer Service', 'NOC', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']), requireJsonObject, (req, res) => {
   const customer = db.prepare('SELECT id FROM customers WHERE id = ?').get(req.params.id);
   if (!customer) return res.status(404).json({ message: 'Customer not found.' });
   const groupId = String(req.body.group_id || '').trim() || null;
@@ -259,7 +266,7 @@ router.get('/:id/payment-reminder-preferences', authenticateToken, requireRoles(
   });
 });
 
-router.patch('/:id/payment-reminder-preferences', authenticateToken, requireRoles(CAN_MANAGE_PAYMENT_REMINDER_CONSENT), (req, res) => {
+router.patch('/:id/payment-reminder-preferences', authenticateToken, requireRoles(CAN_MANAGE_PAYMENT_REMINDER_CONSENT), requireJsonObject, (req, res) => {
   if (typeof req.body?.email_reminders_enabled !== 'boolean') {
     return res.status(400).json({ message: 'Set email_reminders_enabled to true or false.' });
   }
@@ -516,7 +523,7 @@ router.get('/:id/nin', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN),
   });
 });
 
-router.post('/:id/nin', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN), (req, res) => {
+router.post('/:id/nin', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN), requireJsonObject, (req, res) => {
   const customer = db.prepare('SELECT id FROM customers WHERE id = ?').get(req.params.id);
   if (!customer) return res.status(404).json({ message: 'Customer not found.' });
   const nin = normalizeNin(req.body.nin);
@@ -584,7 +591,7 @@ router.post('/:id/nin', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN)
   }
 });
 
-router.post('/:id/nin/verify', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN), async (req, res) => {
+router.post('/:id/nin/verify', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN), requireJsonObject, async (req, res) => {
   if (req.body?.consent !== true) {
     return res.status(400).json({ message: 'Record the customer’s consent for a NIMC verification request.' });
   }
@@ -724,7 +731,7 @@ router.post('/:id/nin/verify', authenticateToken, requireRoles(CAN_MANAGE_CUSTOM
 });
 
 // Create a new customer profile manually.
-router.post('/', authenticateToken, requireRoles(['Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']), (req, res) => {
+router.post('/', authenticateToken, requireRoles(['Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']), requireJsonObject, (req, res) => {
   const {
     voix_no, name, mac_address, customer_type, service_plan, ip_address,
     payment_schedule, group_id, amount_payable, amount_paid, bank_received,
@@ -926,11 +933,12 @@ router.post(
   '/:id/payments',
   authenticateToken,
   requireRoles(['Customer Service', 'Accounting', 'Admin', 'NOC', 'Management', 'GM', 'Dev']),
+  requireJsonObject,
   recordSubscriptionPayment
 );
 
 // Backward-compatible balance update for clients running an older frontend.
-router.patch('/:id/payment', authenticateToken, requireRoles(['Customer Service', 'Accounting', 'Admin', 'NOC', 'Management', 'GM', 'Dev']), (req, res) => {
+router.patch('/:id/payment', authenticateToken, requireRoles(['Customer Service', 'Accounting', 'Admin', 'NOC', 'Management', 'GM', 'Dev']), requireJsonObject, (req, res) => {
   const amount = numericValue(req.body.amount_paid, NaN);
   if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ message: 'Payment amount must be greater than zero.' });
   const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(req.params.id);

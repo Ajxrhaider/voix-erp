@@ -51,6 +51,38 @@ function createAuthFetch(paymentRequest) {
 }
 
 describe('customer subscription payment form', () => {
+  it('keeps billing columns readable and filters due accounts without hiding inactive records by default', () => {
+    const overdueCustomer = {
+      ...customer,
+      id: 'CUST-UI-OVERDUE',
+      name: 'Synthetic Overdue Customer',
+      status: 'Active',
+      next_due_date: '2000-01-01'
+    };
+    const inactiveCustomer = {
+      ...customer,
+      id: 'CUST-UI-INACTIVE',
+      name: 'Synthetic Inactive Customer',
+      status: 'Suspended',
+      next_due_date: '2000-01-01'
+    };
+    const futureCustomer = { ...customer, next_due_date: '2999-12-01' };
+    const authFetch = createAuthFetch(async () => ({ ok: true, json: async () => ({}) }));
+    const { container } = renderCustomers(authFetch, [futureCustomer, overdueCustomer, inactiveCustomer]);
+
+    const table = container.querySelector('table');
+    expect(table.className).toContain('table-fixed');
+    expect(table.querySelectorAll('colgroup col')).toHaveLength(8);
+    expect(screen.getByRole('columnheader', { name: 'Subscription' }).className).toContain('whitespace-nowrap');
+    expect(screen.getByRole('columnheader', { name: 'Next due' }).className).toContain('whitespace-nowrap');
+    expect(screen.getByText('Synthetic Inactive Customer')).toBeTruthy();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter customer accounts' }), { target: { value: 'due' } });
+    expect(screen.getByText('Synthetic Overdue Customer')).toBeTruthy();
+    expect(screen.queryByText('Synthetic Inactive Customer')).toBeNull();
+    expect(screen.queryByText('Synthetic Payment Customer')).toBeNull();
+  });
+
   it('ignores a late profile response after switching to another customer', async () => {
     const firstCustomer = { ...customer, id: 'CUST-UI-FIRST', name: 'First synthetic customer', voix_no: 'VN-FIRST' };
     const secondCustomer = { ...customer, id: 'CUST-UI-SECOND', name: 'Second synthetic customer', voix_no: 'VN-SECOND' };

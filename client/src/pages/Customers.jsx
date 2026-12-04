@@ -70,6 +70,7 @@ export default function Customers() {
   const { customers, authFetch, refreshSystemData, hasRole, user } = useContext(AppContext);
   const fileInputRef = useRef(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [accountFilter, setAccountFilter] = useState('all');
   const [activeProfile, setActiveProfile] = useState(null);
   const [profileData, setProfileData] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -120,12 +121,25 @@ export default function Customers() {
 
   const filteredCustomers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    if (!query) return customers;
-    return customers.filter((customer) => [
-      customer.name, customer.voix_no, customer.mac_address, customer.phone,
-      customer.email, customer.ip_address, customer.address, customer.service_plan, customer.group_path
-    ].some((value) => String(value || '').toLowerCase().includes(query)));
-  }, [customers, searchQuery]);
+    return customers.filter((customer) => {
+      const matchesSearch = !query || [
+        customer.name, customer.voix_no, customer.mac_address, customer.phone,
+        customer.email, customer.ip_address, customer.address, customer.service_plan, customer.group_path
+      ].some((value) => String(value || '').toLowerCase().includes(query));
+      if (!matchesSearch) return false;
+
+      const isActive = String(customer.status || '').trim().toLowerCase() === 'active';
+      const due = dueLabel(customer.next_due_date, paymentReminderDays);
+      const isDue = isActive && due && (
+        due.text.startsWith('Overdue') || due.text === 'Due today' || due.text.startsWith('Due in ')
+      );
+      if (accountFilter === 'active') return isActive;
+      if (accountFilter === 'inactive') return !isActive;
+      if (accountFilter === 'due') return Boolean(isDue);
+      if (accountFilter === 'overdue') return Boolean(isDue && due.text.startsWith('Overdue'));
+      return true;
+    });
+  }, [customers, searchQuery, accountFilter, paymentReminderDays]);
 
   const dueCustomers = useMemo(() => customers.filter((customer) => {
     if (String(customer.status || '').trim().toLowerCase() !== 'active') return false;
@@ -475,45 +489,68 @@ export default function Customers() {
         </div>
       )}
 
-      <div className="mb-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:mb-6 sm:p-4">
+      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:mb-6 sm:p-4">
         <Search className="h-5 w-5 shrink-0 text-slate-400" />
         <input
           type="search"
+          aria-label="Search customer accounts"
           placeholder="Search name, Voix No., MAC, phone, email, IP, or address…"
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
-          className="w-full bg-transparent text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400"
+          className="min-w-48 flex-1 bg-transparent text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400"
         />
-        <span className="whitespace-nowrap text-xs font-semibold text-slate-500">{filteredCustomers.length} accounts</span>
+        <select
+          aria-label="Filter customer accounts"
+          value={accountFilter}
+          onChange={(event) => setAccountFilter(event.target.value)}
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 sm:w-auto"
+        >
+          <option value="all">All accounts</option>
+          <option value="due">Due or overdue</option>
+          <option value="overdue">Overdue only</option>
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+        </select>
+        <span aria-live="polite" className="whitespace-nowrap text-xs font-semibold text-slate-500">{filteredCustomers.length} accounts</span>
       </div>
 
       <div className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-        <table className="erp-readable-table w-full min-w-[1120px] text-left text-sm">
+        <table className="erp-readable-table w-full min-w-[1340px] table-fixed text-left text-sm">
+          <colgroup>
+            <col style={{ width: '150px' }} />
+            <col style={{ width: '190px' }} />
+            <col style={{ width: '170px' }} />
+            <col style={{ width: '260px' }} />
+            <col style={{ width: '150px' }} />
+            <col style={{ width: '140px' }} />
+            <col style={{ width: '130px' }} />
+            <col style={{ width: '150px' }} />
+          </colgroup>
           <thead className="border-b border-slate-200 bg-slate-50 text-slate-700">
             <tr>
-              <th className="p-3 font-bold">Voix No.</th>
-              <th className="p-3 font-bold">Customer</th>
-              <th className="p-3 font-bold">Service</th>
-              <th className="p-3 font-bold">Network location</th>
-              <th className="p-3 font-bold">Subscription</th>
-              <th className="p-3 font-bold">Next due</th>
-              <th className="p-3 text-right font-bold">Balance</th>
-              <th className="p-3 text-right font-bold">Profile</th>
+              <th scope="col" className="whitespace-nowrap p-3 font-bold">Voix No.</th>
+              <th scope="col" className="p-3 font-bold">Customer</th>
+              <th scope="col" className="p-3 font-bold">Service</th>
+              <th scope="col" className="p-3 font-bold">Network location</th>
+              <th scope="col" className="whitespace-nowrap p-3 font-bold">Subscription</th>
+              <th scope="col" className="whitespace-nowrap p-3 font-bold">Next due</th>
+              <th scope="col" className="whitespace-nowrap p-3 text-right font-bold">Balance</th>
+              <th scope="col" className="p-3 text-right font-bold">Profile</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredCustomers.map((customer) => {
-              const due = dueLabel(customer.next_due_date);
+              const due = dueLabel(customer.next_due_date, paymentReminderDays);
               return (
                 <tr key={customer.id} className="transition hover:bg-slate-50">
                   <td className="whitespace-nowrap p-3 font-mono text-xs font-bold text-blue-800">{customer.voix_no || '—'}</td>
                   <td className="p-3">
-                    <p className="font-bold text-slate-900">{customer.name}</p>
-                    <p className="mt-0.5 text-xs text-slate-500">{customer.phone || customer.email || customer.address || 'Contact details not added'}</p>
+                    <p className="truncate font-bold text-slate-900" title={customer.name}>{customer.name}</p>
+                    <p className="mt-0.5 truncate text-xs text-slate-500" title={customer.phone || customer.email || customer.address || ''}>{customer.phone || customer.email || customer.address || 'Contact details not added'}</p>
                   </td>
                   <td className="p-3">
-                    <p className="font-semibold text-slate-800">{customer.service_plan || customer.customer_type || '—'}</p>
-                    <p className="mt-0.5 text-xs text-slate-500">{customer.ip_address || 'No IP assigned'} · {customer.mac_address || 'No MAC recorded'}</p>
+                    <p className="truncate font-semibold text-slate-800" title={customer.service_plan || customer.customer_type || ''}>{customer.service_plan || customer.customer_type || '—'}</p>
+                    <p className="mt-0.5 truncate text-xs text-slate-500" title={`${customer.ip_address || 'No IP assigned'} · ${customer.mac_address || 'No MAC recorded'}`}>{customer.ip_address || 'No IP assigned'} · {customer.mac_address || 'No MAC recorded'}</p>
                   </td>
                   <td className="p-3">
                     {canManageCustomers ? (
@@ -521,22 +558,22 @@ export default function Customers() {
                         value={customer.group_id || ''}
                         onChange={(event) => handleAssignCustomerGroup(customer, event.target.value)}
                         aria-label={`Network location group for ${customer.name}`}
-                        className="w-full min-w-48 rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-900"
+                        className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-900"
                       >
                         <option value="">Not assigned</option>
                         {customerGroups.map((group) => <option key={group.id} value={group.id}>{group.path || group.name}</option>)}
                       </select>
-                    ) : <span className="text-xs font-semibold text-slate-700">{customer.group_path || 'Not assigned'}</span>}
+                    ) : <span className="block truncate text-xs font-semibold text-slate-700" title={customer.group_path || 'Not assigned'}>{customer.group_path || 'Not assigned'}</span>}
                   </td>
                   <td className="p-3">
-                    <p className="font-semibold text-slate-800">{customer.payment_schedule || '—'}</p>
-                    <p className="mt-0.5 text-xs text-slate-500">Payable {`₦${Number(customer.amount_payable || 0).toLocaleString('en-NG')}`}</p>
+                    <p className="truncate font-semibold text-slate-800" title={customer.payment_schedule || '—'}>{customer.payment_schedule || '—'}</p>
+                    <p className="mt-0.5 whitespace-nowrap text-xs text-slate-500">Payable ₦{Number(customer.amount_payable || 0).toLocaleString('en-NG')}</p>
                   </td>
                   <td className="p-3">
-                    <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${due?.classes || 'bg-slate-100 text-slate-600'}`}>
+                    <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-bold ${due?.classes || 'bg-slate-100 text-slate-600'}`}>
                       {due?.text || dateText(customer.next_due_date)}
                     </span>
-                    <p className="mt-1 text-[10px] text-slate-500">{dateText(customer.next_due_date)}</p>
+                    <p className="mt-1 whitespace-nowrap text-xs text-slate-500">{dateText(customer.next_due_date)}</p>
                   </td>
                   <td className="whitespace-nowrap p-3 text-right font-mono font-bold text-slate-900">₦{Number(customer.outstanding_balance || 0).toLocaleString('en-NG')}</td>
                   <td className="p-3 text-right">
@@ -545,7 +582,7 @@ export default function Customers() {
                 </tr>
               );
             })}
-            {filteredCustomers.length === 0 && <tr><td colSpan="8" className="p-8 text-center font-medium text-slate-500">No customers match this search.</td></tr>}
+            {filteredCustomers.length === 0 && <tr><td colSpan="8" className="p-8 text-center font-medium text-slate-500">No customer accounts match the current search and filter.</td></tr>}
           </tbody>
         </table>
       </div>

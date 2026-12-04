@@ -4,6 +4,7 @@ import { after, test } from 'node:test';
 import Database from 'better-sqlite3';
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import { apiErrorHandler } from '../middleware/requestContext.js';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -39,6 +40,7 @@ app.use((req, _res, next) => {
 app.use('/api/crm/customers', customerRoutes);
 app.use('/api/accounting', accountingRoutes);
 app.use('/api/webhooks/payments', paymentWebhookRoutes);
+app.use(apiErrorHandler);
 
 const server = app.listen(0, '127.0.0.1');
 await new Promise((resolve, reject) => {
@@ -496,6 +498,25 @@ test('aged receivables use legacy balance values and expose aging buckets to fin
   assert.equal(agingCustomer.aging_bucket, '90_plus');
   assert.equal(report.summary['90_plus'], 350);
   assert.equal(report.summary.account_count, 2);
+});
+
+test('customer profile and payment writes return controlled errors for non-object request bodies', async () => {
+  for (const endpoint of [
+    '/api/crm/customers',
+    `/api/crm/customers/${activeCustomerId}/payments`
+  ]) {
+    for (const body of [undefined, null, []]) {
+      const response = await api(endpoint, { method: 'POST', authToken: managerToken, body });
+      assert.equal(response.status, 400, `${endpoint} rejects ${String(body)}`);
+      const responseText = await response.text();
+      assert.ok((response.headers.get('content-type') || '').includes('application/json'), `${endpoint} returned ${responseText}`);
+      const errorBody = JSON.parse(responseText);
+      assert.equal(typeof errorBody.message, 'string');
+      assert.ok(errorBody.message.length > 0);
+      if (body === null) assert.equal(errorBody.message, 'Invalid request body.');
+      else if (body !== undefined) assert.equal(errorBody.message, 'Request body must be a JSON object.');
+    }
+  }
 });
 
 test('subscription payments validate currency inputs and calculate VAT on the server', async () => {
