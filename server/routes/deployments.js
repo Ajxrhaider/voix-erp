@@ -1,4 +1,5 @@
 import { logServerError } from '../utils/safeLogger.js';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
@@ -144,7 +145,7 @@ router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOY
   const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
   if (!body) return res.status(400).json({ message: 'Deployment completion data must be a JSON object.' });
   const invoiceNumber = `INV-DEP-${req.params.id}`;
-  const entryDateNow = new Date().toISOString().slice(0, 10);
+  const entryDateNow = getBusinessDateIso();
 
   try {
     const completeDeployment = db.transaction(() => {

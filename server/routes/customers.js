@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { logServerError } from '../utils/safeLogger.js';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
@@ -863,7 +864,7 @@ function recordSubscriptionPayment(req, res) {
   const grossAmount = grossKobo / 100;
 
   const submittedDate = req.body.entry_date ?? req.body.date;
-  const entryDate = submittedDate ? validIsoDate(submittedDate) : new Date().toISOString().slice(0, 10);
+  const entryDate = submittedDate ? validIsoDate(submittedDate) : getBusinessDateIso();
   if (!entryDate) return res.status(400).json({ message: 'Enter a valid payment date.' });
 
   const submittedDuration = req.body.duration_months ?? req.body.durationMonths ?? 1;
@@ -993,7 +994,7 @@ router.patch('/:id/payment', authenticateToken, requireRoles(['Customer Service'
     amount,
     remainingBalance,
     remainingBalance,
-    validIsoDate(req.body.last_payment_date) || new Date().toISOString().slice(0, 10),
+    validIsoDate(req.body.last_payment_date) || getBusinessDateIso(),
     nextDue,
     req.user.id,
     req.user.fullname || req.user.username || 'Staff',

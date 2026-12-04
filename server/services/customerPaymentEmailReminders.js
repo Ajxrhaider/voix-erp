@@ -2,6 +2,7 @@ import { logServerError } from '../utils/safeLogger.js';
 import db from '../db.js';
 import { writeAuditLog } from './auditLog.js';
 import { sendEmail } from '../utils/mailer.js';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 
 const REMINDER_DAYS = [7, 3, 1];
 const MAX_ATTEMPTS = 5;
@@ -14,7 +15,7 @@ export function areCustomerPaymentEmailRemindersEnabled(env = process.env) {
 }
 
 function isoDate(date) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())).toISOString().slice(0, 10);
+  return getBusinessDateIso(date);
 }
 
 function addUtcDays(iso, days) {

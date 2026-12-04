@@ -17,6 +17,7 @@ const {
   areCustomerPaymentEmailRemindersEnabled,
   syncCustomerPaymentEmailReminders
 } = await import('./customerPaymentEmailReminders.js');
+const { getBusinessDateIso } = await import('../utils/businessDate.js');
 
 const now = new Date();
 now.setUTCHours(12, 0, 0, 0);
@@ -41,6 +42,28 @@ function addCustomer({ id, daysUntilDue, email, status = 'Active', consentEmail 
 after(() => {
   db.close();
   rmSync(tempDirectory, { recursive: true, force: true });
+});
+
+test('email reminder day calculations follow Lagos midnight before UTC rolls over', async () => {
+  const boundaryNow = new Date(now);
+  boundaryNow.setUTCHours(23, 30, 0, 0);
+  const businessToday = getBusinessDateIso(boundaryNow);
+  addCustomer({ id: 'CUS-REM-LAGOS-TODAY', daysUntilDue: 1, email: 'lagos-today@example.test' });
+  assert.equal(dateOffset(1), businessToday);
+
+  const deliveries = [];
+  try {
+    const result = await syncCustomerPaymentEmailReminders({
+      now: boundaryNow,
+      emailSender: async (to, subject) => { deliveries.push({ to, subject }); return true; }
+    });
+    assert.deepEqual(result, { queued: 0, sent: 0, failed: 0, disabled: false });
+    assert.deepEqual(deliveries, []);
+  } finally {
+    db.prepare('DELETE FROM customer_payment_reminder_outbox WHERE customer_id = ?').run('CUS-REM-LAGOS-TODAY');
+    db.prepare('DELETE FROM customer_payment_reminder_preferences WHERE customer_id = ?').run('CUS-REM-LAGOS-TODAY');
+    db.prepare('DELETE FROM customers WHERE id = ?').run('CUS-REM-LAGOS-TODAY');
+  }
 });
 
 test('email reminders queue only exact 7/3/1-day dates for active, opted-in customers and send once', async () => {

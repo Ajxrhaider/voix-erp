@@ -3,6 +3,7 @@ import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 
 const router = express.Router();
 const CAN_VIEW_SALES_PIPELINE = ['Sales', 'Management', 'GM', 'Dev'];
@@ -19,7 +20,7 @@ function textInput(value) {
 
 function createDeploymentFromSale(sale) {
   const depId = generateId('deployment', 'DEP');
-  const paymentDate = new Date().toISOString().slice(0, 10);
+  const paymentDate = getBusinessDateIso();
   db.prepare(`
     INSERT INTO deployments (
       id, sale_id, customer_name, customer_type, email, phone, location, plan, amount,

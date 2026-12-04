@@ -5,6 +5,7 @@ import { authenticateToken, requireRoles } from './auth.js';
 import { listAuditEventPage, listAuditLogs, writeAuditLog } from '../services/auditLog.js';
 import { generatePaymentReceiptPdf, paymentReceiptNumber } from '../services/receiptPdf.js';
 import { generateInvoicePdf } from '../services/invoicePdf.js';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 
 const router = express.Router();
 const CAN_VIEW_RECEIPTS = ['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev'];
@@ -494,19 +495,20 @@ router.get('/audit-events', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_R
 });
 
 router.get('/receivables/aging', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPORTS), (req, res) => {
+  const asOf = getBusinessDateIso();
   try {
     const customers = db.prepare(`
       SELECT id AS customer_id, voix_no, name, email, phone, next_due_date,
         CASE WHEN coalesce(outstanding_balance, 0) = 0
           THEN coalesce(balance, 0) ELSE outstanding_balance END AS outstanding_balance,
-        CASE WHEN date(next_due_date) < date('now')
-          THEN CAST(julianday(date('now')) - julianday(date(next_due_date)) AS INTEGER)
+        CASE WHEN date(next_due_date) < date(?)
+          THEN CAST(julianday(date(?)) - julianday(date(next_due_date)) AS INTEGER)
           ELSE 0 END AS days_overdue
       FROM customers
       WHERE CASE WHEN coalesce(outstanding_balance, 0) = 0
         THEN coalesce(balance, 0) ELSE outstanding_balance END > 0
       ORDER BY days_overdue DESC, name COLLATE NOCASE
-    `).all().map((customer) => {
+    `).all(asOf, asOf).map((customer) => {
       const days = Math.max(0, Number(customer.days_overdue || 0));
       const bucket = days === 0 ? 'current' : days <= 30 ? '1_30' : days <= 60 ? '31_60' : days <= 90 ? '61_90' : '90_plus';
       return { ...customer, aging_bucket: bucket };
@@ -518,7 +520,7 @@ router.get('/receivables/aging', authenticateToken, requireRoles(CAN_VIEW_FINANC
       totals.account_count += 1;
       return totals;
     }, { current: 0, '1_30': 0, '31_60': 0, '61_90': 0, '90_plus': 0, total: 0, account_count: 0 });
-    return res.json({ as_of: new Date().toISOString().slice(0, 10), summary, customers });
+    return res.json({ as_of: asOf, summary, customers });
   } catch (error) {
     logServerError('aged_receivables_report_failed', error, req);
     return res.status(500).json({ message: 'Aged receivables report could not be loaded.' });

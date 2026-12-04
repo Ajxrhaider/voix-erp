@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ban, Download, FilePlus2, FileText, LoaderCircle, Plus, Trash2, X } from 'lucide-react';
-import { getLocalIsoDate } from '../../utils/billingDates.js';
+import { getBusinessIsoDate } from '../../utils/billingDates.js';
 
 const FINANCE_ROLES = ['Accounting', 'Admin', 'Management', 'GM', 'Dev'];
 
 function dateString(date = new Date()) {
-  return getLocalIsoDate(date);
+  return getBusinessIsoDate(date);
 }
 
 function addDays(isoDate, days) {

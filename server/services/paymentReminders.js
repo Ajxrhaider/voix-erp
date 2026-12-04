@@ -1,5 +1,6 @@
 import { logServerError } from '../utils/safeLogger.js';
 import db from '../db.js';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 
 export const CUSTOMER_FINANCIAL_NOTIFICATION_ROLES = Object.freeze([
   'Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev'
@@ -35,9 +36,10 @@ function toUtcDate(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function syncUpcomingPaymentNotifications(io) {
-  const today = new Date();
-  const todayUtc = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+export function syncUpcomingPaymentNotifications(io, now = new Date()) {
+  const todayIso = getBusinessDateIso(now);
+  const todayUtc = toUtcDate(todayIso);
+  if (!todayUtc) return 0;
   const lastNoticeDate = new Date(todayUtc);
   lastNoticeDate.setUTCDate(lastNoticeDate.getUTCDate() + getPaymentReminderDays());
   const lastNoticeIso = lastNoticeDate.toISOString().slice(0, 10);
