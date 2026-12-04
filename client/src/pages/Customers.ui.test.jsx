@@ -51,6 +51,46 @@ function createAuthFetch(paymentRequest) {
 }
 
 describe('customer subscription payment form', () => {
+  it('prevents duplicate manual customer posts and reports refresh failure after a saved profile', async () => {
+    let resolveCreate;
+    const refreshSystemData = vi.fn(async () => { throw new Error('Synthetic refresh failure'); });
+    const authFetch = vi.fn((route) => {
+      if (route === '/api/crm/customers/customer-groups') return Promise.resolve({ ok: true, json: async () => [] });
+      if (route === '/api/crm/customers/payment-due') return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
+      if (route === '/api/crm/customers') return new Promise((resolve) => { resolveCreate = resolve; });
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    });
+    render(
+      <AppContext.Provider value={{
+        customers: [customer],
+        authFetch,
+        refreshSystemData,
+        hasRole: (roles) => roles.includes('Customer Service'),
+        user: { id: 'EMP-UI-CUSTOMER-CREATE', fullname: 'Synthetic Customer Clerk', roles: ['Customer Service'] }
+      }}>
+        <Customers />
+      </AppContext.Provider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add customer' }));
+    const dialog = screen.getByRole('dialog', { name: 'Create customer profile' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Customer name' }), { target: { value: 'Synthetic New Customer' } });
+    const form = screen.getByRole('button', { name: 'Create profile' }).closest('form');
+    fireEvent.submit(form);
+
+    expect(await screen.findByRole('button', { name: 'Creating profile…' })).toBeTruthy();
+    expect(dialog.getAttribute('aria-busy')).toBe('true');
+    expect(form.querySelector('fieldset').disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Close customer form' }).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(authFetch.mock.calls.filter(([route]) => route === '/api/crm/customers')).toHaveLength(1);
+
+    await act(async () => resolveCreate({ ok: true, json: async () => ({ id: 'CUST-UI-CREATED' }) }));
+    expect(refreshSystemData).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: 'Create customer profile' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('Customer profile was created, but the customer list could not be refreshed');
+  });
+
   it('keeps billing columns readable and filters due accounts without hiding inactive records by default', () => {
     const overdueCustomer = {
       ...customer,

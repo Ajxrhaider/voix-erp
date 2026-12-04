@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CreditCard, MapPin, Plus, Search, Upload, Users, X } from 'lucide-react';
+import { AlertTriangle, CreditCard, LoaderCircle, MapPin, Plus, Search, Upload, Users, X } from 'lucide-react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import CustomerProfileModal from '../components/CRM/CustomerProfileModal';
@@ -76,6 +76,8 @@ export default function Customers() {
   const [profileLoading, setProfileLoading] = useState(false);
   const profileRequestRef = useRef({ sequence: 0, controller: null });
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
+  const [isCustomerSaving, setIsCustomerSaving] = useState(false);
+  const customerCreatePendingRef = useRef(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isPaymentSaving, setIsPaymentSaving] = useState(false);
   const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
@@ -219,18 +221,44 @@ export default function Customers() {
 
   const handleManualAdd = async (event) => {
     event.preventDefault();
+    if (customerCreatePendingRef.current) return;
+    customerCreatePendingRef.current = true;
+    setIsCustomerSaving(true);
     setFormError('');
     try {
       const response = await authFetch('/api/crm/customers', { method: 'POST', body: JSON.stringify(customerForm) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || 'Customer profile could not be created.');
+      customerCreatePendingRef.current = false;
+      setIsCustomerSaving(false);
       setIsCustomerModalOpen(false);
       setCustomerForm(blankCustomer());
       setMessage({ type: 'success', text: 'Customer profile created.' });
-      await refreshSystemData();
+      try {
+        await refreshSystemData();
+      } catch (refreshError) {
+        const detail = refreshError.message ? `: ${refreshError.message}` : '';
+        setMessage({ type: 'error', text: `Customer profile was created, but the customer list could not be refreshed${detail}.` });
+      }
     } catch (error) {
       setFormError(error.message || 'Customer profile could not be created.');
+    } finally {
+      customerCreatePendingRef.current = false;
+      setIsCustomerSaving(false);
     }
+  };
+
+  const openCustomerModal = () => {
+    setCustomerForm(blankCustomer());
+    setFormError('');
+    setIsCustomerModalOpen(true);
+  };
+
+  const cancelCustomerModal = () => {
+    if (isCustomerSaving) return;
+    setCustomerForm(blankCustomer());
+    setFormError('');
+    setIsCustomerModalOpen(false);
   };
 
   const handleGroupSave = async (event) => {
@@ -426,7 +454,7 @@ export default function Customers() {
           <button onClick={() => { setFormError(''); setGroupForm({ name: '', group_type: 'line', parent_id: '' }); setIsGroupModalOpen(true); }} className="flex w-full items-center justify-center gap-2 rounded-lg bg-violet-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-violet-600 sm:w-auto">
             <MapPin className="h-4 w-4" /> Location groups
           </button>
-          <button onClick={() => { setCustomerForm(blankCustomer()); setFormError(''); setIsCustomerModalOpen(true); }} className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-500 sm:w-auto">
+          <button onClick={openCustomerModal} className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-500 sm:w-auto">
             <Plus className="h-4 w-4" /> Add customer
           </button>
           <input ref={fileInputRef} type="file" accept=".csv,.xlsx,.xls,.html,.htm" multiple onChange={handleBulkImport} className="hidden" />
@@ -708,18 +736,19 @@ export default function Customers() {
       )}
 
       {isCustomerModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-2 sm:p-4" onMouseDown={(event) => event.target === event.currentTarget && setIsCustomerModalOpen(false)}>
-          <section role="dialog" aria-modal="true" aria-labelledby="customer-create-title" className="max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-2 sm:p-4" onMouseDown={(event) => event.target === event.currentTarget && !isCustomerSaving && cancelCustomerModal()}>
+          <section role="dialog" aria-modal="true" aria-labelledby="customer-create-title" aria-busy={isCustomerSaving} className="max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
             <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h2 id="customer-create-title" className="text-lg font-black text-slate-900">Create customer profile</h2>
                 <p className="mt-1 text-xs text-slate-500">Keep service, contact and billing data together in one account.</p>
               </div>
-              <button onClick={() => setIsCustomerModalOpen(false)} aria-label="Close customer form" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+              <button onClick={cancelCustomerModal} disabled={isCustomerSaving} aria-label="Close customer form" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50"><X className="h-4 w-4" /></button>
             </div>
 
             {formError && <p role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{formError}</p>}
-            <form onSubmit={handleManualAdd} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <form onSubmit={handleManualAdd} aria-busy={isCustomerSaving}>
+              <fieldset disabled={isCustomerSaving} className="grid grid-cols-1 gap-3 border-0 p-0 sm:grid-cols-2 lg:grid-cols-3">
               <Field label="Voix Number"><input type="text" placeholder="Optional · auto-generated" value={customerForm.voix_no} onChange={(event) => updateCustomerField('voix_no', event.target.value)} className={inputClass} /></Field>
               <Field label="Customer name" className="sm:col-span-2"><input type="text" required value={customerForm.name} onChange={(event) => updateCustomerField('name', event.target.value)} className={inputClass} /></Field>
               <Field label="Customer type">
@@ -750,9 +779,13 @@ export default function Customers() {
               <Field label="Next due date"><input type="date" value={customerForm.next_due_date} onChange={(event) => updateCustomerField('next_due_date', event.target.value)} className={inputClass} /></Field>
               <Field label="Physical address" className="sm:col-span-2 lg:col-span-3"><input type="text" value={customerForm.address} onChange={(event) => updateCustomerField('address', event.target.value)} className={inputClass} /></Field>
               <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:col-span-2 sm:flex-row sm:justify-end lg:col-span-3">
-                <button type="button" onClick={() => setIsCustomerModalOpen(false)} className="rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-slate-200">Cancel</button>
-                <button type="submit" className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700">Create profile</button>
+                <button type="button" onClick={cancelCustomerModal} className="rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-slate-200 disabled:cursor-wait disabled:opacity-60">Cancel</button>
+                <button type="submit" disabled={isCustomerSaving} className="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60">
+                  {isCustomerSaving && <LoaderCircle aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" />}
+                  {isCustomerSaving ? 'Creating profile…' : 'Create profile'}
+                </button>
               </div>
+              </fieldset>
             </form>
           </section>
         </div>
