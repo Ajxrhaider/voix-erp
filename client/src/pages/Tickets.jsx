@@ -249,7 +249,7 @@ export default function Tickets() {
                         <button onClick={() => setReviewingDowntimeTicket(t)} disabled={isSaving} className="bg-violet-700 hover:bg-violet-600 text-white px-2.5 py-1.5 rounded text-[10px] font-bold shadow-sm transition disabled:opacity-50" title="Review subscription-cycle totals before applying audited due-date extensions">Review downtime</button>
                     )}
                     {t.status !== 'Closed' && (t.status === 'Resolved' || canOverrideTicketStatus) && (
-                      <button onClick={() => {
+                      <button disabled={isSaving} onClick={() => {
                         setErrorMessage('');
                         setClosingTicket({
                           ...t,
@@ -316,7 +316,7 @@ export default function Tickets() {
               <div className="sm:col-span-2 md:col-span-4"><label className="text-[10px] font-bold block mb-1 text-slate-900">Ticket Opened By</label><input type="text" value={user?.fullname || 'System'} readOnly className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-200 text-slate-700 font-bold" /></div>
               
               <div className="sm:col-span-2 md:col-span-4 flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
-                <button type="button" onClick={() => { setIsModalOpen(false); setFormData(blankTicketForm()); setErrorMessage(''); }} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
+                <button type="button" disabled={isSaving} onClick={() => { setIsModalOpen(false); setFormData(blankTicketForm()); setErrorMessage(''); }} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm disabled:cursor-wait disabled:opacity-60">Cancel</button>
                 <button type="submit" disabled={isSaving} className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition disabled:cursor-not-allowed disabled:opacity-60">{isSaving ? 'Saving…' : 'Log Query'}</button>
               </div>
             </form>
@@ -355,7 +355,7 @@ export default function Tickets() {
               <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Ticket Closed By</label><input type="text" value={user?.fullname || 'System'} readOnly className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-200 text-slate-700 font-bold" /></div>
               
               <div className="sm:col-span-2 flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
-                <button type="button" onClick={() => { setClosingTicket(null); setErrorMessage(''); }} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
+                <button type="button" disabled={isSaving} onClick={() => { setClosingTicket(null); setErrorMessage(''); }} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm disabled:cursor-wait disabled:opacity-60">Cancel</button>
                 <button type="submit" disabled={isSaving} className="px-4 py-2.5 sm:py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition disabled:cursor-not-allowed disabled:opacity-60">{isSaving ? 'Saving…' : 'Save Ticket Status'}</button>
               </div>
             </form>
@@ -387,7 +387,7 @@ export default function Tickets() {
               </div>
 
               <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
-                <button type="button" onClick={() => { setConvertingTicket(null); setErrorMessage(''); }} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
+                <button type="button" disabled={isSaving} onClick={() => { setConvertingTicket(null); setErrorMessage(''); }} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm disabled:cursor-wait disabled:opacity-60">Cancel</button>
                 <button type="submit" disabled={isSaving} className="px-4 py-2.5 sm:py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition disabled:cursor-not-allowed disabled:opacity-60">{isSaving ? 'Dispatching…' : 'Dispatch Team'}</button>
               </div>
             </form>
