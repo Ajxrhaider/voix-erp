@@ -6,6 +6,7 @@ import CsvExportButton from '../components/CsvExportButton.jsx';
 
 const AVAILABLE_ROLES = ['GM', 'Management', 'HR', 'Accounting', 'HOD NOC', 'NOC', 'HOD Fiber', 'Fiber', 'Customer Service', 'Sales', 'Inventory', 'Dev', 'Admin'];
 const PRIVILEGED_ROLES = new Set(['GM', 'Management', 'Dev', 'Admin']);
+const createEmptyStaffForm = () => ({ fullname: '', username: '', email: '', password: '', roles: [], department: 'Commercial' });
 
 export default function HR() {
   const { staff, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
@@ -15,7 +16,7 @@ export default function HR() {
     ? AVAILABLE_ROLES
     : AVAILABLE_ROLES.filter((role) => !PRIVILEGED_ROLES.has(role));
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [formData, setFormData] = useState({ fullname: '', username: '', email: '', password: '', roles: [], department: 'Commercial' });
+  const [formData, setFormData] = useState(createEmptyStaffForm);
   const [editingRolesFor, setEditingRolesFor] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -52,7 +53,7 @@ export default function HR() {
       if (!response.ok) throw new Error(result.message || 'Staff account could not be created.');
 
       setIsModalOpen(false);
-      setFormData({ fullname: '', username: '', email: '', password: '', roles: [], department: 'Commercial' });
+      setFormData(createEmptyStaffForm());
       await refreshSystemData();
       notify('Staff account created.', { type: 'success' });
     } catch (error) {
@@ -226,7 +227,7 @@ export default function HR() {
               </div>
 
               <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
+                <button type="button" onClick={() => { setIsModalOpen(false); setFormData(createEmptyStaffForm()); }} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
                 <button type="submit" className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition">Generate EMP ID</button>
               </div>
             </form>
