@@ -138,6 +138,10 @@ db.prepare(`
   INSERT INTO inventory (id, item_name, category, qty, unit_cost, min_alert_qty)
   VALUES (?, ?, ?, ?, ?, ?)
 `).run('INV-READ-001', 'Synthetic Drop Cable', 'Passive Fiber', 12, 5400, 3);
+db.prepare(`
+  INSERT INTO inventory (id, item_name, category, qty, unit_cost, min_alert_qty)
+  VALUES (?, ?, ?, ?, ?, ?)
+`).run('INV-READ-LOW', 'Synthetic Low Stock Sleeves', 'Active Equipment', 2, 900, 3);
 
 db.prepare(`
   INSERT INTO requisitions (
@@ -482,17 +486,22 @@ test('inventory and requisition reads gate roles and minimize cost and approval 
   assert.equal(accountingInventoryResponse.headers.get('cache-control'), 'private, no-store');
   const [accountingItem] = await accountingInventoryResponse.json();
   assert.deepEqual(Object.keys(accountingItem).sort(), [
-    'id', 'item_name', 'category', 'qty', 'unit_cost', 'min_alert_qty'
+    'id', 'item_name', 'category', 'qty', 'unit_cost', 'min_alert_qty', 'is_low_stock'
   ].sort());
   assert.equal(accountingItem.unit_cost, 5400);
+  assert.equal(accountingItem.is_low_stock, 0);
   assert.equal(Object.hasOwn(accountingItem, 'last_updated'), false);
 
   const salesInventoryResponse = await api('/api/inventory', { authToken: tokens.sales });
   assert.equal(salesInventoryResponse.status, 200, 'all documented staff roles can see stock needed to submit requisitions');
-  const [salesItem] = await salesInventoryResponse.json();
-  assert.deepEqual(Object.keys(salesItem).sort(), ['id', 'item_name', 'qty'].sort());
+  const salesInventory = await salesInventoryResponse.json();
+  const salesItem = salesInventory.find(({ id }) => id === 'INV-READ-001');
+  const lowStockItem = salesInventory.find(({ id }) => id === 'INV-READ-LOW');
+  assert.deepEqual(Object.keys(salesItem).sort(), ['id', 'item_name', 'qty', 'is_low_stock'].sort());
+  assert.equal(salesItem.is_low_stock, 0);
+  assert.equal(lowStockItem.is_low_stock, 1, 'operational users receive only a safe low-stock signal');
   for (const costField of ['unit_cost', 'min_alert_qty', 'category', 'last_updated']) {
-    assert.equal(Object.hasOwn(salesItem, costField), false, `operational inventory projection omits ${costField}`);
+    assert.equal(Object.hasOwn(lowStockItem, costField), false, `operational inventory projection omits ${costField}`);
   }
 
   const deniedRequisitions = await api('/api/inventory/requisitions', { authToken: tokens.visitor });

@@ -8,6 +8,7 @@ import { parseJsonObjectArray } from '../../../shared/safeJson.js';
 export default function Requisitions() {
   const { requisitions, inventory, workOrders, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
   const { confirm, notify } = useFeedback();
+  const inventoryRows = Array.isArray(inventory) ? inventory : [];
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' });
   const [selectedItem, setSelectedItem] = useState('');
@@ -15,6 +16,7 @@ export default function Requisitions() {
   const [errorMessage, setErrorMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState('all');
+  const selectedInventoryItem = inventoryRows.find((item) => item.id === selectedItem) || null;
 
   const readResponse = async (response, fallback) => {
     const body = await response.json().catch(() => ({}));
@@ -23,7 +25,7 @@ export default function Requisitions() {
   };
 
   const handleAddMaterial = () => {
-    const item = inventory.find((entry) => entry.id === selectedItem);
+    const item = inventoryRows.find((entry) => entry.id === selectedItem);
     const quantity = Number(selectedQty);
     if (!item || !Number.isInteger(quantity) || quantity < 1) {
       setErrorMessage('Select an inventory item and enter a positive whole-number quantity.');
@@ -216,7 +218,7 @@ export default function Requisitions() {
             <form onSubmit={handleCreate} className="space-y-4">
               <div>
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Requisition Type</label>
-                <select value={formData.type} onChange={e => setFormData({...formData, type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
+                <select aria-label="Requisition Type" value={formData.type} onChange={e => setFormData({...formData, type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
                   <option value="Cash">Cash Requisition</option>
                   <option value="Materials">Materials Requisition</option>
                 </select>
@@ -241,12 +243,26 @@ export default function Requisitions() {
                   <div>
                     <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Requested Inventory Items</label>
                     <div className="flex flex-col sm:flex-row gap-2">
-                      <select value={selectedItem} onChange={e => setSelectedItem(e.target.value)} className="min-w-0 flex-1 border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900">
+                      <select aria-label="Select inventory item" value={selectedItem} onChange={e => setSelectedItem(e.target.value)} className="min-w-0 flex-1 border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900">
                         <option value="">Select item...</option>
-                        {inventory.map(item => <option key={item.id} value={item.id}>{item.item_name} (stock: {item.qty})</option>)}
+                        {inventoryRows.map((item) => {
+                          const lowStock = item.is_low_stock === true || Number(item.is_low_stock) === 1;
+                          return (
+                            <option key={item.id} value={item.id}>
+                              {item.item_name} (stock: {item.qty}){lowStock ? ' · LOW STOCK' : ''}
+                            </option>
+                          );
+                        })}
                       </select>
                       <input type="number" min="1" step="1" value={selectedQty} onChange={e => setSelectedQty(e.target.value)} placeholder="Qty" className="w-full sm:w-24 border border-slate-300 p-2.5 rounded-lg text-sm bg-white font-mono" />
                     </div>
+                    {selectedInventoryItem && (
+                      <p role="status" className={`mt-2 text-xs font-semibold ${selectedInventoryItem.is_low_stock === true || Number(selectedInventoryItem.is_low_stock) === 1 ? 'text-amber-800' : 'text-slate-600'}`}>
+                        {selectedInventoryItem.is_low_stock === true || Number(selectedInventoryItem.is_low_stock) === 1
+                          ? `Low stock: only ${selectedInventoryItem.qty} currently available. Inventory approval will recheck live stock.`
+                          : `${selectedInventoryItem.qty} currently available. Inventory approval will recheck live stock.`}
+                      </p>
+                    )}
                     <button type="button" onClick={handleAddMaterial} className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-2 text-xs font-bold text-white hover:bg-blue-500"><PackagePlus className="h-4 w-4" /> Add item</button>
                     {formData.materials_list.length > 0 && (
                       <ul className="erp-readable-list mt-3 space-y-1 rounded-lg border border-slate-200 bg-white p-2">
