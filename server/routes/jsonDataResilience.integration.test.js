@@ -63,7 +63,9 @@ test('malformed requisition JSON returns a conflict without issuing or consuming
     VALUES ('REQ-JSON-BAD-MATERIALS', 'Materials', 'EMP-000', 'Fiber', 'Legacy malformed materials', '{broken', 'Pending Inventory')
   `).run();
 
-  const response = await api('/api/inventory/requisitions/REQ-JSON-BAD-MATERIALS/approve', { method: 'PATCH' });
+  const response = await api('/api/inventory/requisitions/REQ-JSON-BAD-MATERIALS/approve', {
+    method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+  });
   assert.equal(response.status, 409);
   assert.match((await response.json()).message, /materials list is empty or invalid/i);
   assert.equal(db.prepare("SELECT qty FROM inventory WHERE id = 'INV-JSON-001'").get().qty, 8);
@@ -84,7 +86,9 @@ test('invalid work-order allocations block requisition issue before any stock mu
     )
   `).run();
 
-  const response = await api('/api/inventory/requisitions/REQ-JSON-BAD-ALLOCATION/approve', { method: 'PATCH' });
+  const response = await api('/api/inventory/requisitions/REQ-JSON-BAD-ALLOCATION/approve', {
+    method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+  });
   assert.equal(response.status, 409);
   assert.match((await response.json()).message, /linked work order has invalid issued-material data/i);
   assert.equal(db.prepare("SELECT qty FROM inventory WHERE id = 'INV-JSON-001'").get().qty, 8);

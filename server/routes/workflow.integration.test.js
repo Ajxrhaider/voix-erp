@@ -1203,17 +1203,45 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
   assert.equal(requisitionResponse.status, 201);
   const requisition = await requisitionResponse.json();
 
-  for (let step = 0; step < 3; step += 1) {
-    const approval = await api(`/api/inventory/requisitions/${requisition.id}/approve`, { method: 'PATCH' });
+  const missingExpectedStage = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
+    method: 'PATCH', body: {}
+  });
+  assert.equal(missingExpectedStage.status, 400, 'approval actions must include the stage shown to the reviewer');
+
+  const firstApproval = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
+    method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
+  });
+  assert.equal(firstApproval.status, 200);
+  const duplicateApproval = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
+    method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
+  });
+  assert.equal(duplicateApproval.status, 409,
+    'a repeated approval based on an old stage must not advance a privileged reviewer through multiple steps');
+  assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(requisition.id).approval_stage, 'Pending HR');
+
+  const staleRejection = await api(`/api/inventory/requisitions/${requisition.id}/reject`, {
+    method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
+  });
+  assert.equal(staleRejection.status, 409, 'a rejection from a stale approval card cannot affect a later stage');
+  assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(requisition.id).approval_stage, 'Pending HR');
+
+  for (const expected_stage of ['Pending HR', 'Pending GM']) {
+    const approval = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
+      method: 'PATCH', body: { expected_stage }
+    });
     assert.equal(approval.status, 200);
   }
   assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(requisition.id).approval_stage, 'Pending Inventory');
-  const issueResponse = await api(`/api/inventory/requisitions/${requisition.id}/approve`, { method: 'PATCH' });
+  const issueResponse = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
+    method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+  });
   assert.equal(issueResponse.status, 200);
   assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 3);
   assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(requisition.id).approval_stage, 'Completed');
 
-  const retryIssueResponse = await api(`/api/inventory/requisitions/${requisition.id}/approve`, { method: 'PATCH' });
+  const retryIssueResponse = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
+    method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+  });
   assert.equal(retryIssueResponse.status, 200);
   assert.deepEqual(await retryIssueResponse.json(), {
     already_completed: true,
@@ -1222,7 +1250,7 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
   assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 3,
     'an issuance retry must never deduct inventory a second time');
   const unauthorizedIssueRetry = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
-    method: 'PATCH', authToken: nocToken
+    method: 'PATCH', authToken: nocToken, body: { expected_stage: 'Pending Inventory' }
   });
   assert.equal(unauthorizedIssueRetry.status, 403,
     'the idempotent result is limited to roles allowed to issue materials');
@@ -1284,11 +1312,15 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
   });
   assert.equal(fiberRequisitionResponse.status, 201);
   const fiberRequisition = await fiberRequisitionResponse.json();
-  for (let step = 0; step < 3; step += 1) {
-    const approval = await api(`/api/inventory/requisitions/${fiberRequisition.id}/approve`, { method: 'PATCH' });
+  for (const expected_stage of ['Pending Accounting', 'Pending HR', 'Pending GM']) {
+    const approval = await api(`/api/inventory/requisitions/${fiberRequisition.id}/approve`, {
+      method: 'PATCH', body: { expected_stage }
+    });
     assert.equal(approval.status, 200);
   }
-  const fiberIssueResponse = await api(`/api/inventory/requisitions/${fiberRequisition.id}/approve`, { method: 'PATCH' });
+  const fiberIssueResponse = await api(`/api/inventory/requisitions/${fiberRequisition.id}/approve`, {
+    method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+  });
   assert.equal(fiberIssueResponse.status, 200);
   assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 3);
 
@@ -1412,6 +1444,27 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
 
   assert.equal((await api('/api/teams/fiber-reports')).status, 200);
   assert.equal(db.prepare('SELECT count(*) AS count FROM fiber_splicing_reports WHERE work_order_id = ?').get(fiberWorkOrder.id).count, 1);
+});
+
+test('requisition rejection applies once against the stage the reviewer saw', async () => {
+  const creation = await api('/api/inventory/requisitions', {
+    method: 'POST',
+    body: { type: 'Cash', purpose: 'Synthetic rejection stage check', amount: 2500 }
+  });
+  assert.equal(creation.status, 201);
+  const { id } = await creation.json();
+
+  const rejection = await api(`/api/inventory/requisitions/${id}/reject`, {
+    method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
+  });
+  assert.equal(rejection.status, 200);
+  assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(id).approval_stage, 'Rejected');
+
+  const duplicateRejection = await api(`/api/inventory/requisitions/${id}/reject`, {
+    method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
+  });
+  assert.equal(duplicateRejection.status, 409);
+  assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(id).approval_stage, 'Rejected');
 });
 
 test('payment-due trigger applies the notice window without returning customer details', async () => {
@@ -1575,12 +1628,16 @@ test('inventory issuance refuses to overflow a linked work-order allocation', as
   });
   assert.equal(requisitionResponse.status, 201);
   const requisition = await requisitionResponse.json();
-  for (let step = 0; step < 3; step += 1) {
-    const approval = await api(`/api/inventory/requisitions/${requisition.id}/approve`, { method: 'PATCH' });
+  for (const expected_stage of ['Pending Accounting', 'Pending HR', 'Pending GM']) {
+    const approval = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
+      method: 'PATCH', body: { expected_stage }
+    });
     assert.equal(approval.status, 200);
   }
 
-  const issueResponse = await api(`/api/inventory/requisitions/${requisition.id}/approve`, { method: 'PATCH' });
+  const issueResponse = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
+    method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+  });
   assert.equal(issueResponse.status, 409);
   assert.match((await issueResponse.json()).message, /combined issued-material quantity/i);
   assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(inventoryId).qty, 5);

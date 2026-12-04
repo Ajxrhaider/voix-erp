@@ -1,4 +1,4 @@
-import React, { useState, useContext, useMemo } from 'react';
+import React, { useState, useContext, useMemo, useRef } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
@@ -14,6 +14,8 @@ export default function Requisitions() {
   const [selectedItem, setSelectedItem] = useState('');
   const [selectedQty, setSelectedQty] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [pendingRequestActions, setPendingRequestActions] = useState(() => new Map());
+  const pendingRequestActionsRef = useRef(new Map());
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState('all');
   const selectedInventoryItem = inventoryRows.find((item) => item.id === selectedItem) || null;
@@ -57,19 +59,46 @@ export default function Requisitions() {
     }
   };
 
-  const handleApprove = async (id) => {
+  const beginRequestAction = (id, action) => {
+    if (pendingRequestActionsRef.current.has(id)) return false;
+    pendingRequestActionsRef.current.set(id, action);
+    setPendingRequestActions((current) => new Map(current).set(id, action));
+    return true;
+  };
+
+  const finishRequestAction = (id) => {
+    pendingRequestActionsRef.current.delete(id);
+    setPendingRequestActions((current) => {
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  };
+
+  const handleApprove = async (request) => {
+    const { id, approval_stage: expectedStage } = request;
+    if (!beginRequestAction(id, 'approve')) return;
     setErrorMessage('');
     try {
-      const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/approve`, { method: 'PATCH' });
+      const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/approve`, {
+        method: 'PATCH', body: JSON.stringify({ expected_stage: expectedStage })
+      });
       await readResponse(response, 'This requisition could not be approved.');
-      await refreshSystemData();
       notify('Requisition approved.', { type: 'success' });
+      try {
+        await refreshSystemData();
+      } catch (refreshError) {
+        const detail = refreshError.message ? `: ${refreshError.message}` : '';
+        notify(`Approval was saved, but the requisition list could not be refreshed${detail}.`, { type: 'error' });
+      }
     } catch (error) {
       setErrorMessage(error.message || 'This requisition could not be approved.');
+    } finally {
+      finishRequestAction(id);
     }
   };
 
-  const handleReject = async (id) => {
+  const handleReject = async (request) => {
     const shouldReject = await confirm({
       title: 'Reject this requisition?',
       message: 'The requester will be notified that this requisition was rejected.',
@@ -77,14 +106,25 @@ export default function Requisitions() {
       tone: 'danger'
     });
     if (!shouldReject) return;
+    const { id, approval_stage: expectedStage } = request;
+    if (!beginRequestAction(id, 'reject')) return;
     setErrorMessage('');
     try {
-      const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/reject`, { method: 'PATCH' });
+      const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/reject`, {
+        method: 'PATCH', body: JSON.stringify({ expected_stage: expectedStage })
+      });
       await readResponse(response, 'This requisition could not be rejected.');
-      await refreshSystemData();
       notify('Requisition rejected.', { type: 'info' });
+      try {
+        await refreshSystemData();
+      } catch (refreshError) {
+        const detail = refreshError.message ? `: ${refreshError.message}` : '';
+        notify(`Rejection was saved, but the requisition list could not be refreshed${detail}.`, { type: 'error' });
+      }
     } catch (error) {
       setErrorMessage(error.message || 'This requisition could not be rejected.');
+    } finally {
+      finishRequestAction(id);
     }
   };
 
@@ -196,10 +236,10 @@ export default function Requisitions() {
                   (req.approval_stage === 'Pending GM' && hasRole(['GM', 'Management', 'Dev'])) ||
                   (req.approval_stage === 'Pending Inventory' && hasRole(['Inventory', 'Management', 'GM', 'Dev']))) && (
                   <>
-                    <button onClick={() => handleApprove(req.id)} className="bg-slate-900 text-white px-4 py-2.5 sm:py-2 rounded-lg text-xs font-bold hover:bg-emerald-600 transition shadow-sm w-full whitespace-nowrap">
-                      {req.approval_stage === 'Pending Inventory' ? 'Issue Materials to WO' : 'Sign & Approve'}
+                    <button type="button" onClick={() => handleApprove(req)} disabled={pendingRequestActions.has(req.id)} aria-busy={pendingRequestActions.get(req.id) === 'approve'} className="bg-slate-900 text-white px-4 py-2.5 sm:py-2 rounded-lg text-xs font-bold hover:bg-emerald-600 transition shadow-sm w-full whitespace-nowrap disabled:cursor-wait disabled:opacity-60">
+                      {pendingRequestActions.get(req.id) === 'approve' ? 'Approving…' : req.approval_stage === 'Pending Inventory' ? 'Issue Materials to WO' : 'Sign & Approve'}
                     </button>
-                    <button onClick={() => handleReject(req.id)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition shadow-sm w-full flex items-center justify-center gap-1.5"><XCircle className="w-3.5 h-3.5"/> Reject</button>
+                    <button type="button" onClick={() => handleReject(req)} disabled={pendingRequestActions.has(req.id)} aria-busy={pendingRequestActions.get(req.id) === 'reject'} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition shadow-sm w-full flex items-center justify-center gap-1.5 disabled:cursor-wait disabled:opacity-60"><XCircle className="w-3.5 h-3.5"/>{pendingRequestActions.get(req.id) === 'reject' ? 'Rejecting…' : 'Reject'}</button>
                   </>
                 )}
               </div>
