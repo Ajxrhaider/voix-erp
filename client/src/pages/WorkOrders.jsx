@@ -3,15 +3,9 @@ import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { Wrench, CheckSquare, PackagePlus, Trash2 } from 'lucide-react';
+import { parseJsonObjectArray } from '../../../shared/safeJson.js';
 
-const parseMaterials = (value) => {
-  try {
-    const materials = JSON.parse(value || '[]');
-    return Array.isArray(materials) ? materials : [];
-  } catch {
-    return [];
-  }
-};
+const parseMaterials = (value) => parseJsonObjectArray(value);
 
 export default function WorkOrders() {
   const { workOrders, inventory, teams, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
@@ -116,7 +110,7 @@ export default function WorkOrders() {
       <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
         {workOrders.map(wo => {
           const team = teams.find(t => t.id === wo.team_id);
-          const mats = JSON.parse(wo.assigned_materials || '[]');
+          const mats = parseMaterials(wo.assigned_materials);
           
           return (
             <div key={wo.id} className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between hover:shadow-md transition">

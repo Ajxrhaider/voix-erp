@@ -3,6 +3,7 @@ import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
+import { parseJsonArray, parseJsonStringArray } from '../../shared/safeJson.js';
 
 const router = express.Router();
 const CAN_VIEW_DAILY_TEAMS = ['NOC', 'HOD NOC', 'Fiber', 'HOD Fiber'];
@@ -36,7 +37,7 @@ router.get('/daily', authenticateToken, requireRoles(CAN_VIEW_DAILY_TEAMS), (req
     WHERE created_date = ? AND is_active = 1
     ORDER BY name COLLATE NOCASE
   `).all(today);
-  const roles = Array.isArray(req.user.roles) ? req.user.roles : JSON.parse(req.user.roles || '[]');
+  const roles = parseJsonStringArray(req.user.roles);
   const canViewRoster = roles.some((role) => [
     ...CAN_VIEW_TEAM_ROSTER, 'Management', 'GM', 'Dev'
   ].includes(role));
@@ -97,8 +98,10 @@ router.post('/daily/:id/split', authenticateToken, requireRoles(CAN_MANAGE_FIBER
     const splitTeam = db.transaction(() => {
       const original = db.prepare('SELECT * FROM daily_teams WHERE id = ? AND is_active = 1').get(req.params.id);
       if (!original) return { notFound: true };
-      let originalMembers;
-      try { originalMembers = JSON.parse(original.member_ids || '[]'); } catch { return { invalidRoster: true }; }
+      const originalMembers = parseJsonArray(original.member_ids || '[]', null);
+      if (!originalMembers || originalMembers.some((id) => typeof id !== 'string' || !id.trim())) {
+        return { invalidRoster: true };
+      }
       const originalMemberSet = new Set(originalMembers);
       if (detachIds.some((id) => !originalMemberSet.has(id))) return { invalidRoster: true };
 
@@ -147,8 +150,14 @@ router.patch('/daily/:id', authenticateToken, requireRoles(CAN_MANAGE_FIBER), (r
   if (!team) return res.status(404).json({ message: 'Active field team not found.' });
 
   const leaderId = req.body.leader_id === undefined ? team.leader_id : String(req.body.leader_id || '').trim();
+  const storedMemberIds = req.body.member_ids === undefined
+    ? parseJsonArray(team.member_ids || '[]', null)
+    : null;
+  if (req.body.member_ids === undefined && (!storedMemberIds || storedMemberIds.some((id) => typeof id !== 'string' || !id.trim()))) {
+    return res.status(409).json({ message: 'The saved team roster is invalid. Review its members before restructuring the team.' });
+  }
   const memberIds = req.body.member_ids === undefined
-    ? JSON.parse(team.member_ids || '[]')
+    ? storedMemberIds
     : validMemberIds(req.body.member_ids, leaderId);
   if (!leaderId || !memberIds) return res.status(400).json({ message: 'Provide a valid team leader and member list.' });
 

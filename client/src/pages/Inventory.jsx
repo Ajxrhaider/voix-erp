@@ -3,6 +3,7 @@ import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { PackageSearch, Plus, ArrowRightSquare } from 'lucide-react';
+import { parseJsonObjectArray } from '../../../shared/safeJson.js';
 
 export default function Inventory() {
   const { inventory, requisitions, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
@@ -70,7 +71,7 @@ export default function Inventory() {
                   <p className="font-bold text-slate-900 text-sm leading-tight">{req.purpose}</p>
                   {req.work_order_id && <p className="text-xs font-bold text-blue-800 mt-1">Linked WO: {req.work_order_id}</p>}
                   <ul className="erp-readable-list mt-2 text-[11px] sm:text-xs font-mono text-slate-800 bg-slate-50 p-2 rounded w-full overflow-x-auto custom-scrollbar whitespace-nowrap border border-slate-200">
-                    {JSON.parse(req.materials_list || '[]').map((m, i) => <li key={i} className="mb-1 font-bold">• {m.qty}x {m.itemName}</li>)}
+                    {parseJsonObjectArray(req.materials_list).map((m, i) => <li key={i} className="mb-1 font-bold">• {m.qty}x {m.itemName}</li>)}
                   </ul>
                 </div>
                 <div className="flex items-end shrink-0 border-t sm:border-t-0 pt-3 sm:pt-0 mt-1 sm:mt-0">

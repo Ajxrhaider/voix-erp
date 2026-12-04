@@ -8,8 +8,20 @@ import { canEscalateTicket } from '../utils/ticketFilters.js';
 import { addMonthsClamped, getLocalIsoDate } from '../utils/billingDates.js';
 import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, toLocalDateTimeValue } from '../utils/downtime.js';
 import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard } from 'lucide-react';
+import { parseJsonObject, parseJsonObjectArray } from '../../../shared/safeJson.js';
 
 const CC_REPORT_ACCESS_ROLES = ['Customer Service', 'Management', 'GM', 'Dev'];
+
+function reportText(value, fallback = 'N/A') {
+  if (typeof value === 'string' && value.trim()) return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return fallback;
+}
+
+function reportNumber(value) {
+  const number = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : 0;
+}
 
 const blankTicketForm = () => ({
   date_received: getLocalIsoDate(), time_received: '', customer_ip: '', customer_name: '', query_type: '',
@@ -26,6 +38,7 @@ export default function CustomerService() {
   const [closingTicket, setClosingTicket] = useState(null);
   const [reviewingDowntimeTicket, setReviewingDowntimeTicket] = useState(null);
   const [ccReports, setCcReports] = useState([]);
+  const [ccReportsLoading, setCcReportsLoading] = useState(false);
   const [viewingReport, setViewingReport] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
   
@@ -37,6 +50,14 @@ export default function CustomerService() {
     || (ticket.is_full_outage && Number(ticket.downtime_credit_applied_count || 0) < Number(ticket.downtime_record_count || 0)));
   const canViewCustomerCareReports = hasRole(CC_REPORT_ACCESS_ROLES);
   const canOverrideTicketClosure = hasRole(['Management']);
+  const viewingReportDetails = useMemo(() => viewingReport ? ({
+    channels: parseJsonObject(viewingReport.channels_json),
+    interactions: parseJsonObjectArray(viewingReport.interaction_log),
+    ticketing: parseJsonObject(viewingReport.ticketing_json),
+    financial: parseJsonObject(viewingReport.financial_json),
+    social: parseJsonObject(viewingReport.social_json),
+    summary: parseJsonObject(viewingReport.summary_json)
+  }) : null, [viewingReport]);
 
   const [paymentData, setPaymentData] = useState({
     customer_id: '', customer_name: '', date: getLocalIsoDate(), amount: '',
@@ -66,9 +87,12 @@ export default function CustomerService() {
     if (!canViewCustomerCareReports) {
       setCcReports([]);
       setViewingReport(null);
+      setCcReportsLoading(false);
       return undefined;
     }
     let cancelled = false;
+    setCcReportsLoading(true);
+    setErrorMessage('');
     authFetch('/api/tickets/cc-reports')
       .then(async response => {
         const body = await response.json().catch(() => ({}));
@@ -76,7 +100,8 @@ export default function CustomerService() {
         return body;
       })
       .then(reports => { if (!cancelled) setCcReports(Array.isArray(reports) ? reports : []); })
-      .catch(error => { if (!cancelled) setErrorMessage(error.message || 'Could not load report history.'); });
+      .catch(error => { if (!cancelled) setErrorMessage(error.message || 'Could not load report history.'); })
+      .finally(() => { if (!cancelled) setCcReportsLoading(false); });
     return () => { cancelled = true; };
   }, [activeTab, authFetch, canViewCustomerCareReports]);
 
@@ -340,6 +365,49 @@ export default function CustomerService() {
           ))}
           {visibleQueryTickets.length === 0 && <p className="text-slate-600 font-medium p-4 col-span-2">No active queries or pending downtime reviews found.</p>}
         </div>
+      )}
+
+      {activeTab === 'report-history' && canViewCustomerCareReports && (
+        <section aria-label="Archived Customer Care reports" className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
+            <h2 className="text-lg font-bold text-slate-900">Daily Customer Care Reports</h2>
+            <p className="mt-1 text-sm text-slate-600">Open an archived report to review or print its recorded activity.</p>
+          </div>
+          {ccReportsLoading ? (
+            <p role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-sm font-semibold text-slate-600">Loading report archives…</p>
+          ) : ccReports.length === 0 ? (
+            <div className="rounded-xl border-2 border-dashed border-slate-200 bg-white p-6 text-center">
+              <FileText aria-hidden="true" className="mx-auto mb-2 h-8 w-8 text-slate-400" />
+              <p className="font-semibold text-slate-800">No daily reports have been archived yet.</p>
+              <p className="mt-1 text-sm text-slate-600">Reports submitted by Customer Care staff will appear here.</p>
+            </div>
+          ) : (
+            <ul className="erp-readable-list grid grid-cols-1 gap-3 md:grid-cols-2">
+              {ccReports.map((report, index) => {
+                const representative = reportText(report.fullname, 'Unknown representative');
+                const reportDate = String(report.report_date || 'Date unavailable');
+                return (
+                  <li key={report.id || `${reportDate}-${index}`}>
+                    <article className="flex h-full flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
+                      <div>
+                        <h3 className="font-bold text-slate-900">{reportDate}</h3>
+                        <p className="mt-1 text-sm text-slate-700">Representative: <span className="font-semibold">{representative}</span></p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`View report for ${representative} on ${reportDate}`}
+                        onClick={() => setViewingReport(report)}
+                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-bold text-white transition hover:bg-slate-700"
+                      >
+                        <FileText aria-hidden="true" className="h-4 w-4" /> View report
+                      </button>
+                    </article>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       )}
 
       {reviewingDowntimeTicket && <DowntimeCreditReviewModal
@@ -690,11 +758,11 @@ export default function CustomerService() {
                     </thead>
                     <tbody className="text-slate-900">
                       {['phone', 'whatsapp', 'email', 'in_person'].map(ch => {
-                        const parsedChannels = JSON.parse(viewingReport.channels_json || '{}');
+                        const parsedChannels = viewingReportDetails.channels;
                         const data = parsedChannels[ch] || { success: 0, pending: 0 };
                         // Fallback for older data that only had a single number per channel
-                        const success = typeof data === 'object' ? data.success || 0 : data || 0;
-                        const pending = typeof data === 'object' ? data.pending || 0 : 0;
+                        const success = typeof data === 'object' ? reportNumber(data.success) : reportNumber(data);
+                        const pending = typeof data === 'object' ? reportNumber(data.pending) : 0;
                         
                         return (
                           <tr key={ch}>
@@ -726,18 +794,18 @@ export default function CustomerService() {
                       </tr>
                     </thead>
                     <tbody className="text-slate-900">
-                      {JSON.parse(viewingReport.interaction_log || '[]').map((log, i) => (
+                      {viewingReportDetails.interactions.map((log, i) => (
                         <tr key={i}>
                           <td className="border border-slate-400 p-2 text-center font-bold">{i + 1}</td>
-                          <td className="border border-slate-400 p-2 font-mono font-bold text-blue-800">{log.account_id}</td>
-                          <td className="border border-slate-400 p-2 uppercase">{log.issue}</td>
-                          <td className="border border-slate-400 p-2 text-center font-bold">{log.recorded_in}</td>
-                          <td className="border border-slate-400 p-2 text-center font-bold">{log.profile_updated}</td>
-                          <td className="border border-slate-400 p-2 text-center font-bold">{log.vncl_updated}</td>
-                          <td className="border border-slate-400 p-2 text-center font-bold">{log.status}</td>
+                          <td className="border border-slate-400 p-2 font-mono font-bold text-blue-800">{reportText(log.account_id, '')}</td>
+                          <td className="border border-slate-400 p-2 uppercase">{reportText(log.issue, '')}</td>
+                          <td className="border border-slate-400 p-2 text-center font-bold">{reportText(log.recorded_in, '')}</td>
+                          <td className="border border-slate-400 p-2 text-center font-bold">{reportText(log.profile_updated, '')}</td>
+                          <td className="border border-slate-400 p-2 text-center font-bold">{reportText(log.vncl_updated, '')}</td>
+                          <td className="border border-slate-400 p-2 text-center font-bold">{reportText(log.status, '')}</td>
                         </tr>
                       ))}
-                      {JSON.parse(viewingReport.interaction_log || '[]').length === 0 && <tr><td colSpan="7" className="border border-slate-400 p-4 text-center font-medium">No individual interactions logged.</td></tr>}
+                      {viewingReportDetails.interactions.length === 0 && <tr><td colSpan="7" className="border border-slate-400 p-4 text-center font-medium">No individual interactions logged.</td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -747,19 +815,19 @@ export default function CustomerService() {
                 <div>
                   <h3 className="font-bold text-lg border-b border-slate-300 pb-1 mb-3">3. Ticketing & Issue Tracking</h3>
                   <ul className="erp-readable-list space-y-1.5 text-sm">
-                    <li><span className="font-bold">New Tickets Raised:</span> {JSON.parse(viewingReport.ticketing_json || '{}').new || 0}</li>
-                    <li><span className="font-bold">Tickets Resolved:</span> {JSON.parse(viewingReport.ticketing_json || '{}').resolved || 0}</li>
-                    <li><span className="font-bold">Escalated to Technical/Billing:</span> {JSON.parse(viewingReport.ticketing_json || '{}').escalated || 0}</li>
-                    <li className="pt-2"><span className="font-bold">Top 3 Issue Categories:</span> <br/><span className="uppercase text-slate-700">{JSON.parse(viewingReport.ticketing_json || '{}').top_issues || 'N/A'}</span></li>
+                    <li><span className="font-bold">New Tickets Raised:</span> {reportNumber(viewingReportDetails.ticketing.new)}</li>
+                    <li><span className="font-bold">Tickets Resolved:</span> {reportNumber(viewingReportDetails.ticketing.resolved)}</li>
+                    <li><span className="font-bold">Escalated to Technical/Billing:</span> {reportNumber(viewingReportDetails.ticketing.escalated)}</li>
+                    <li className="pt-2"><span className="font-bold">Top 3 Issue Categories:</span> <br/><span className="uppercase text-slate-700">{reportText(viewingReportDetails.ticketing.top_issues)}</span></li>
                   </ul>
                 </div>
                 <div>
                   <h3 className="font-bold text-lg border-b border-slate-300 pb-1 mb-3">4. Financial Transactions</h3>
                   <ul className="erp-readable-list space-y-1.5 text-sm">
-                    <li><span className="font-bold">Total Payments Received:</span> {JSON.parse(viewingReport.financial_json || '{}').received || 0}</li>
-                    <li><span className="font-bold">Total Value Documented:</span> ₦{Number(JSON.parse(viewingReport.financial_json || '{}').value || 0).toLocaleString()}</li>
-                    <li className="pt-2"><span className="font-bold">Payment Methods Used:</span> <br/><span className="uppercase text-slate-700">{JSON.parse(viewingReport.financial_json || '{}').methods || 'N/A'}</span></li>
-                    <li className="pt-2"><span className="font-bold text-red-800">Discrepancies/Failed Attempts:</span> <br/><span className="uppercase text-red-700 font-bold">{JSON.parse(viewingReport.financial_json || '{}').discrepancies || 'NONE'}</span></li>
+                    <li><span className="font-bold">Total Payments Received:</span> {reportNumber(viewingReportDetails.financial.received)}</li>
+                    <li><span className="font-bold">Total Value Documented:</span> ₦{reportNumber(viewingReportDetails.financial.value).toLocaleString()}</li>
+                    <li className="pt-2"><span className="font-bold">Payment Methods Used:</span> <br/><span className="uppercase text-slate-700">{reportText(viewingReportDetails.financial.methods)}</span></li>
+                    <li className="pt-2"><span className="font-bold text-red-800">Discrepancies/Failed Attempts:</span> <br/><span className="uppercase text-red-700 font-bold">{reportText(viewingReportDetails.financial.discrepancies, 'NONE')}</span></li>
                   </ul>
                 </div>
               </div>
@@ -767,17 +835,17 @@ export default function CustomerService() {
               <div className="mb-6 text-slate-900">
                 <h3 className="font-bold text-lg border-b border-slate-300 pb-1 mb-3">5. Social Media Engagement</h3>
                 <ul className="erp-readable-list space-y-1 text-sm">
-                  <li><span className="font-bold">How many social media posts:</span> {JSON.parse(viewingReport.social_json || '{}').posts || 0}</li>
-                  <li><span className="font-bold">Comments/Public Replies:</span> {JSON.parse(viewingReport.social_json || '{}').replies || 0}</li>
-                  <li><span className="font-bold">How many likes and followers:</span> {JSON.parse(viewingReport.social_json || '{}').followers || 0}</li>
-                  <li className="pt-2"><span className="font-bold">List platforms:</span> <br/><span className="text-slate-700">{JSON.parse(viewingReport.social_json || '{}').platforms || 'N/A'}</span></li>
+                  <li><span className="font-bold">How many social media posts:</span> {reportNumber(viewingReportDetails.social.posts)}</li>
+                  <li><span className="font-bold">Comments/Public Replies:</span> {reportNumber(viewingReportDetails.social.replies)}</li>
+                  <li><span className="font-bold">How many likes and followers:</span> {reportNumber(viewingReportDetails.social.followers)}</li>
+                  <li className="pt-2"><span className="font-bold">List platforms:</span> <br/><span className="text-slate-700">{reportText(viewingReportDetails.social.platforms)}</span></li>
                 </ul>
               </div>
 
               <div className="mb-6 bg-slate-100 p-5 border border-slate-300 text-slate-900 rounded-lg">
                 <h3 className="font-bold text-lg border-b border-slate-300 pb-2 mb-3">6. Summary & Observations</h3>
-                <p className="mb-4"><span className="font-bold block mb-1">Key Highlights:</span> <span className="uppercase text-slate-800 leading-relaxed block">{JSON.parse(viewingReport.summary_json || '{}').highlights || 'N/A'}</span></p>
-                <p><span className="font-bold block mb-1">Action Items for Tomorrow:</span> <span className="uppercase text-slate-800 leading-relaxed block">{JSON.parse(viewingReport.summary_json || '{}').action_items || 'N/A'}</span></p>
+                <p className="mb-4"><span className="font-bold block mb-1">Key Highlights:</span> <span className="uppercase text-slate-800 leading-relaxed block">{reportText(viewingReportDetails.summary.highlights)}</span></p>
+                <p><span className="font-bold block mb-1">Action Items for Tomorrow:</span> <span className="uppercase text-slate-800 leading-relaxed block">{reportText(viewingReportDetails.summary.action_items)}</span></p>
               </div>
 
               <div className="mt-16 pt-8 border-t-2 border-slate-800 text-center font-bold text-slate-900">

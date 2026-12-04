@@ -6,7 +6,7 @@ import Fiber from './Fiber.jsx';
 
 afterEach(() => cleanup());
 
-function renderFiber(roles) {
+function renderFiber(roles, teams = []) {
   const authFetch = vi.fn(async () => ({
     ok: true,
     status: 200,
@@ -23,7 +23,7 @@ function renderFiber(roles) {
     }]
   }));
   const contextValue = {
-    teams: [],
+    teams,
     staff: [],
     workOrders: [],
     inventory: [],
@@ -59,5 +59,18 @@ describe('Fiber restoration report access', () => {
     expect(screen.getByText('WO-UI-001')).toBeTruthy();
     expect(screen.getByText('Damaged fiber joint')).toBeTruthy();
     expect(screen.getByText('Re-spliced and sealed the joint.')).toBeTruthy();
+  });
+
+  it('renders a field team with malformed roster JSON without crashing', () => {
+    renderFiber(['Fiber'], [{
+      id: 'TEAM-UI-MALFORMED',
+      name: 'Synthetic Fiber Team',
+      leader_id: 'EMP-UI-LEAD',
+      member_ids: '{broken',
+      assigned_vehicle: 'Synthetic Van'
+    }]);
+
+    expect(screen.getByText('Synthetic Fiber Team')).toBeTruthy();
+    expect(screen.getByText(/EMP-UI-LEAD \(Lead\)/)).toBeTruthy();
   });
 });

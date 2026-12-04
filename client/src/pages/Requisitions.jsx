@@ -3,6 +3,7 @@ import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { FileSignature, Plus, CheckCircle, Clock, PackagePlus, Trash2, XCircle } from 'lucide-react';
+import { parseJsonObjectArray } from '../../../shared/safeJson.js';
 
 export default function Requisitions() {
   const { requisitions, inventory, workOrders, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
@@ -134,7 +135,7 @@ export default function Requisitions() {
                 
                 {req.type === 'Materials' && (
                   <div className="erp-readable-list mt-2 bg-slate-50 p-2 sm:p-2.5 rounded-lg text-[11px] sm:text-xs font-mono text-slate-900 border border-slate-200 overflow-x-auto custom-scrollbar w-full whitespace-nowrap">
-                    {JSON.parse(req.materials_list || '[]').map((m, i) => <span key={i} className="mr-3 inline-block font-bold bg-white px-2 py-1 rounded border border-slate-200 shadow-sm text-slate-900">• {m.qty}x {m.itemName}</span>)}
+                    {parseJsonObjectArray(req.materials_list).map((m, i) => <span key={i} className="mr-3 inline-block font-bold bg-white px-2 py-1 rounded border border-slate-200 shadow-sm text-slate-900">• {m.qty}x {m.itemName}</span>)}
                   </div>
                 )}
               </div>

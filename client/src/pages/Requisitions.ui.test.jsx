@@ -7,16 +7,16 @@ import Requisitions from './Requisitions.jsx';
 
 afterEach(() => cleanup());
 
-function renderRequisitions(roles, amount) {
+function renderRequisitions(roles, amount, materialsList = '[]', type = 'Cash') {
   const contextValue = {
     requisitions: [{
       id: 'REQ-UI-001',
-      type: 'Cash',
+      type,
       requested_by: 'EMP-UI-REQUESTER',
       department: 'Operations',
       purpose: 'Synthetic cash request',
       ...(amount === undefined ? {} : { amount }),
-      materials_list: '[]',
+      materials_list: materialsList,
       approval_stage: 'Pending Accounting',
       work_order_id: null
     }],
@@ -51,5 +51,12 @@ describe('requisition amount projection', () => {
 
     expect(screen.getByText('₦123,456.75')).toBeTruthy();
     expect(screen.queryByText('Amount restricted')).toBeNull();
+  });
+
+  it('renders a materials requisition with a safe empty list when stored JSON is malformed', () => {
+    renderRequisitions(['Sales'], undefined, '{broken', 'Materials');
+
+    expect(screen.getByText('REQ-UI-001')).toBeTruthy();
+    expect(screen.getByText('Synthetic cash request')).toBeTruthy();
   });
 });

@@ -43,14 +43,7 @@ export function syncUpcomingPaymentNotifications(io) {
   const lastNoticeIso = lastNoticeDate.toISOString().slice(0, 10);
 
   const recipients = db.prepare('SELECT id, roles FROM users WHERE is_active = 1').all()
-    .filter((staff) => {
-      try {
-        const roles = Array.isArray(staff.roles) ? staff.roles : JSON.parse(staff.roles || '[]');
-        return roles.some((role) => REMINDER_ROLES.has(role));
-      } catch {
-        return false;
-      }
-    });
+    .filter((staff) => normalizeRoles(staff.roles).some((role) => REMINDER_ROLES.has(role)));
 
   if (recipients.length === 0) return 0;
 

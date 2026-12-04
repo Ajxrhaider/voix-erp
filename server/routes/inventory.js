@@ -3,6 +3,7 @@ import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
+import { parseJsonArray, parseJsonStringArray } from '../../shared/safeJson.js';
 
 const router = express.Router();
 const ERP_READ_ROLES = [
@@ -21,12 +22,7 @@ const APPROVAL_ROLES = {
 };
 
 function userRoles(user) {
-  if (Array.isArray(user?.roles)) return user.roles;
-  try {
-    return JSON.parse(user?.roles || '[]');
-  } catch {
-    return [];
-  }
+  return parseJsonStringArray(user?.roles);
 }
 
 function canApproveStage(user, stage) {
@@ -285,8 +281,21 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
         message = 'GM approved. The materials request is pending Inventory issuance.';
         if (requester?.email) notification = { to: requester.email, subject: 'Requisition Approved', body: `Your Materials Requisition ${requisition.id} has been approved and is pending Inventory issuance.` };
       } else if (currentStage === 'Pending Inventory') {
-        const materials = parseMaterials(JSON.parse(requisition.materials_list || '[]'));
+        const materials = parseMaterials(parseJsonArray(requisition.materials_list || '[]', null));
         if (!materials) return { conflict: true, detail: 'The materials list is empty or invalid.' };
+
+        const workOrder = requisition.work_order_id
+          ? db.prepare('SELECT assigned_materials, team_id FROM work_orders WHERE id = ?').get(requisition.work_order_id)
+          : null;
+        if (requisition.work_order_id && !workOrder) {
+          return { conflict: true, detail: 'The linked work order no longer exists.' };
+        }
+        const assigned = workOrder
+          ? parseJsonArray(workOrder.assigned_materials || '[]', null)
+          : null;
+        if (workOrder && (!assigned || (assigned.length > 0 && !parseMaterials(assigned)))) {
+          return { conflict: true, detail: 'The linked work order has invalid issued-material data.' };
+        }
 
         const quantities = new Map();
         for (const material of materials) quantities.set(material.itemId, (quantities.get(material.itemId) || 0) + material.qty);
@@ -303,11 +312,7 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
             .run(item.quantity, item.id);
         }
 
-        const workOrder = requisition.work_order_id
-          ? db.prepare('SELECT assigned_materials, team_id FROM work_orders WHERE id = ?').get(requisition.work_order_id)
-          : null;
         if (workOrder) {
-          const assigned = JSON.parse(workOrder.assigned_materials || '[]');
           assigned.push(...materials);
           db.prepare('UPDATE work_orders SET assigned_materials = ? WHERE id = ?')
             .run(JSON.stringify(assigned), requisition.work_order_id);

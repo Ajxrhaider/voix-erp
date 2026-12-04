@@ -8,6 +8,7 @@ import {
   SESSION_ACTIVITY_STORAGE_KEY,
   SESSION_ACTIVITY_SYNC_INTERVAL_MS
 } from '../utils/sessionTimeout.js';
+import { parseJsonObject, parseJsonStringArray } from '../../../shared/safeJson.js';
 
 export const AppContext = createContext();
 
@@ -27,6 +28,16 @@ const ERP_OPERATIONAL_READ_ROLES = [
 ];
 const EXECUTIVE_SUMMARY_ROLES = ['Accounting', 'HR'];
 
+function normalizeUserData(value) {
+  const parsedUser = parseJsonObject(value, null);
+  if (!parsedUser) return null;
+  const roles = parseJsonStringArray(parsedUser.roles);
+  const legacyRole = typeof parsedUser.role === 'string' && parsedUser.role.trim()
+    ? [parsedUser.role]
+    : [];
+  return { ...parsedUser, roles: roles.length ? roles : legacyRole };
+}
+
 function clearStoredSession() {
   localStorage.removeItem('token');
   localStorage.removeItem('user');
@@ -36,12 +47,7 @@ function clearStoredSession() {
 function loadStoredSession() {
   const sessionToken = localStorage.getItem('token') || '';
   const lastActivityAt = Number(localStorage.getItem(SESSION_ACTIVITY_STORAGE_KEY));
-  let sessionUser = null;
-  try {
-    sessionUser = JSON.parse(localStorage.getItem('user') || 'null');
-  } catch {
-    sessionUser = null;
-  }
+  const sessionUser = normalizeUserData(localStorage.getItem('user'));
 
   if (!sessionToken || !sessionUser || isSessionIdle(lastActivityAt)) {
     clearStoredSession();
@@ -149,9 +155,7 @@ export function AppProvider({ children }) {
   }, [clearCachedData]);
 
   const login = useCallback((sessionToken, userData) => {
-    const normalizedUser = { ...userData };
-    if (typeof normalizedUser.roles === 'string') normalizedUser.roles = JSON.parse(normalizedUser.roles);
-    if (!normalizedUser.roles && normalizedUser.role) normalizedUser.roles = [normalizedUser.role];
+    const normalizedUser = normalizeUserData(userData) || {};
 
     const now = Date.now();
     localStorage.setItem('token', sessionToken);
@@ -413,7 +417,7 @@ export function AppProvider({ children }) {
             lastServerActivitySyncAtRef.current = activityAt;
           }
           try {
-            const nextUser = JSON.parse(localStorage.getItem('user') || 'null');
+            const nextUser = normalizeUserData(localStorage.getItem('user'));
             if (!nextUser) throw new Error('missing user');
             setUser(nextUser);
           } catch {
@@ -426,8 +430,9 @@ export function AppProvider({ children }) {
 
       if (event.key === 'user' && event.newValue && tokenRef.current) {
         try {
-          const nextUser = JSON.parse(event.newValue);
-          const nextAccessKey = `${tokenRef.current}:${(Array.isArray(nextUser?.roles) ? nextUser.roles : []).slice().sort().join(',')}`;
+          const nextUser = normalizeUserData(event.newValue);
+          if (!nextUser) throw new Error('missing user');
+          const nextAccessKey = `${tokenRef.current}:${nextUser.roles.slice().sort().join(',')}`;
           if (nextAccessKey !== lastDataAccessKeyRef.current) {
             dataAccessGenerationRef.current += 1;
             clearCachedData();

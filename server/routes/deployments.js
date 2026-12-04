@@ -2,6 +2,7 @@ import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
+import { parseJsonStringArray } from '../../shared/safeJson.js';
 
 const router = express.Router();
 const CAN_VIEW_DEPLOYMENTS = ['Sales', 'NOC', 'HOD NOC', 'Fiber', 'HOD Fiber', 'Management', 'GM', 'Dev'];
@@ -29,7 +30,7 @@ function emitChange(req) {
 
 router.get('/', authenticateToken, requireRoles(CAN_VIEW_DEPLOYMENTS), (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
-  const userRoles = Array.isArray(req.user.roles) ? req.user.roles : JSON.parse(req.user.roles || '[]');
+  const userRoles = parseJsonStringArray(req.user.roles);
   const canViewFinancialFields = userRoles.some((role) => CAN_VIEW_DEPLOYMENT_FINANCIAL_FIELDS.includes(role));
   const query = canViewFinancialFields
     ? `

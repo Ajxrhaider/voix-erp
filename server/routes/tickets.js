@@ -3,6 +3,7 @@ import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
+import { parseJsonStringArray } from '../../shared/safeJson.js';
 import { syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
 import {
   getCustomerGroupPath,
@@ -266,9 +267,7 @@ router.post('/:id/convert-to-work-order', authenticateToken, requireRoles(CAN_DI
   if (result.conflict) return res.status(409).json({ message: result.message });
   if (result.alreadyDispatched) return res.json({ id: result.id, message: 'A work order already exists for this ticket.' });
 
-  const members = (() => {
-    try { return JSON.parse(result.team.member_ids || '[]'); } catch { return []; }
-  })();
+  const members = parseJsonStringArray(result.team.member_ids);
   const staffIds = [...new Set([result.team.leader_id, ...members].filter(Boolean))];
   if (staffIds.length > 0) {
     const staff = db.prepare(`SELECT id, email FROM users WHERE id IN (${staffIds.map(() => '?').join(',')})`).all(...staffIds);
@@ -388,12 +387,7 @@ router.patch('/:id/close', authenticateToken, requireRoles(CAN_CLOSE_TICKETS), (
 
   const currentStatus = String(ticket.status || '').trim().toLowerCase();
   if (currentStatus === 'closed') return res.status(409).json({ message: 'Closed tickets cannot be edited.' });
-  let userRoles = [];
-  try {
-    userRoles = Array.isArray(req.user.roles) ? req.user.roles : JSON.parse(req.user.roles || '[]');
-  } catch {
-    userRoles = [];
-  }
+  const userRoles = parseJsonStringArray(req.user.roles);
   const canOverrideTicketStatus = userRoles.some((role) => TICKET_STATUS_OVERRIDE_ROLES.has(role));
   if (!canOverrideTicketStatus && (currentStatus !== 'resolved' || requestedStatus !== 'Closed')) {
     return res.status(403).json({ message: 'Customer Service and NOC can close resolved tickets; management is required to resolve an open ticket.' });

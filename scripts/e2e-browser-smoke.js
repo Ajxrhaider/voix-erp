@@ -268,7 +268,7 @@ async function main() {
     page.on('pageerror', (error) => pageErrors.push(error.message));
 
     await page.goto(`${clientOrigin}/login`, { waitUntil: 'domcontentloaded' });
-    await page.locator('input[placeholder="e.g. admin"]').fill('admin');
+    await page.getByLabel('Username').fill('admin');
     await page.locator('input[type="password"]').fill(testPassword);
     await page.getByRole('button', { name: 'Sign In' }).click();
     await page.waitForURL(`${clientOrigin}/`, { timeout: 30000 });
