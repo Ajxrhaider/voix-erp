@@ -583,6 +583,9 @@ const migrateSpreadsheetColumns = () => {
     CREATE INDEX IF NOT EXISTS idx_deployments_customer_id ON deployments(customer_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_user_unread_created
       ON notifications(user_id, is_read, created_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_notifications_unread_payment_due
+      ON notifications(reference_id, user_id, dedupe_key)
+      WHERE type = 'Payment Due' AND is_read = 0;
     CREATE INDEX IF NOT EXISTS idx_payment_webhook_customer_date
       ON payment_webhook_events(customer_id, processed_at);
     CREATE INDEX IF NOT EXISTS idx_payment_webhook_receipt_retry

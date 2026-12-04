@@ -120,3 +120,69 @@ test('sends due-soon, due-today, and overdue notices once to active payment-remi
   assert.equal(db.prepare('SELECT count(*) AS count FROM notifications').get().count, 15);
   assert.deepEqual(emittedEvents, ['erp-data-changed']);
 });
+
+test('reconciles stale unread due notices while retaining already-read history', () => {
+  const userId = 'EMP-REM-RECONCILE';
+  const customerId = 'CUST-REM-RECONCILE';
+  const readCustomerId = 'CUST-REM-RECONCILE-READ';
+  const insertUser = db.prepare(`
+    INSERT INTO users (id, username, password, fullname, roles, is_active)
+    VALUES (?, ?, 'synthetic-test-hash', ?, ?, 1)
+  `);
+  const insertCustomer = db.prepare(`
+    INSERT INTO customers (id, voix_no, name, next_due_date, status)
+    VALUES (?, ?, ?, ?, 'Active')
+  `);
+  insertUser.run(userId, 'reminder.reconcile', 'Synthetic Reminder Reconciliation', JSON.stringify(['Accounting']));
+  insertCustomer.run(customerId, 'VN-REM-RECONCILE', 'Rescheduled Co', dateOffset(2));
+  insertCustomer.run(readCustomerId, 'VN-REM-RECONCILE-READ', 'Read Reminder Co', dateOffset(3));
+
+  const emittedEvents = [];
+  const io = { emit: (event) => emittedEvents.push(event) };
+  try {
+    syncUpcomingPaymentNotifications(io);
+    assert.equal(db.prepare(`
+      SELECT count(*) AS count FROM notifications
+      WHERE user_id = ? AND reference_id IN (?, ?) AND type = 'Payment Due'
+    `).get(userId, customerId, readCustomerId).count, 2);
+    const readNotice = db.prepare(`
+      SELECT id FROM notifications WHERE user_id = ? AND reference_id = ? AND type = 'Payment Due'
+    `).get(userId, readCustomerId);
+    assert.ok(readNotice);
+    db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ?').run(readNotice.id);
+
+    db.prepare('UPDATE customers SET next_due_date = ? WHERE id = ?').run(dateOffset(20), customerId);
+    db.prepare("UPDATE customers SET status = 'Inactive' WHERE id = ?").run(readCustomerId);
+    syncUpcomingPaymentNotifications(io);
+    assert.equal(db.prepare('SELECT count(*) AS count FROM notifications WHERE user_id = ? AND reference_id = ?').get(userId, customerId).count, 0,
+      'an unread alert is removed when the due date moves outside the reminder window');
+    assert.equal(db.prepare('SELECT is_read FROM notifications WHERE id = ?').get(readNotice.id).is_read, 1,
+      'already-read reminders are retained as history');
+
+    const rescheduledDate = dateOffset(3);
+    db.prepare('UPDATE customers SET next_due_date = ? WHERE id = ?').run(rescheduledDate, customerId);
+    syncUpcomingPaymentNotifications(io);
+    const rescheduled = db.prepare(`
+      SELECT dedupe_key, message FROM notifications WHERE user_id = ? AND reference_id = ? AND is_read = 0
+    `).get(userId, customerId);
+    assert.equal(rescheduled.dedupe_key, `payment-due:${customerId}:${rescheduledDate}:${userId}`);
+    assert.match(rescheduled.message, new RegExp(rescheduledDate));
+
+    db.prepare("UPDATE customers SET status = 'Inactive' WHERE id = ?").run(customerId);
+    syncUpcomingPaymentNotifications(io);
+    assert.equal(db.prepare('SELECT count(*) AS count FROM notifications WHERE user_id = ? AND reference_id = ? AND is_read = 0').get(userId, customerId).count, 0,
+      'an unread alert is removed when the customer is no longer active');
+
+    db.prepare("UPDATE customers SET status = 'Active' WHERE id = ?").run(customerId);
+    syncUpcomingPaymentNotifications(io);
+    db.prepare('UPDATE users SET roles = ? WHERE id = ?').run(JSON.stringify(['Sales']), userId);
+    syncUpcomingPaymentNotifications(io);
+    assert.equal(db.prepare('SELECT count(*) AS count FROM notifications WHERE user_id = ? AND reference_id = ? AND is_read = 0').get(userId, customerId).count, 0,
+      'an unread alert is removed when the user no longer has a reminder role');
+    assert.equal(emittedEvents.length, 6, 'every insert or stale-alert cleanup notifies connected clients');
+  } finally {
+    db.prepare('DELETE FROM notifications WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM customers WHERE id IN (?, ?)').run(customerId, readCustomerId);
+    db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  }
+});
