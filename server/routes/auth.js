@@ -6,6 +6,7 @@ import db, { generateId } from '../db.js';
 import { canViewCustomerPaymentNotifications, syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
 import { writeAuditLog } from '../services/auditLog.js';
 import { createLoginRateLimiter, loginRateLimiter } from '../middleware/loginRateLimit.js';
+import { emitSessionRevoked } from '../middleware/socketAuthentication.js';
 import { validateNewPassword } from '../utils/passwordPolicy.js';
 
 const router = express.Router();
@@ -36,6 +37,52 @@ function canManagePrivilegedStaffRoles(user) {
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'voix_erp_dev_secret_key_2026');
 if (!JWT_SECRET) throw new Error('JWT_SECRET must be set before starting the API in production.');
 
+export function validateActiveSessionToken(token, now = Date.now()) {
+  if (typeof token !== 'string' || token.length === 0 || token.length > 4096) {
+    return { valid: false, reason: 'invalid' };
+  }
+
+  let claims;
+  try {
+    claims = jwt.verify(token, JWT_SECRET);
+  } catch {
+    return { valid: false, reason: 'invalid' };
+  }
+  if (!claims || typeof claims !== 'object' || Array.isArray(claims)) {
+    return { valid: false, reason: 'invalid' };
+  }
+  if (typeof claims.id !== 'string' || !claims.id
+    || typeof claims.sid !== 'string' || !claims.sid) {
+    return { valid: false, reason: 'missing_session', claims };
+  }
+
+  let session;
+  try {
+    session = db.prepare(`
+      SELECT id, user_id, last_activity_ms, revoked_at
+      FROM user_sessions
+      WHERE id = ? AND user_id = ?
+    `).get(claims.sid, claims.id);
+  } catch (error) {
+    return { valid: false, reason: 'unavailable', error };
+  }
+
+  if (!session || session.revoked_at) return { valid: false, reason: 'revoked', claims };
+
+  const lastActivity = Number(session.last_activity_ms);
+  if (!Number.isFinite(lastActivity) || lastActivity <= 0 || now - lastActivity >= SESSION_IDLE_TIMEOUT_MS) {
+    try {
+      db.prepare('UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND revoked_at IS NULL')
+        .run(session.id);
+    } catch (error) {
+      return { valid: false, reason: 'unavailable', error };
+    }
+    return { valid: false, reason: 'expired', claims };
+  }
+
+  return { valid: true, claims };
+}
+
 const passwordChangeRateLimiter = createLoginRateLimiter({
   maxAttemptsPerAccount: 5,
   message: 'Too many password-change attempts. Try again shortly.',
@@ -48,32 +95,22 @@ const passwordChangeRateLimiter = createLoginRateLimiter({
 
 export const authenticateToken = (req, res, next) => {
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+  const token = typeof authHeader === 'string' ? authHeader.split(' ')[1] : '';
   if (!token) return res.status(401).json({ message: 'Authentication required' });
 
-  jwt.verify(token, JWT_SECRET, (err, decoded) => {
-    if (err) return res.status(401).json({ message: 'Session expired or invalid' });
-    if (!decoded.sid) return res.status(401).json({ message: 'Session expired. Please sign in again.' });
-
-    const session = db.prepare(`
-      SELECT id, user_id, last_activity_ms, revoked_at
-      FROM user_sessions
-      WHERE id = ? AND user_id = ?
-    `).get(decoded.sid, decoded.id);
-    if (!session || session.revoked_at) {
-      return res.status(401).json({ message: 'Session expired. Please sign in again.' });
-    }
-
-    const lastActivity = Number(session.last_activity_ms);
-    if (!Number.isFinite(lastActivity) || lastActivity <= 0 || Date.now() - lastActivity >= SESSION_IDLE_TIMEOUT_MS) {
-      db.prepare('UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND revoked_at IS NULL')
-        .run(session.id);
+  const validation = validateActiveSessionToken(token);
+  if (!validation.valid) {
+    if (validation.reason === 'unavailable') return next(validation.error);
+    if (validation.reason === 'expired') {
+      emitSessionRevoked(req.io, [validation.claims?.sid]);
       return res.status(401).json({ message: 'Your session expired after 10 minutes of inactivity. Please sign in again.' });
     }
+    if (validation.reason === 'invalid') return res.status(401).json({ message: 'Session expired or invalid' });
+    return res.status(401).json({ message: 'Session expired. Please sign in again.' });
+  }
 
-    req.user = decoded;
-    next();
-  });
+  req.user = validation.claims;
+  return next();
 };
 
 export const requireRoles = (allowedRoles = []) => {
@@ -148,10 +185,11 @@ router.post('/activity', authenticateToken, (req, res) => {
 });
 
 router.post('/logout', authenticateToken, (req, res) => {
-  db.prepare(`
+  const result = db.prepare(`
     UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP
     WHERE id = ? AND user_id = ? AND revoked_at IS NULL
   `).run(req.user.sid, req.user.id);
+  if (result.changes > 0) emitSessionRevoked(req.io, [req.user.sid]);
   res.json({ message: 'Signed out.' });
 });
 
@@ -230,18 +268,24 @@ router.patch('/staff/:id/role', authenticateToken, requireRoles(['GM', 'HR', 'Ma
     const roleChanged = roleSignature(currentRoles) !== roleSignature(nextRoles);
     db.prepare('UPDATE users SET roles = ?, department = COALESCE(?, department) WHERE id = ?')
       .run(JSON.stringify(nextRoles), department, target.id);
+    let revokedSessionIds = [];
     if (roleChanged) {
+      revokedSessionIds = db.prepare(`
+        SELECT id FROM user_sessions
+        WHERE user_id = ? AND revoked_at IS NULL
+      `).all(target.id).map((session) => session.id);
       db.prepare(`
         UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP
         WHERE user_id = ? AND revoked_at IS NULL
       `).run(target.id);
     }
-    return { roleChanged };
+    return { roleChanged, revokedSessionIds };
   });
 
   const result = updateRole();
   if (result.notFound) return res.status(404).json({ message: 'Staff account not found.' });
   if (result.forbidden) return res.status(403).json({ message: 'Only management roles can assign or edit privileged staff roles.' });
+  emitSessionRevoked(req.io, result.revokedSessionIds);
   req.io?.emit('erp-data-changed');
   return res.json({ message: 'Roles updated.' });
 });
@@ -320,6 +364,10 @@ router.post('/change-password', authenticateToken, passwordChangeRateLimiter.mid
       `).run(passwordHash, req.user.id, user.password);
       if (updatePassword.changes === 0) return { status: 'credentials_changed' };
 
+      const revokedSessionIds = db.prepare(`
+        SELECT id FROM user_sessions
+        WHERE user_id = ? AND id <> ? AND revoked_at IS NULL
+      `).all(req.user.id, req.user.sid).map((session) => session.id);
       const revokedSessions = db.prepare(`
         UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP
         WHERE user_id = ? AND id <> ? AND revoked_at IS NULL
@@ -337,7 +385,7 @@ router.post('/change-password', authenticateToken, passwordChangeRateLimiter.mid
         action: 'password_changed',
         newValue: { otherSessionsRevoked: revokedSessions }
       });
-      return { status: 'changed', revokedSessions };
+      return { status: 'changed', revokedSessions, revokedSessionIds };
     });
 
     const result = changePassword.immediate();
@@ -349,6 +397,7 @@ router.post('/change-password', authenticateToken, passwordChangeRateLimiter.mid
     }
 
     passwordChangeRateLimiter.clearAttempts(req);
+    emitSessionRevoked(req.io, result.revokedSessionIds);
     return res.json({
       message: 'Password updated. Other active sessions have been signed out.',
       otherSessionsRevoked: result.revokedSessions
