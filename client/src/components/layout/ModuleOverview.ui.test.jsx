@@ -56,6 +56,22 @@ describe('module page guide', () => {
     expect(screen.getByRole('link', { name: /Requisitions/ })).toBeTruthy();
   });
 
+  it('counts low stock from the safe server signal when alert thresholds are hidden', () => {
+    renderOverview({
+      pathname: '/inventory',
+      roles: ['Sales'],
+      inventory: [
+        { id: 'INV-LOW-SIGNAL', item_name: 'Synthetic Low Stock Item', qty: 1, is_low_stock: 1 },
+        { id: 'INV-HEALTHY-SIGNAL', item_name: 'Synthetic Healthy Item', qty: 20, is_low_stock: 0 }
+      ]
+    });
+
+    expect(screen.getByText('Tracked items')).toBeTruthy();
+    expect(screen.getByText('Low-stock alerts')).toBeTruthy();
+    expect(screen.getByText('2')).toBeTruthy();
+    expect(screen.getByText('1')).toBeTruthy();
+  });
+
   it('lets users collapse and reopen the overview without affecting the page', () => {
     renderOverview({ pathname: '/noc', roles: ['NOC'] });
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
 import Deployments from './Deployments.jsx';
 
@@ -31,13 +31,14 @@ const pendingDeployment = {
   status: 'Awaiting Splicing'
 };
 
-function renderDeploymentsForRole(role) {
+function renderDeploymentsForRole(role, { customers = [], authFetch = vi.fn(async () => ({ ok: true, json: async () => ({ id: 'DEP-UI-CREATED' }) })), refreshSystemData = vi.fn(async () => {}) } = {}) {
   const roles = [role];
   const hasRole = (allowedRoles = []) => roles.some((userRole) => allowedRoles.includes(userRole));
   const contextValue = {
     deployments: [pendingDeployment],
-    authFetch: vi.fn(),
-    refreshSystemData: vi.fn(),
+    customers,
+    authFetch,
+    refreshSystemData,
     hasRole
   };
   render(
@@ -46,6 +47,40 @@ function renderDeploymentsForRole(role) {
     </AppContext.Provider>
   );
 }
+
+describe('deployment customer linking', () => {
+  it('lets authorized deployment staff link a manual deployment to the exact existing profile', async () => {
+    const customer = {
+      id: 'CUST-UI-LINKED',
+      voix_no: 'VN-UI-LINKED',
+      name: 'Synthetic Linked Deployment Customer',
+      customer_type: 'Enterprise',
+      email: 'linked@example.test',
+      phone: '+2348000000100'
+    };
+    const authFetch = vi.fn(async () => ({ ok: true, json: async () => ({ id: 'DEP-UI-CREATED' }) }));
+    const refreshSystemData = vi.fn(async () => {});
+    renderDeploymentsForRole('NOC', { customers: [customer], authFetch, refreshSystemData });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Manual Deployment' }));
+    fireEvent.change(screen.getByLabelText('Link existing customer profile'), { target: { value: customer.id } });
+    expect(screen.getByLabelText('Customer Name').value).toBe(customer.name);
+    expect(screen.getByLabelText('Email Address (optional)').value).toBe(customer.email);
+
+    fireEvent.change(screen.getByLabelText('Exact Address / Location'), { target: { value: 'Ikeja, Lagos' } });
+    fireEvent.change(screen.getByLabelText('Date of Payment'), { target: { value: '2026-11-13' } });
+    fireEvent.change(screen.getByLabelText('Amount Paid (₦)'), { target: { value: '12000' } });
+    fireEvent.change(screen.getByLabelText('Service Plan'), { target: { value: 'Enterprise 50Mbps' } });
+    fireEvent.change(screen.getByLabelText('Sales made by'), { target: { value: 'Synthetic Operator' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Initialize Deployment' }));
+
+    await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
+    const requestBody = JSON.parse(authFetch.mock.calls[0][1].body);
+    expect(requestBody.customer_id).toBe(customer.id);
+    expect(requestBody.customer_name).toBe(customer.name);
+    expect(refreshSystemData).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('deployment table field visibility', () => {
   it('shows provisioning details without payment data to NOC users', () => {

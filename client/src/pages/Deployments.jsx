@@ -4,7 +4,7 @@ import ModuleLayout from '../components/layout/ModuleLayout';
 import { CheckCircle2, Plus, Search, Server, X } from 'lucide-react';
 
 const blankDeployment = () => ({
-  customer_name: '', email: '', date_of_payment: '', amount: '', payment_mode: 'Bank Transfer', phone: '', priority: 'P1',
+  customer_id: '', customer_name: '', email: '', date_of_payment: '', amount: '', payment_mode: 'Bank Transfer', phone: '', priority: 'P1',
   location: '', customer_type: 'FTTH', plan: 'Standard 50Mbps', start_date: '', end_date: '', sales_made_by: '', notes: ''
 });
 
@@ -12,7 +12,7 @@ const blankResolution = () => ({ fat_box: '', splitter_port: '', onu_mac: '', as
 const inputClass = 'w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-900 placeholder:text-slate-400';
 
 export default function Deployments() {
-  const { deployments, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
+  const { deployments, customers, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [resolvingDeployment, setResolvingDeployment] = useState(null);
   const [formData, setFormData] = useState(blankDeployment);
@@ -23,6 +23,7 @@ export default function Deployments() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const deploymentRows = Array.isArray(deployments) ? deployments : [];
+  const customerRows = Array.isArray(customers) ? customers : [];
   const deploymentStatuses = [...new Set(deploymentRows.map((deployment) => String(deployment.status || '').trim()).filter(Boolean))].sort();
   const filteredDeployments = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase();
@@ -73,6 +74,20 @@ export default function Deployments() {
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleCustomerProfileSelect = (customerId) => {
+    const selectedCustomer = customerRows.find((customer) => customer.id === customerId);
+    setFormData((current) => ({
+      ...current,
+      customer_id: customerId,
+      ...(selectedCustomer ? {
+        customer_name: selectedCustomer.name || current.customer_name,
+        customer_type: selectedCustomer.customer_type || current.customer_type,
+        email: selectedCustomer.email || current.email,
+        phone: selectedCustomer.phone || current.phone
+      } : {})
+    }));
   };
 
   const handleResolve = async (event) => {
@@ -206,7 +221,14 @@ export default function Deployments() {
             <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Initialize Provisioning Deployment</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-              <label className="md:col-span-2 text-[10px] font-bold text-slate-900">Customer Name<input type="text" required value={formData.customer_name} onChange={(event) => setFormData({ ...formData, customer_name: event.target.value })} placeholder="Customer Name" className={`${inputClass} mt-1`} /></label>
+              {customerRows.length > 0 && <label className="md:col-span-2 text-[10px] font-bold text-slate-900">Link existing customer profile (optional)
+                <select aria-label="Link existing customer profile" value={formData.customer_id} onChange={(event) => handleCustomerProfileSelect(event.target.value)} className={`${inputClass} mt-1 font-semibold`}>
+                  <option value="">Create new profile or match a unique name</option>
+                  {customerRows.map((customer) => <option key={customer.id} value={customer.id}>{customer.voix_no || customer.id} · {customer.name}</option>)}
+                </select>
+                <span className="mt-1 block font-normal text-slate-600">Selecting a profile links provisioning and its initial payment to that exact customer record.</span>
+              </label>}
+              <label className="md:col-span-2 text-[10px] font-bold text-slate-900">Customer Name<input type="text" required value={formData.customer_name} onChange={(event) => setFormData({ ...formData, customer_id: '', customer_name: event.target.value })} placeholder="Customer Name" className={`${inputClass} mt-1`} /></label>
               <label className="md:col-span-2 text-[10px] font-bold text-slate-900">Email Address (optional)<input type="email" value={formData.email} onChange={(event) => setFormData({ ...formData, email: event.target.value })} placeholder="Email Address" className={`${inputClass} mt-1`} /></label>
               <label className="md:col-span-2 text-[10px] font-bold text-slate-900">Exact Address / Location<input type="text" required value={formData.location} onChange={(event) => setFormData({ ...formData, location: event.target.value })} placeholder="Exact Address / Location" className={`${inputClass} mt-1`} /></label>
               <label className="text-[10px] font-bold text-slate-900">Date of Payment<input type="date" required value={formData.date_of_payment} onChange={(event) => setFormData({ ...formData, date_of_payment: event.target.value })} className={`${inputClass} mt-1`} /></label>
