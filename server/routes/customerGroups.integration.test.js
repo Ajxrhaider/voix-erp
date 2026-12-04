@@ -75,7 +75,7 @@ async function createCustomer(name, voix_no, group_id = null) {
     body: { name, voix_no, group_id }
   });
   if (!response.ok) throw new Error(`could not create customer ${name}: ${await response.text()}`);
-  return response.json();
+  return { ...(await response.json()), name };
 }
 
 after(async () => {
@@ -211,6 +211,52 @@ test('customer location groups can be built and assigned, and multi-group ticket
   const regionalTicket = await regionalTicketResponse.json();
   assert.equal(regionalTicket.affected_customer_count, 1, 'other network groups only include their own descendants');
   assert.equal(db.prepare('SELECT customer_id FROM ticket_customer_links WHERE ticket_id = ?').get(regionalTicket.id).customer_id, regionalCustomer.id);
+
+  const duplicateNameCustomer = await createCustomer('Group Customer One', 'VN-GROUP-DUP');
+  const ambiguousTicketResponse = await api('/api/tickets', {
+    method: 'POST',
+    body: { customer_name: firstCustomer.name, title: 'Ambiguous legacy-name ticket', category: 'General inquiry' }
+  });
+  assert.equal(ambiguousTicketResponse.status, 201);
+  const ambiguousTicket = await ambiguousTicketResponse.json();
+  assert.equal(db.prepare('SELECT customer_id FROM tickets WHERE id = ?').get(ambiguousTicket.id).customer_id, null,
+    'ticket creation does not attach a legacy name to an arbitrary duplicate profile');
+
+  const uniqueLegacyCustomer = await createCustomer('Unique Legacy Profile', 'VN-GROUP-005');
+  db.prepare(`
+    INSERT INTO tickets (id, customer_name, title, category)
+    VALUES (?, ?, ?, ?)
+  `).run('TKT-LEGACY-UNIQUE-NAME', uniqueLegacyCustomer.name, 'Unique legacy support record', 'General inquiry');
+
+  const firstProfile = await (await api(`/api/crm/customers/${encodeURIComponent(firstCustomer.id)}/profile`)).json();
+  const duplicateNameProfile = await (await api(`/api/crm/customers/${encodeURIComponent(duplicateNameCustomer.id)}/profile`)).json();
+  assert.ok(firstProfile.queries.some((ticket) => ticket.id === multiGroupTicket.id), 'explicit group links remain visible');
+  assert.equal(firstProfile.queries.some((ticket) => ticket.id === ambiguousTicket.id), false);
+  assert.equal(duplicateNameProfile.queries.some((ticket) => ticket.id === ambiguousTicket.id), false,
+    'ambiguous legacy ticket history is not duplicated across same-name accounts');
+  const uniqueLegacyProfile = await (await api(`/api/crm/customers/${encodeURIComponent(uniqueLegacyCustomer.id)}/profile`)).json();
+  assert.ok(uniqueLegacyProfile.queries.some((ticket) => ticket.id === 'TKT-LEGACY-UNIQUE-NAME'),
+    'unambiguous legacy name matches remain available in profile history');
+
+  const conflictingIdentityCustomer = await createCustomer('Conflicting identity owner', 'VN-GROUP-CONFLICT');
+  db.prepare('UPDATE customers SET ip_address = ? WHERE id = ?').run('203.0.113.25', conflictingIdentityCustomer.id);
+  const conflictingTicketResponse = await api('/api/tickets', {
+    method: 'POST',
+    body: {
+      customer_name: uniqueLegacyCustomer.name,
+      customer_ip: '203.0.113.25',
+      title: 'Conflicting legacy identifiers',
+      category: 'General inquiry'
+    }
+  });
+  assert.equal(conflictingTicketResponse.status, 201);
+  const conflictingTicket = await conflictingTicketResponse.json();
+  assert.equal(db.prepare('SELECT customer_id FROM tickets WHERE id = ?').get(conflictingTicket.id).customer_id, null,
+    'conflicting unique name and IP identifiers are not linked to either account');
+  const refreshedUniqueProfile = await (await api(`/api/crm/customers/${encodeURIComponent(uniqueLegacyCustomer.id)}/profile`)).json();
+  const conflictingOwnerProfile = await (await api(`/api/crm/customers/${encodeURIComponent(conflictingIdentityCustomer.id)}/profile`)).json();
+  assert.equal(refreshedUniqueProfile.queries.some((ticket) => ticket.id === conflictingTicket.id), false);
+  assert.equal(conflictingOwnerProfile.queries.some((ticket) => ticket.id === conflictingTicket.id), false);
 
   const originalBytes = Buffer.from('unchanged legacy source bytes');
   const originalName = 'Voix customer source.xlsx';

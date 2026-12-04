@@ -19,12 +19,12 @@ const customer = {
   next_due_date: '2026-12-01'
 };
 
-function renderCustomers(authFetch) {
+function renderCustomers(authFetch, customerRows = [customer]) {
   const refreshSystemData = vi.fn(async () => {});
   const hasRole = vi.fn((roles) => roles.includes('Customer Service'));
   render(
     <AppContext.Provider value={{
-      customers: [customer],
+      customers: customerRows,
       authFetch,
       refreshSystemData,
       hasRole,
@@ -50,6 +50,40 @@ function createAuthFetch(paymentRequest) {
 }
 
 describe('customer subscription payment form', () => {
+  it('ignores a late profile response after switching to another customer', async () => {
+    const firstCustomer = { ...customer, id: 'CUST-UI-FIRST', name: 'First synthetic customer', voix_no: 'VN-FIRST' };
+    const secondCustomer = { ...customer, id: 'CUST-UI-SECOND', name: 'Second synthetic customer', voix_no: 'VN-SECOND' };
+    let resolveFirstProfile;
+    let resolveSecondProfile;
+    const firstProfileRequest = new Promise((resolve) => { resolveFirstProfile = resolve; });
+    const secondProfileRequest = new Promise((resolve) => { resolveSecondProfile = resolve; });
+    const authFetch = vi.fn((route) => {
+      if (route.includes(`${firstCustomer.id}/profile`)) return firstProfileRequest;
+      if (route.includes(`${secondCustomer.id}/profile`)) return secondProfileRequest;
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    });
+    renderCustomers(authFetch, [firstCustomer, secondCustomer]);
+
+    const profileButtons = screen.getAllByRole('button', { name: 'View full profile' });
+    fireEvent.click(profileButtons[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'View full profile' })[1]);
+
+    const firstRequest = authFetch.mock.calls.find(([route]) => route.includes(`${firstCustomer.id}/profile`));
+    expect(firstRequest[1].signal.aborted).toBe(true);
+    await act(async () => resolveSecondProfile({
+      ok: true,
+      json: async () => ({ customer: secondCustomer, queries: [], payments: [], deployments: [] })
+    }));
+    expect(await screen.findByRole('dialog', { name: secondCustomer.name })).toBeTruthy();
+
+    await act(async () => resolveFirstProfile({
+      ok: true,
+      json: async () => ({ customer: firstCustomer, queries: [], payments: [], deployments: [] })
+    }));
+    expect(screen.getByRole('dialog', { name: secondCustomer.name })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: firstCustomer.name })).toBeNull();
+  });
+
   it('prevents duplicate payment posts while the ledger request is pending', async () => {
     let resolvePayment;
     const authFetch = createAuthFetch(() => new Promise((resolve) => { resolvePayment = resolve; }));
