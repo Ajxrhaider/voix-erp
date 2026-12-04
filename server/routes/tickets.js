@@ -7,6 +7,7 @@ import { parseJsonStringArray } from '../../shared/safeJson.js';
 import { listAuditLogs, writeAuditLog } from '../services/auditLog.js';
 import { syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
 import { normalizeLeftoverMaterials, reconcileWorkOrderMaterials } from '../services/workOrderMaterials.js';
+import { findUniqueCustomerByLegacyIdentifiers } from '../services/customerMatching.js';
 import {
   getCustomerGroupPath,
   getCustomerIdsInGroup,
@@ -162,12 +163,7 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_TICKETS), (req, res)
 
   const linkedCustomer = customer_id
     ? db.prepare('SELECT id FROM customers WHERE id = ?').get(customer_id)
-    : db.prepare(`
-        SELECT id FROM customers
-        WHERE (trim(?) <> '' AND lower(trim(name)) = lower(trim(?)))
-          OR (trim(?) <> '' AND trim(ip_address) = trim(?))
-        LIMIT 1
-      `).get(rawName, rawName, customer_ip || '', customer_ip || '');
+    : findUniqueCustomerByLegacyIdentifiers(rawName, customer_ip);
   if (customer_id && !linkedCustomer) return res.status(400).json({ message: 'Selected customer profile was not found.' });
   if (linkedCustomer && scopeGroups.length > 0
     && !scopeGroups.some((group) => getCustomerIdsInGroup(group.id).includes(linkedCustomer.id))) {

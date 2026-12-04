@@ -8,6 +8,7 @@ import { getPaymentReminderDays, notifyPaymentReceived, syncUpcomingPaymentNotif
 import { areCustomerPaymentEmailRemindersEnabled } from '../services/customerPaymentEmailReminders.js';
 import { importLegacyFiles } from '../utils/dataMigration.js';
 import { getCustomerDowntimeHistory } from '../services/customerDowntime.js';
+import { findUniqueCustomerByLegacyIdentifiers } from '../services/customerMatching.js';
 import { decryptNin, encryptNin, isNinEncryptionConfigured, maskNin, normalizeNin } from '../services/customerIdentity.js';
 import { getNimcEnvsStatus, verifyNinWithNimc } from '../services/nimcEnvs.js';
 import { writeAuditLog } from '../services/auditLog.js';
@@ -374,20 +375,43 @@ router.get('/:id/profile', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PRO
   if (!customer) return res.status(404).json({ message: 'Customer not found' });
   customer.group_path = getCustomerGroupPath(customer.group_id);
 
-  const queries = db.prepare(`
-    SELECT DISTINCT tickets.id, tickets.external_ref, tickets.scope_group_id,
-      tickets.title, tickets.query_type, tickets.date_received, tickets.time_received,
-      tickets.location, tickets.status, tickets.description, tickets.service_type,
-      tickets.customer_ip, tickets.opened_by, tickets.assigned_to, tickets.mttr,
-      tickets.resolution_by, tickets.customer_feedback, tickets.closure_notes, tickets.created_at
+  const ticketSelect = `
+    SELECT tickets.id, tickets.external_ref, tickets.scope_group_id,
+      tickets.customer_name, tickets.customer_ip, tickets.title, tickets.query_type,
+      tickets.date_received, tickets.time_received, tickets.location, tickets.status,
+      tickets.description, tickets.service_type, tickets.opened_by, tickets.assigned_to,
+      tickets.mttr, tickets.resolution_by, tickets.customer_feedback,
+      tickets.closure_notes, tickets.created_at
     FROM tickets
+  `;
+  const linkedQueries = db.prepare(`
+    ${ticketSelect}
     LEFT JOIN ticket_customer_links AS ticket_links ON ticket_links.ticket_id = tickets.id
-    WHERE tickets.customer_id = ?
-      OR ticket_links.customer_id = ?
-      OR lower(trim(tickets.customer_name)) = lower(trim(?))
-      OR (tickets.customer_ip IS NOT NULL AND trim(tickets.customer_ip) <> '' AND trim(tickets.customer_ip) = trim(?))
-    ORDER BY coalesce(tickets.date_received, substr(tickets.created_at, 1, 10)) DESC, tickets.created_at DESC, tickets.id DESC
-  `).all(customer.id, customer.id, customer.name, customer.ip_address || '')
+    WHERE tickets.customer_id = ? OR ticket_links.customer_id = ?
+  `).all(customer.id, customer.id);
+  const legacyCandidates = db.prepare(`
+    ${ticketSelect}
+    WHERE tickets.customer_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ticket_customer_links WHERE ticket_id = tickets.id)
+      AND (
+        (trim(?) <> '' AND lower(trim(tickets.customer_name)) = lower(trim(?)))
+        OR (trim(?) <> '' AND trim(coalesce(tickets.customer_ip, '')) = trim(?))
+      )
+  `).all(customer.name || '', customer.name || '', customer.ip_address || '', customer.ip_address || '');
+  const queriesById = new Map(linkedQueries.map((ticket) => [ticket.id, ticket]));
+  for (const ticket of legacyCandidates) {
+    if (findUniqueCustomerByLegacyIdentifiers(ticket.customer_name, ticket.customer_ip)?.id === customer.id) {
+      queriesById.set(ticket.id, ticket);
+    }
+  }
+  const queries = [...queriesById.values()]
+    .sort((left, right) => {
+      const leftDate = left.date_received || String(left.created_at || '').slice(0, 10);
+      const rightDate = right.date_received || String(right.created_at || '').slice(0, 10);
+      return String(rightDate).localeCompare(String(leftDate))
+        || String(right.created_at || '').localeCompare(String(left.created_at || ''))
+        || String(right.id).localeCompare(String(left.id));
+    })
     .map((ticket) => {
       const groupIds = db.prepare('SELECT group_id FROM ticket_scope_groups WHERE ticket_id = ? ORDER BY created_at, group_id')
         .all(ticket.id).map((row) => row.group_id);

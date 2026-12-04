@@ -72,6 +72,7 @@ export default function Customers() {
   const [activeProfile, setActiveProfile] = useState(null);
   const [profileData, setProfileData] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const profileRequestRef = useRef({ sequence: 0, controller: null });
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isPaymentSaving, setIsPaymentSaving] = useState(false);
@@ -131,21 +132,47 @@ export default function Customers() {
     return due && (due.text.startsWith('Overdue') || due.text === 'Due today' || due.text.startsWith('Due in '));
   }), [customers, paymentReminderDays]);
 
+  const cancelProfileRequest = useCallback(() => {
+    const currentRequest = profileRequestRef.current;
+    currentRequest.controller?.abort();
+    profileRequestRef.current = { sequence: currentRequest.sequence + 1, controller: null };
+    setProfileLoading(false);
+  }, []);
+
+  useEffect(() => () => {
+    const currentRequest = profileRequestRef.current;
+    currentRequest.controller?.abort();
+    profileRequestRef.current = { sequence: currentRequest.sequence + 1, controller: null };
+  }, []);
+
   const loadProfile = useCallback(async (customer) => {
+    const previousRequest = profileRequestRef.current;
+    previousRequest.controller?.abort();
+    const sequence = previousRequest.sequence + 1;
+    const controller = new AbortController();
+    profileRequestRef.current = { sequence, controller };
     setActiveProfile(customer);
     setProfileData(null);
     setProfileLoading(true);
     try {
-      const response = await authFetch(`/api/crm/customers/${encodeURIComponent(customer.id)}/profile`);
+      const response = await authFetch(`/api/crm/customers/${encodeURIComponent(customer.id)}/profile`, { signal: controller.signal });
+      if (sequence !== profileRequestRef.current.sequence || controller.signal.aborted) return;
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.message || 'Could not load this customer profile.');
       }
-      setProfileData(await response.json());
+      const body = await response.json();
+      if (sequence !== profileRequestRef.current.sequence || controller.signal.aborted) return;
+      setProfileData(body);
     } catch (error) {
-      setMessage({ type: 'error', text: error.message || 'Could not load this customer profile.' });
+      if (sequence === profileRequestRef.current.sequence && !controller.signal.aborted) {
+        setMessage({ type: 'error', text: error.message || 'Could not load this customer profile.' });
+      }
     } finally {
-      setProfileLoading(false);
+      if (sequence === profileRequestRef.current.sequence) {
+        profileRequestRef.current = { sequence, controller: null };
+        setProfileLoading(false);
+      }
     }
   }, [authFetch]);
 
@@ -524,10 +551,11 @@ export default function Customers() {
 
       {activeProfile && (
         <CustomerProfileModal
+          key={activeProfile.id}
           customer={activeProfile}
           profileData={profileData}
           loading={profileLoading}
-          onClose={() => { setActiveProfile(null); setProfileData(null); }}
+          onClose={() => { cancelProfileRequest(); setActiveProfile(null); setProfileData(null); }}
           onRecordPayment={openPaymentModal}
           authFetch={authFetch}
           hasRole={hasRole}
