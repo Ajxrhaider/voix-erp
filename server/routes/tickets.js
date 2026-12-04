@@ -4,6 +4,7 @@ import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
 import { parseJsonStringArray } from '../../shared/safeJson.js';
+import { listAuditLogs, writeAuditLog } from '../services/auditLog.js';
 import { syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
 import { normalizeLeftoverMaterials, reconcileWorkOrderMaterials } from '../services/workOrderMaterials.js';
 import {
@@ -33,6 +34,12 @@ const CAN_APPLY_DOWNTIME_CREDIT = ['Customer Service', 'Accounting', 'Admin', 'N
 const TICKET_STATUS_OVERRIDE_ROLES = new Set(['Management', 'GM', 'Dev']);
 const DISPATCHABLE_TICKET_STATUSES = new Set(['open', 'escalated', 'on hold']);
 const ESCALATABLE_TICKET_STATUSES = new Set(['open', 'on hold']);
+const TICKET_ACTIVITY_ACTIONS = new Set([
+  'ticket_created', 'ticket_escalated', 'work_order_dispatched', 'work_order_completed', 'ticket_status_updated'
+]);
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+const MAX_WORK_ORDER_OBJECTIVE_LENGTH = 200;
+const MAX_WORK_ORDER_LOCATION_LENGTH = 300;
 
 function emitChange(req) {
   req.io?.emit('erp-data-changed');
@@ -95,6 +102,41 @@ router.get('/', authenticateToken, requireRoles(CAN_VIEW_TICKETS), (_req, res) =
   }));
 });
 
+router.get('/:id/activity', authenticateToken, requireRoles(CAN_VIEW_TICKETS), (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const ticket = db.prepare('SELECT id FROM tickets WHERE id = ?').get(req.params.id);
+  if (!ticket) return res.status(404).json({ message: 'Ticket not found.' });
+
+  try {
+    const activity = listAuditLogs({ entityType: 'ticket', entityId: ticket.id, limit: 50 })
+      .filter((entry) => TICKET_ACTIVITY_ACTIONS.has(entry.action))
+      .reverse()
+      .map((entry) => {
+        const oldValue = entry.old_value && typeof entry.old_value === 'object' && !Array.isArray(entry.old_value)
+          ? entry.old_value
+          : {};
+        const newValue = entry.new_value && typeof entry.new_value === 'object' && !Array.isArray(entry.new_value)
+          ? entry.new_value
+          : {};
+        return {
+          id: String(entry.id),
+          action: entry.action,
+          actor_label: String(entry.actor_label || 'System').slice(0, 120),
+          created_at: entry.created_at,
+          from_status: typeof oldValue.status === 'string' ? oldValue.status.slice(0, 80) : null,
+          to_status: typeof newValue.status === 'string' ? newValue.status.slice(0, 80) : null,
+          category: typeof newValue.category === 'string' ? newValue.category.slice(0, 120) : null,
+          priority: typeof newValue.priority === 'string' ? newValue.priority.slice(0, 40) : null,
+          work_order_id: typeof newValue.work_order_id === 'string' ? newValue.work_order_id.slice(0, 160) : null
+        };
+      });
+    return res.json(activity);
+  } catch (error) {
+    logServerError('ticket_activity_could_not_be_loaded', error, req);
+    return res.status(500).json({ message: 'Ticket activity could not be loaded.' });
+  }
+});
+
 router.post('/', authenticateToken, requireRoles(CAN_CREATE_TICKETS), (req, res) => {
   const {
     customer_id, customer_name, title, description, category, priority,
@@ -114,6 +156,7 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_TICKETS), (req, res)
   const cleanName = rawName || (scopeGroupPaths.length ? scopeGroupPaths.join('; ') : 'Unidentified customer');
   const cleanTitle = String(title || query_type || '').trim() || 'Customer query';
   const cleanCategory = String(category || query_type || '').trim() || 'General inquiry';
+  const cleanPriority = String(priority || 'Medium').trim() || 'Medium';
   const receivedDate = date_received ? validIsoDate(date_received) : new Date().toISOString().slice(0, 10);
   if (!receivedDate) return res.status(400).json({ message: 'Enter a valid date received.' });
 
@@ -157,7 +200,7 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_TICKETS), (req, res)
         cleanTitle,
         String(description || '').trim(),
         cleanCategory,
-        String(priority || 'Medium'),
+        cleanPriority,
         receivedDate,
         String(time_received || '').trim(),
         String(customer_ip || '').trim(),
@@ -171,6 +214,14 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_TICKETS), (req, res)
         outageStartAt
       );
       linkTicketToScope(ticketId, { customerId: linkedCustomer?.id || null, groupIds: requestedGroupIds });
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel: req.user.fullname || req.user.username || 'Staff',
+        entityType: 'ticket',
+        entityId: ticketId,
+        action: 'ticket_created',
+        newValue: { status: 'Open', category: cleanCategory, priority: cleanPriority }
+      });
       return ticketId;
     });
     const ticketId = createTicket();
@@ -195,16 +246,48 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_TICKETS), (req, res)
 });
 
 router.patch('/:id/escalate', authenticateToken, requireRoles(CAN_ESCALATE_TICKETS), (req, res) => {
-  const ticket = db.prepare('SELECT * FROM tickets WHERE id = ?').get(req.params.id);
-  if (!ticket) return res.status(404).json({ message: 'Ticket not found.' });
-  if (String(ticket.status || '').trim().toLowerCase() === 'escalated') {
-    return res.json({ message: 'Ticket is already escalated.' });
-  }
-  if (!ESCALATABLE_TICKET_STATUSES.has(String(ticket.status || '').trim().toLowerCase())) {
-    return res.status(409).json({ message: 'Only open or on-hold tickets can be escalated.' });
+  let outcome;
+  try {
+    const escalateTicket = db.transaction(() => {
+      const ticket = db.prepare('SELECT id, status, priority, customer_name FROM tickets WHERE id = ?').get(req.params.id);
+      if (!ticket) return { notFound: true };
+
+      const currentStatus = String(ticket.status || '').trim().toLowerCase();
+      if (currentStatus === 'escalated') return { alreadyEscalated: true, ticket };
+      if (!ESCALATABLE_TICKET_STATUSES.has(currentStatus)) return { conflict: true };
+
+      const update = db.prepare(`
+        UPDATE tickets SET status = 'Escalated', priority = 'High'
+        WHERE id = ? AND lower(trim(coalesce(status, ''))) IN ('open', 'on hold')
+      `).run(ticket.id);
+      if (update.changes !== 1) {
+        const latest = db.prepare('SELECT id, status, priority, customer_name FROM tickets WHERE id = ?').get(ticket.id);
+        return latest && String(latest.status || '').trim().toLowerCase() === 'escalated'
+          ? { alreadyEscalated: true, ticket: latest }
+          : { conflict: true };
+      }
+
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel: req.user.fullname || req.user.username || 'Staff',
+        entityType: 'ticket',
+        entityId: ticket.id,
+        action: 'ticket_escalated',
+        oldValue: { status: ticket.status },
+        newValue: { status: 'Escalated', priority: 'High' }
+      });
+      return { ticket, updated: true };
+    });
+    outcome = escalateTicket.immediate();
+  } catch (error) {
+    logServerError('ticket_escalation_failed', error, req);
+    return res.status(500).json({ message: 'The ticket could not be escalated.' });
   }
 
-  db.prepare("UPDATE tickets SET status = 'Escalated', priority = 'High' WHERE id = ?").run(ticket.id);
+  if (outcome.notFound) return res.status(404).json({ message: 'Ticket not found.' });
+  if (outcome.conflict) return res.status(409).json({ message: 'Only open or on-hold tickets can be escalated.' });
+  if (outcome.alreadyEscalated) return res.json({ message: 'Ticket is already escalated.' });
+
   const managers = db.prepare(`
     SELECT email FROM users
     WHERE (roles LIKE '%"Management"%' OR roles LIKE '%"GM"%')
@@ -212,21 +295,30 @@ router.patch('/:id/escalate', authenticateToken, requireRoles(CAN_ESCALATE_TICKE
   `).all();
   const emails = managers.map((manager) => manager.email).join(',');
   if (emails) {
-    sendEmail(emails, `URGENT ESCALATION: Ticket ${ticket.id}`, `Ticket for ${ticket.customer_name} has been escalated by ${req.user.fullname || req.user.username}. Immediate attention required.`);
+    sendEmail(emails, `URGENT ESCALATION: Ticket ${outcome.ticket.id}`, `Ticket for ${outcome.ticket.customer_name} has been escalated by ${req.user.fullname || req.user.username}. Immediate attention required.`);
   }
   emitChange(req);
-  res.json({ message: 'Ticket escalated.' });
+  return res.json({ message: 'Ticket escalated.' });
 });
 
 router.post('/:id/convert-to-work-order', authenticateToken, requireRoles(CAN_DISPATCH_WORK_ORDER), (req, res) => {
-  const { team_id, objective, location } = req.body;
-  const cleanObjective = String(objective || '').trim();
-  const cleanLocation = String(location || '').trim();
-  const untrackedMaterials = Array.isArray(req.body.assigned_materials) ? req.body.assigned_materials : [];
-  if (!team_id || !cleanObjective) {
+  const input = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  const rawTeamId = typeof input.team_id === 'string' ? input.team_id : '';
+  const rawObjective = typeof input.objective === 'string' ? input.objective : '';
+  const rawLocation = typeof input.location === 'string' ? input.location : '';
+  const teamId = rawTeamId.trim();
+  const cleanObjective = rawObjective.trim();
+  const cleanLocation = rawLocation.trim();
+  const untrackedMaterials = input.assigned_materials;
+  if (!teamId || !cleanObjective) {
     return res.status(400).json({ message: 'Select a field team and provide a work-order objective.' });
   }
-  if (untrackedMaterials.length > 0) {
+  if (teamId.length > 160 || cleanObjective.length > MAX_WORK_ORDER_OBJECTIVE_LENGTH
+    || cleanLocation.length > MAX_WORK_ORDER_LOCATION_LENGTH
+    || CONTROL_CHARACTERS.test(rawTeamId) || CONTROL_CHARACTERS.test(rawObjective) || CONTROL_CHARACTERS.test(rawLocation)) {
+    return res.status(400).json({ message: 'Work-order team, objective, or location text is invalid or too long.' });
+  }
+  if (untrackedMaterials !== undefined && (!Array.isArray(untrackedMaterials) || untrackedMaterials.length > 0)) {
     return res.status(400).json({ message: 'Request materials through a linked inventory requisition so stock is tracked correctly.' });
   }
 
@@ -243,7 +335,7 @@ router.post('/:id/convert-to-work-order', authenticateToken, requireRoles(CAN_DI
         return { conflict: true, message: 'Only open, escalated, or on-hold tickets without an existing work order can be dispatched.' };
       }
 
-      const team = db.prepare('SELECT * FROM daily_teams WHERE id = ? AND is_active = 1').get(team_id);
+      const team = db.prepare('SELECT * FROM daily_teams WHERE id = ? AND is_active = 1').get(teamId);
       if (!team) return { invalidTeam: true };
 
       const workOrderId = generateId('work_order', 'WO');
@@ -252,6 +344,15 @@ router.post('/:id/convert-to-work-order', authenticateToken, requireRoles(CAN_DI
         VALUES (?, ?, ?, ?, ?, ?, 'Assigned')
       `).run(workOrderId, ticket.id, team.id, cleanObjective, cleanLocation || ticket.location || 'On-Site Location', '[]');
       db.prepare("UPDATE tickets SET status = 'Converted to Work Order' WHERE id = ?").run(ticket.id);
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel: req.user.fullname || req.user.username || 'Staff',
+        entityType: 'ticket',
+        entityId: ticket.id,
+        action: 'work_order_dispatched',
+        oldValue: { status: ticket.status },
+        newValue: { status: 'Converted to Work Order', work_order_id: workOrderId }
+      });
       return { id: workOrderId, team, objective: cleanObjective, location: cleanLocation || ticket.location || 'On-Site Location' };
     });
     result = dispatch();
@@ -322,7 +423,32 @@ router.patch('/work-orders/:id/complete', authenticateToken, requireRoles(CAN_CO
       db.prepare("UPDATE work_orders SET status = 'Fulfilled', leftover_materials = ? WHERE id = ?")
         .run(JSON.stringify(reconciliation.items), workOrder.id);
       if (workOrder.ticket_id) {
-        db.prepare("UPDATE tickets SET status = 'Resolved' WHERE id = ?").run(workOrder.ticket_id);
+        writeAuditLog({
+          actorUserId: req.user.id,
+          actorLabel: req.user.fullname || req.user.username || 'Staff',
+          entityType: 'ticket',
+          entityId: workOrder.ticket_id,
+          action: 'work_order_completed',
+          oldValue: { status: workOrder.status },
+          newValue: { status: 'Fulfilled', work_order_id: workOrder.id }
+        });
+        const linkedTicket = db.prepare('SELECT status FROM tickets WHERE id = ?').get(workOrder.ticket_id);
+        const normalizedStatus = String(linkedTicket?.status || '').trim().toLowerCase();
+        if (linkedTicket && !['closed', 'resolved'].includes(normalizedStatus)) {
+          const ticketUpdate = db.prepare("UPDATE tickets SET status = 'Resolved' WHERE id = ? AND status IS ?")
+            .run(workOrder.ticket_id, linkedTicket.status);
+          if (ticketUpdate.changes === 1) {
+            writeAuditLog({
+              actorUserId: req.user.id,
+              actorLabel: req.user.fullname || req.user.username || 'Staff',
+              entityType: 'ticket',
+              entityId: workOrder.ticket_id,
+              action: 'ticket_status_updated',
+              oldValue: { status: linkedTicket.status },
+              newValue: { status: 'Resolved' }
+            });
+          }
+        }
       }
       return { workOrder };
     });
@@ -347,7 +473,7 @@ router.patch('/work-orders/:id/complete', authenticateToken, requireRoles(CAN_CO
     `).all();
     const emails = supportUsers.map((person) => person.email).join(',');
     if (emails) {
-      sendEmail(emails, 'Field Work Order Resolved', `Work Order ${workOrder.id} has been fulfilled. Related Ticket ${workOrder.ticket_id} is now ready for final verification and closure.`);
+      sendEmail(emails, 'Field Work Order Resolved', `Work Order ${workOrder.id} has been fulfilled for related Ticket ${workOrder.ticket_id}. Review the ticket record for its current status.`);
     }
   }
   emitChange(req);
@@ -425,6 +551,15 @@ router.patch('/:id/close', authenticateToken, requireRoles(CAN_CLOSE_TICKETS), (
       );
       if (isFullOutage) recordClosedTicketDowntime(ticket.id);
       else if (outageRecords.length > 0) db.prepare('DELETE FROM customer_downtime_records WHERE ticket_id = ?').run(ticket.id);
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel: req.user.fullname || req.user.username || 'Staff',
+        entityType: 'ticket',
+        entityId: ticket.id,
+        action: 'ticket_status_updated',
+        oldValue: { status: ticket.status },
+        newValue: { status: requestedStatus }
+      });
     });
     closeTicket();
   } catch (error) {

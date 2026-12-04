@@ -264,6 +264,7 @@ async function main() {
 
     const context = await browser.newContext({ acceptDownloads: true, timezoneId: 'UTC', viewport: { width: 1365, height: 900 } });
     const page = await context.newPage();
+    const primaryNavigation = page.getByRole('navigation', { name: 'Primary navigation' });
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
 
@@ -272,9 +273,9 @@ async function main() {
     await page.locator('input[type="password"]').fill(testPassword);
     await page.getByRole('button', { name: 'Sign In' }).click();
     await page.waitForURL(`${clientOrigin}/`, { timeout: 30000 });
-    await page.getByRole('link', { name: 'Accounting', exact: true }).waitFor({ state: 'visible', timeout: 30000 });
+    await primaryNavigation.getByRole('link', { name: 'Accounting', exact: true }).waitFor({ state: 'visible', timeout: 30000 });
 
-    await page.getByRole('link', { name: 'CRM Profiles', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'CRM Profiles', exact: true }).click();
     await page.getByRole('heading', { name: 'Customer Profiles' }).waitFor();
     await page.getByRole('button', { name: 'Add customer', exact: true }).click();
     const createCustomerDialog = page.getByRole('dialog', { name: 'Create customer profile' });
@@ -371,7 +372,7 @@ async function main() {
     assert.equal(await outageCustomerGroupSelect.inputValue(), outageLineGroupId);
     assert.equal(await outageCustomerGroupSelect.locator('option:checked').textContent(), expectedOutageGroupPath);
 
-    await page.getByRole('link', { name: 'Accounting', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'Accounting', exact: true }).click();
     await page.getByRole('button', { name: /Invoice Generator/ }).click();
     await page.getByRole('heading', { name: 'Invoice generator' }).waitFor();
     await page.getByRole('button', { name: 'New invoice' }).click();
@@ -412,7 +413,7 @@ async function main() {
       invoiceBoundaryDb.close();
     }
 
-    await page.getByRole('link', { name: 'CRM Profiles', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'CRM Profiles', exact: true }).click();
     const crmPaymentCustomerRow = page.getByRole('row', { name: new RegExp(crmCustomerName) });
     await crmPaymentCustomerRow.getByRole('button', { name: 'View full profile' }).click();
     await customerProfileDialog.getByRole('button', { name: 'Record payment' }).click();
@@ -439,7 +440,7 @@ async function main() {
     assert.equal(readFileSync(receiptPath).subarray(0, 5).toString(), '%PDF-');
     await customerProfileDialog.getByRole('button', { name: 'Close customer profile' }).click();
 
-    await page.getByRole('link', { name: 'Customer Service', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'Customer Service', exact: true }).click();
     await page.getByRole('heading', { name: 'Customer Service & Queries' }).waitFor();
     await page.getByRole('button', { name: 'Log New Query', exact: true }).click();
     const createQueryForm = page.getByRole('heading', { name: 'Log Customer Query' }).locator('xpath=..');
@@ -496,7 +497,7 @@ async function main() {
     await downtimeReviewDialog.getByRole('button', { name: 'Done', exact: true }).click();
     await downtimeReviewDialog.waitFor({ state: 'hidden' });
 
-    await page.getByRole('link', { name: 'CRM Profiles', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'CRM Profiles', exact: true }).click();
     const outageCustomerRow = page.getByRole('row', { name: new RegExp(crmCustomerName) });
     await outageCustomerRow.getByRole('button', { name: 'View full profile' }).click();
     const outageCustomerProfileDialog = page.getByRole('dialog', { name: crmCustomerName });
@@ -508,7 +509,7 @@ async function main() {
     await customerDowntimeHistory.getByText(/System Administrator/).waitFor({ timeout: 15000 });
     await outageCustomerProfileDialog.getByRole('button', { name: 'Close customer profile' }).click();
 
-    await page.getByRole('link', { name: 'Sales Pipeline', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'Sales Pipeline', exact: true }).click();
     await page.getByRole('heading', { name: 'Sales Pipeline' }).waitFor();
     await page.getByRole('button', { name: 'Log New Deal', exact: true }).click();
     const salesForm = page.getByRole('heading', { name: 'Register Sales Lead' }).locator('xpath=..');
@@ -524,19 +525,16 @@ async function main() {
 
     const salesRow = page.getByRole('row', { name: new RegExp(salesLeadName) });
     const salesStage = salesRow.getByRole('combobox');
-    const wonConfirmPromise = page.waitForEvent('dialog').then(async (dialog) => {
-      assert.equal(dialog.type(), 'confirm');
-      await dialog.accept();
-    });
     await salesStage.selectOption('Closing/Won');
-    await wonConfirmPromise;
+    const wonConfirmation = page.getByRole('alertdialog', { name: 'Mark deal as won?' });
+    await wonConfirmation.getByRole('button', { name: 'Mark as won', exact: true }).click();
     await page.waitForFunction((leadName) => {
       const row = [...document.querySelectorAll('tr')].find((candidate) => candidate.textContent.includes(leadName));
       const stage = row?.querySelector('select');
       return stage?.value === 'Closing/Won' && stage.disabled;
     }, salesLeadName, { timeout: 15000 });
 
-    await page.getByRole('link', { name: 'Deployments', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'Deployments', exact: true }).click();
     await page.getByRole('heading', { name: 'Provisioning & Deployments' }).waitFor();
     const deploymentRow = page.getByRole('row', { name: new RegExp(salesLeadName) });
     await deploymentRow.getByRole('button', { name: 'Complete & activate', exact: true }).click();
@@ -551,7 +549,7 @@ async function main() {
     await deploymentRow.getByText('Profile active', { exact: true }).waitFor({ timeout: 15000 });
     assert.equal(await deploymentRow.getByRole('button', { name: 'Complete & activate', exact: true }).count(), 0);
 
-    await page.getByRole('link', { name: 'Fiber Teams', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'Fiber Teams', exact: true }).click();
     await page.getByRole('heading', { name: 'Field Operations' }).waitFor();
     await page.getByRole('button', { name: 'Mobilize Team', exact: true }).click();
     const teamForm = page.getByRole('heading', { name: 'Mobilize Daily Team' }).locator('xpath=..');
@@ -563,7 +561,7 @@ async function main() {
     await teamForm.waitFor({ state: 'hidden' });
     await page.getByRole('heading', { name: fiberTeamName, exact: true }).waitFor({ timeout: 15000 });
 
-    await page.getByRole('link', { name: 'Inventory', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'Inventory', exact: true }).click();
     await page.getByRole('heading', { name: 'Master Inventory' }).waitFor();
     await page.getByRole('button', { name: 'Add Stock (Auto-Expense)', exact: true }).click();
     const stockForm = page.getByRole('heading', { name: 'Procure New Stock' }).locator('xpath=..');
@@ -576,7 +574,7 @@ async function main() {
     const inventoryRow = page.getByRole('row', { name: new RegExp(fiberInventoryItemName) });
     await inventoryRow.getByText(String(fiberInventoryInitialQuantity), { exact: true }).waitFor({ timeout: 15000 });
 
-    await page.getByRole('link', { name: 'Customer Service', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'Customer Service', exact: true }).click();
     await page.getByRole('heading', { name: 'Customer Service & Queries' }).waitFor();
     await page.getByRole('button', { name: 'Log New Query', exact: true }).click();
     const fiberQueryForm = page.getByRole('heading', { name: 'Log Customer Query' }).locator('xpath=..');
@@ -588,17 +586,17 @@ async function main() {
     await fiberQueryForm.getByRole('button', { name: 'Log Query', exact: true }).click();
     await page.getByText(fiberTicketDescription, { exact: true }).waitFor({ timeout: 15000 });
 
-    await page.getByRole('link', { name: 'NOC Desk', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'NOC Desk', exact: true }).click();
     await page.getByRole('heading', { name: 'NOC Operations' }).waitFor();
     const nocTicketRow = page.getByRole('row', { name: new RegExp(fiberTicketName) });
-    await nocTicketRow.getByRole('button', { name: 'Dispatch', exact: true }).click();
-    const dispatchForm = page.getByRole('heading', { name: 'Dispatch Work Order' }).locator('xpath=..');
+    await nocTicketRow.getByRole('button', { name: /^Dispatch ticket / }).click();
+    const dispatchForm = page.getByRole('heading', { name: 'Dispatch work order' }).locator('xpath=..');
     await dispatchForm.locator('select').selectOption({ label: fiberTeamName });
-    await dispatchForm.getByPlaceholder('Work Objective (e.g. Splice Core 4)').fill(fiberWorkOrderObjective);
-    await dispatchForm.getByPlaceholder('Location Details').fill(fiberWorkOrderLocation);
-    await dispatchForm.getByRole('button', { name: 'Issue Work Order', exact: true }).click();
+    await dispatchForm.getByLabel('Work objective').fill(fiberWorkOrderObjective);
+    await dispatchForm.getByLabel('Location details').fill(fiberWorkOrderLocation);
+    await dispatchForm.getByRole('button', { name: 'Issue work order', exact: true }).click();
 
-    await page.getByRole('link', { name: 'Work Orders', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'Work Orders', exact: true }).click();
     await page.getByRole('heading', { name: 'Field Work Orders' }).waitFor();
     const workOrderCard = page.getByText(fiberWorkOrderObjective, { exact: true }).locator('xpath=../..');
     await workOrderCard.getByText('Assigned', { exact: true }).waitFor({ timeout: 15000 });
@@ -611,15 +609,11 @@ async function main() {
     await materialsForm.getByPlaceholder('Qty').fill(String(fiberInventoryRequestedQuantity));
     await materialsForm.getByRole('button', { name: 'Add to Request List', exact: true }).click();
     await materialsForm.getByText(`${fiberInventoryItemName} x2`, { exact: false }).waitFor();
-    const requisitionAlertPromise = page.waitForEvent('dialog').then(async (dialog) => {
-      assert.equal(dialog.type(), 'alert');
-      await dialog.accept();
-    });
     await materialsForm.getByRole('button', { name: 'Submit Requisition', exact: true }).click();
-    await requisitionAlertPromise;
+    await page.getByRole('status').getByText(`Materials requisition linked to ${workOrderId} and sent for approval.`, { exact: true }).waitFor();
     await materialsForm.waitFor({ state: 'hidden' });
 
-    await page.getByRole('link', { name: 'Requisitions', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'Requisitions', exact: true }).click();
     await page.getByRole('heading', { name: 'Requisitions Pipeline' }).waitFor();
     const requisitionCard = page.getByText(fiberRequisitionPurpose, { exact: true }).locator('xpath=../../..');
     await requisitionCard.getByRole('button', { name: 'Sign & Approve', exact: true }).waitFor({ state: 'visible' });
@@ -633,17 +627,13 @@ async function main() {
     }
     await requisitionCard.getByRole('button', { name: 'Issue Materials to WO', exact: true }).waitFor({ state: 'visible', timeout: 15000 });
 
-    await page.getByRole('link', { name: 'Inventory', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'Inventory', exact: true }).click();
     await page.getByRole('heading', { name: 'Master Inventory' }).waitFor();
-    const issueMaterialsAlertPromise = page.waitForEvent('dialog').then(async (dialog) => {
-      assert.equal(dialog.type(), 'alert');
-      await dialog.accept();
-    });
     await page.getByRole('button', { name: 'Issue Materials', exact: true }).click();
-    await issueMaterialsAlertPromise;
+    await page.getByRole('status').getByText('Materials issued and inventory stock updated.', { exact: true }).waitFor();
     await inventoryRow.getByText(String(fiberInventoryInitialQuantity - fiberInventoryRequestedQuantity), { exact: true }).waitFor({ timeout: 15000 });
 
-    await page.getByRole('link', { name: 'Work Orders', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'Work Orders', exact: true }).click();
     await page.getByRole('heading', { name: 'Field Work Orders' }).waitFor();
     await workOrderCard.getByText(`${fiberInventoryRequestedQuantity}x ${fiberInventoryItemName}`, { exact: false }).waitFor({ timeout: 15000 });
     await workOrderCard.getByRole('button', { name: 'Mark Fulfilled', exact: true }).click();
@@ -657,7 +647,7 @@ async function main() {
     await fulfillForm.waitFor({ state: 'hidden' });
     await workOrderCard.getByText('Fulfilled', { exact: true }).waitFor({ timeout: 15000 });
 
-    await page.getByRole('link', { name: 'Fiber Teams', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'Fiber Teams', exact: true }).click();
     await page.getByRole('heading', { name: 'Field Operations' }).waitFor();
     await page.getByRole('button', { name: 'Submit Report', exact: true }).click();
     const fiberReportForm = page.getByRole('heading', { name: 'Daily Fiber Restoration & Splicing Report' }).locator('xpath=..');
@@ -678,7 +668,7 @@ async function main() {
     await page.getByRole('button', { name: 'Fiber Reports', exact: true }).click();
     await page.getByText(fiberReportFailure, { exact: true }).waitFor({ timeout: 15000 });
 
-    await page.getByRole('link', { name: 'HR Directory', exact: true }).click();
+    await primaryNavigation.getByRole('link', { name: 'HR Directory', exact: true }).click();
     await page.getByRole('heading', { name: 'Human Resources' }).waitFor();
     await page.getByRole('button', { name: 'Add Staff', exact: true }).click();
     const hrStaffForm = page.getByRole('heading', { name: 'Register New Staff' }).locator('xpath=..');

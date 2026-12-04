@@ -1001,6 +1001,16 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
   assert.equal(repeatComplete.status, 200);
   assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 4);
   assert.equal(db.prepare('SELECT status FROM tickets WHERE id = ?').get(ticket.id).status, 'Resolved');
+  const completedActivityResponse = await api(`/api/tickets/${ticket.id}/activity`);
+  assert.equal(completedActivityResponse.status, 200);
+  const completedActivity = await completedActivityResponse.json();
+  assert.deepEqual(completedActivity.map((entry) => entry.action), [
+    'ticket_created', 'work_order_dispatched', 'work_order_completed', 'ticket_status_updated'
+  ]);
+  assert.equal(completedActivity[2].from_status, 'Assigned');
+  assert.equal(completedActivity[2].to_status, 'Fulfilled');
+  assert.equal(completedActivity.at(-1).from_status, 'Converted to Work Order');
+  assert.equal(completedActivity.at(-1).to_status, 'Resolved');
 
   const fiberTicketResponse = await api('/api/tickets', {
     method: 'POST',
@@ -1103,10 +1113,52 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
   assert.equal(db.prepare('SELECT report_date FROM fiber_splicing_reports WHERE id = ?').get(report.id).report_date, '2026-11-12');
   assert.equal(db.prepare('SELECT status FROM work_orders WHERE id = ?').get(fiberWorkOrder.id).status, 'Fulfilled');
   assert.equal(db.prepare('SELECT status FROM tickets WHERE id = ?').get(fiberTicket.id).status, 'Resolved');
+  const fiberReportActivityResponse = await api(`/api/tickets/${fiberTicket.id}/activity`);
+  assert.equal(fiberReportActivityResponse.status, 200);
+  const fiberReportActivity = await fiberReportActivityResponse.json();
+  assert.deepEqual(fiberReportActivity.map((entry) => entry.action), [
+    'ticket_created', 'work_order_dispatched', 'work_order_completed', 'ticket_status_updated'
+  ]);
+  assert.equal(fiberReportActivity.at(-2).from_status, 'Assigned');
+  assert.equal(fiberReportActivity.at(-2).to_status, 'Fulfilled');
+  assert.equal(fiberReportActivity.at(-1).from_status, 'Converted to Work Order');
+  assert.equal(fiberReportActivity.at(-1).to_status, 'Resolved');
 
   const reportRetry = await api('/api/teams/fiber-report', { method: 'POST', body: reportData });
   assert.equal(reportRetry.status, 200);
   assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 4);
+
+  const closedFiberTicketResponse = await api('/api/tickets', {
+    method: 'POST',
+    body: { customer_name: 'Closed Fiber Ticket Customer', title: 'Closed fiber follow-up', category: 'Fiber Cut', date_received: '2026-11-13' }
+  });
+  assert.equal(closedFiberTicketResponse.status, 201);
+  const closedFiberTicket = await closedFiberTicketResponse.json();
+  const closedFiberWorkOrderResponse = await api(`/api/tickets/${closedFiberTicket.id}/convert-to-work-order`, {
+    method: 'POST',
+    body: { team_id: subTeam.id, objective: 'Closed ticket report follow-up' }
+  });
+  assert.equal(closedFiberWorkOrderResponse.status, 201);
+  const closedFiberWorkOrder = await closedFiberWorkOrderResponse.json();
+  db.prepare("UPDATE tickets SET status = 'Closed' WHERE id = ?").run(closedFiberTicket.id);
+  const closedFiberReportResponse = await api('/api/teams/fiber-report', {
+    method: 'POST',
+    body: {
+      ...reportData,
+      work_order_id: closedFiberWorkOrder.id,
+      ticket_no: closedFiberTicket.id,
+      leftover_materials: [],
+      return_to_inventory: false
+    }
+  });
+  assert.equal(closedFiberReportResponse.status, 201);
+  assert.equal(db.prepare('SELECT status FROM tickets WHERE id = ?').get(closedFiberTicket.id).status, 'Closed');
+  const closedFiberActivityResponse = await api(`/api/tickets/${closedFiberTicket.id}/activity`);
+  assert.equal(closedFiberActivityResponse.status, 200);
+  assert.deepEqual((await closedFiberActivityResponse.json()).map((entry) => entry.action), [
+    'ticket_created', 'work_order_dispatched', 'work_order_completed'
+  ]);
+
   assert.equal((await api('/api/teams/fiber-reports')).status, 200);
   assert.equal(db.prepare('SELECT count(*) AS count FROM fiber_splicing_reports WHERE work_order_id = ?').get(fiberWorkOrder.id).count, 1);
 });

@@ -4,6 +4,7 @@ import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
 import { parseJsonArray, parseJsonStringArray } from '../../shared/safeJson.js';
+import { writeAuditLog } from '../services/auditLog.js';
 import {
   canonicalizeLeftoverMaterials,
   normalizeLeftoverMaterials,
@@ -274,7 +275,32 @@ router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), 
         db.prepare("UPDATE work_orders SET status = 'Fulfilled', leftover_materials = ? WHERE id = ?")
           .run(JSON.stringify(savedLeftovers), workOrder.id);
         if (workOrder.ticket_id) {
-          db.prepare("UPDATE tickets SET status = 'Resolved' WHERE id = ?").run(workOrder.ticket_id);
+          writeAuditLog({
+            actorUserId: req.user.id,
+            actorLabel: req.user.fullname || req.user.username || 'Staff',
+            entityType: 'ticket',
+            entityId: workOrder.ticket_id,
+            action: 'work_order_completed',
+            oldValue: { status: workOrder.status },
+            newValue: { status: 'Fulfilled', work_order_id: workOrder.id }
+          });
+          const linkedTicket = db.prepare('SELECT status FROM tickets WHERE id = ?').get(workOrder.ticket_id);
+          const normalizedStatus = String(linkedTicket?.status || '').trim().toLowerCase();
+          if (linkedTicket && !['closed', 'resolved'].includes(normalizedStatus)) {
+            const ticketUpdate = db.prepare("UPDATE tickets SET status = 'Resolved' WHERE id = ? AND status IS ?")
+              .run(workOrder.ticket_id, linkedTicket.status);
+            if (ticketUpdate.changes === 1) {
+              writeAuditLog({
+                actorUserId: req.user.id,
+                actorLabel: req.user.fullname || req.user.username || 'Staff',
+                entityType: 'ticket',
+                entityId: workOrder.ticket_id,
+                action: 'ticket_status_updated',
+                oldValue: { status: linkedTicket.status },
+                newValue: { status: 'Resolved' }
+              });
+            }
+          }
         }
       }
       return { id: reportId, reportAlreadyExists: Boolean(existingReport), workOrder };
@@ -298,7 +324,7 @@ router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), 
         AND email IS NOT NULL AND email <> ''
     `).all();
     const emails = recipients.map((person) => person.email).join(',');
-    if (emails) sendEmail(emails, 'Field Work Order Resolved', `Work Order ${result.workOrder.id} has been fulfilled. Related Ticket ${result.workOrder.ticket_id} is ready for final verification and closure.`);
+    if (emails) sendEmail(emails, 'Field Work Order Resolved', `Work Order ${result.workOrder.id} has been fulfilled for related Ticket ${result.workOrder.ticket_id}. Review the ticket record for its current status.`);
   }
 
   emitChange(req);
