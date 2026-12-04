@@ -1,7 +1,7 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useContext, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
-import { CheckCircle2, Plus, Server } from 'lucide-react';
+import { CheckCircle2, Plus, Search, Server, X } from 'lucide-react';
 
 const blankDeployment = () => ({
   customer_name: '', email: '', date_of_payment: '', amount: '', payment_mode: 'Bank Transfer', phone: '', priority: 'P1',
@@ -20,8 +20,37 @@ export default function Deployments() {
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const deploymentRows = Array.isArray(deployments) ? deployments : [];
+  const deploymentStatuses = [...new Set(deploymentRows.map((deployment) => String(deployment.status || '').trim()).filter(Boolean))].sort();
+  const filteredDeployments = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    return deploymentRows.filter((deployment) => {
+      const matchesStatus = statusFilter === 'all' || String(deployment.status || '').trim().toLowerCase() === statusFilter;
+      const matchesSearch = !query || [deployment.id, deployment.external_ref, deployment.customer_name, deployment.location, deployment.plan, deployment.customer_type, deployment.priority]
+        .some((value) => String(value || '').toLocaleLowerCase().includes(query));
+      return matchesStatus && matchesSearch;
+    });
+  }, [deploymentRows, searchQuery, statusFilter]);
+  const hasActiveFilters = Boolean(searchQuery.trim()) || statusFilter !== 'all';
+  const clearFilters = () => { setSearchQuery(''); setStatusFilter('all'); };
   const canResolve = hasRole(['HOD NOC', 'NOC', 'HOD Fiber', 'Fiber', 'Management', 'GM', 'Dev']);
   const canViewFinancialFields = hasRole(['Sales', 'Management', 'GM', 'Dev']);
+  const deploymentExportColumns = [
+    { label: 'Deployment ID', value: (deployment) => deployment.external_ref || deployment.id },
+    { label: 'Customer', key: 'customer_name' },
+    { label: 'Location', key: 'location' },
+    { label: 'Service type', key: 'customer_type' },
+    { label: 'Plan', key: 'plan' },
+    ...(canViewFinancialFields ? [
+      { label: 'Initial payment (NGN)', key: 'amount' },
+      { label: 'Payment date', key: 'date_of_payment' },
+      { label: 'Payment method', key: 'payment_mode' }
+    ] : []),
+    { label: 'Priority', key: 'priority' },
+    { label: 'Status', key: 'status' }
+  ];
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -75,6 +104,34 @@ export default function Deployments() {
       title="Provisioning & Deployments"
       subtitle="Track field installations, capture the initial payment, and activate customer profiles"
       icon={<Server className="w-6 h-6" />}
+      csvExport={{ filename: 'deployments', rows: filteredDeployments, columns: deploymentExportColumns }}
+      filterBar={(
+        <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-end">
+          <label className="relative min-w-0 flex-1">
+            <span className="sr-only">Search deployments</span>
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input
+              type="search"
+              aria-label="Search deployments"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search customer, deployment, location, or plan"
+              className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-voix-600"
+            />
+          </label>
+          <label className="min-w-0 sm:min-w-48">
+            <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">Deployment status</span>
+            <select aria-label="Filter deployments by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900">
+              <option value="all">All statuses</option>
+              {deploymentStatuses.map((status) => <option key={status} value={status.toLowerCase()}>{status}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={clearFilters} disabled={!hasActiveFilters} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50">
+            <X aria-hidden="true" className="h-4 w-4" /> Clear filters
+          </button>
+          <p className="shrink-0 text-xs font-semibold text-slate-600" role="status" aria-live="polite">Showing {filteredDeployments.length} of {deploymentRows.length} deployments</p>
+        </div>
+      )}
       headerActions={hasRole(['Sales', 'Management', 'GM', 'Dev', 'NOC']) && (
         <button onClick={() => { setErrorMessage(''); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 md:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full md:w-auto shadow-sm transition">
           <Plus className="w-4 h-4" /> Manual Deployment
@@ -102,7 +159,7 @@ export default function Deployments() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {(deployments || []).map((deployment) => (
+            {filteredDeployments.map((deployment) => (
               <tr key={deployment.id} className="hover:bg-slate-50 transition">
                 <td className="p-3 font-bold text-slate-900 whitespace-nowrap">
                   {deployment.customer_name}
@@ -138,7 +195,7 @@ export default function Deployments() {
                 </td>
               </tr>
             ))}
-            {(!deployments || deployments.length === 0) && <tr><td colSpan={canViewFinancialFields ? 8 : 7} className="p-8 text-center text-slate-600 font-medium">No deployments found.</td></tr>}
+            {filteredDeployments.length === 0 && <tr><td colSpan={canViewFinancialFields ? 8 : 7} className="p-8 text-center text-slate-600 font-medium">{deploymentRows.length === 0 ? 'No deployments found.' : 'No deployments match these filters.'}</td></tr>}
           </tbody>
         </table>
       </div>

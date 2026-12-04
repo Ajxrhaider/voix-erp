@@ -1,10 +1,21 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
 import Deployments from './Deployments.jsx';
 
-afterEach(() => cleanup());
+let originalUrlMethod;
+
+beforeEach(() => {
+  originalUrlMethod = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  if (originalUrlMethod) Object.defineProperty(URL, 'createObjectURL', originalUrlMethod);
+  else delete URL.createObjectURL;
+});
 
 const pendingDeployment = {
   id: 'DEP-UI-ACCESS-001',
@@ -50,5 +61,30 @@ describe('deployment table field visibility', () => {
 
     expect(screen.getByRole('columnheader', { name: 'Initial Payment' })).toBeTruthy();
     expect(screen.getByText(/₦76,543/)).toBeTruthy();
+  });
+
+  it('keeps financial fields out of the operational CSV projection', async () => {
+    const createObjectURL = vi.fn(() => 'blob:deployment-csv');
+    const pendingTimeouts = [];
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createObjectURL });
+    vi.spyOn(window, 'setTimeout').mockImplementation((callback) => {
+      pendingTimeouts.push(callback);
+      return 0;
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderDeploymentsForRole('NOC');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV (1 rows)' }));
+    const exportedCsv = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error || new Error('Deployment CSV could not be read.'));
+      reader.readAsText(createObjectURL.mock.calls[0][0]);
+    });
+
+    expect(exportedCsv).toContain('Synthetic Deployment Customer');
+    expect(exportedCsv).not.toContain('Initial payment');
+    expect(exportedCsv).not.toContain('76543');
+    pendingTimeouts.forEach((callback) => callback());
   });
 });

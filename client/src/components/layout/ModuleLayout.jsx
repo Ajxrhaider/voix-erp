@@ -1,6 +1,7 @@
 import React from 'react';
+import CsvExportButton from '../CsvExportButton.jsx';
 
-export default function ModuleLayout({ title, badgeText, subtitle, icon, headerActions, tabs, activeTab, onTabChange, kpis, filterBar, children }) {
+export default function ModuleLayout({ title, badgeText, subtitle, icon, headerActions, csvExport, tabs, activeTab, onTabChange, kpis, filterBar, children }) {
   return (
     <div className="mx-auto w-full max-w-7xl space-y-4 pb-10 sm:space-y-6">
       <header className="module-hero flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 md:flex-row md:items-center">
@@ -25,8 +26,9 @@ export default function ModuleLayout({ title, badgeText, subtitle, icon, headerA
           </div>
         </div>
 
-        {headerActions && (
+        {(headerActions || csvExport) && (
           <div className="module-hero-content flex w-full flex-wrap items-center gap-2 md:w-auto md:justify-end">
+            {csvExport && <CsvExportButton {...csvExport} />}
             {headerActions}
           </div>
         )}

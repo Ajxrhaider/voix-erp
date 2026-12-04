@@ -1,8 +1,8 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useContext, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
-import { FileSignature, Plus, CheckCircle, Clock, PackagePlus, Trash2, XCircle } from 'lucide-react';
+import { FileSignature, Plus, CheckCircle, Clock, PackagePlus, Trash2, XCircle, Search, X } from 'lucide-react';
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
 
 export default function Requisitions() {
@@ -13,6 +13,8 @@ export default function Requisitions() {
   const [selectedItem, setSelectedItem] = useState('');
   const [selectedQty, setSelectedQty] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [stageFilter, setStageFilter] = useState('all');
 
   const readResponse = async (response, fallback) => {
     const body = await response.json().catch(() => ({}));
@@ -84,7 +86,20 @@ export default function Requisitions() {
     }
   };
 
-  const activeReqs = requisitions.filter(r => r.approval_stage !== 'Completed' && r.approval_stage !== 'Rejected');
+  const activeReqs = useMemo(() => requisitions.filter((request) => !['Completed', 'Rejected'].includes(request.approval_stage)), [requisitions]);
+  const approvalStages = useMemo(() => [...new Set(activeReqs.map((request) => String(request.approval_stage || '').trim()).filter(Boolean))].sort(), [activeReqs]);
+  const filteredReqs = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    return activeReqs.filter((request) => {
+      const matchesStage = stageFilter === 'all' || String(request.approval_stage || '').trim().toLowerCase() === stageFilter.slice('stage:'.length);
+      const materials = parseJsonObjectArray(request.materials_list).map((item) => item.itemName).join(' ');
+      const matchesSearch = !query || [request.id, request.type, request.purpose, request.work_order_id, request.requested_by, request.department, request.approval_stage, materials]
+        .some((value) => String(value || '').toLocaleLowerCase().includes(query));
+      return matchesStage && matchesSearch;
+    });
+  }, [activeReqs, searchQuery, stageFilter]);
+  const hasActiveFilters = Boolean(searchQuery.trim()) || stageFilter !== 'all';
+  const clearFilters = () => { setSearchQuery(''); setStageFilter('all'); };
 
   const renderProgress = (stage, type) => {
     const stages = type === 'Cash' ? ['Pending Accounting', 'Pending HR', 'Pending GM', 'Completed'] : ['Pending Accounting', 'Pending HR', 'Pending GM', 'Pending Inventory', 'Completed'];
@@ -110,13 +125,46 @@ export default function Requisitions() {
       title="Requisitions Pipeline"
       subtitle="Multi-level approval workflow"
       icon={<FileSignature className="w-6 h-6" />}
+      csvExport={{
+        filename: 'active-requisitions',
+        rows: filteredReqs,
+        columns: [
+          { label: 'Request ID', key: 'id' },
+          { label: 'Type', key: 'type' },
+          { label: 'Purpose', key: 'purpose' },
+          { label: 'Work order', key: 'work_order_id' },
+          { label: 'Requester', key: 'requested_by' },
+          { label: 'Department', key: 'department' },
+          { label: 'Requested amount (NGN)', value: (request) => request.type === 'Cash' && request.amount !== undefined ? request.amount : request.type === 'Cash' ? 'Restricted' : '' },
+          { label: 'Materials', value: (request) => parseJsonObjectArray(request.materials_list).map((item) => `${item.itemName} (${item.qty})`).join('; ') },
+          { label: 'Approval stage', key: 'approval_stage' }
+        ]
+      }}
+      filterBar={(
+        <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-end">
+          <label className="relative min-w-0 flex-1">
+            <span className="sr-only">Search requisitions</span>
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input type="search" aria-label="Search requisitions" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search request, purpose, requester, or work order" className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:ring-2 focus-visible:ring-voix-600" />
+          </label>
+          <label className="min-w-0 sm:min-w-52">
+            <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">Approval stage</span>
+            <select aria-label="Filter requisitions by approval stage" value={stageFilter} onChange={(event) => setStageFilter(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900">
+              <option value="all">All pending stages</option>
+              {approvalStages.map((stage) => <option key={stage} value={`stage:${stage.toLowerCase()}`}>{stage}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={clearFilters} disabled={!hasActiveFilters} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"><X aria-hidden="true" className="h-4 w-4" /> Clear filters</button>
+          <p className="shrink-0 text-xs font-semibold text-slate-600" role="status" aria-live="polite">Showing {filteredReqs.length} of {activeReqs.length} pending requests</p>
+        </div>
+      )}
       headerActions={
         <button onClick={() => { setErrorMessage(''); setFormData({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' }); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> New Request</button>
       }
     >
       {errorMessage && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
       <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
-        {activeReqs.map(req => (
+        {filteredReqs.map(req => (
           <div key={req.id} className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm w-full overflow-hidden flex flex-col justify-between hover:shadow-md transition">
             <div className="flex flex-col sm:flex-row justify-between items-start gap-3 w-full">
               <div className="w-full min-w-0">
@@ -157,7 +205,7 @@ export default function Requisitions() {
             {renderProgress(req.approval_stage, req.type)}
           </div>
         ))}
-        {activeReqs.length === 0 && <p className="text-slate-700 font-bold p-4 w-full col-span-3 text-center sm:text-left">No pending requisitions in the pipeline.</p>}
+        {filteredReqs.length === 0 && <p role="status" className="text-slate-700 font-bold p-4 w-full col-span-3 text-center sm:text-left">{activeReqs.length === 0 ? 'No pending requisitions in the pipeline.' : 'No pending requisitions match these filters.'}</p>}
       </div>
 
       {isModalOpen && (

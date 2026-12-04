@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { spawn } from 'node:child_process';
 import Database from 'better-sqlite3';
 import { createServer } from 'node:net';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,8 +13,9 @@ const testRoot = mkdtempSync(path.join(tmpdir(), 'voix-browser-smoke-'));
 const browserTempDirectory = path.join(testRoot, 'browser-tmp');
 mkdirSync(browserTempDirectory, { recursive: true });
 
-// Keep Chromium's binary, libraries, and fonts inside this test's disposable workspace.
+// Keep Chromium's binary, libraries, font configuration, and fonts inside this test's disposable workspace.
 process.env.TMPDIR = browserTempDirectory;
+process.env.FONTCONFIG_PATH = path.join(browserTempDirectory, 'fonts');
 
 const databasePath = path.join(testRoot, 'browser-smoke.db');
 const testPassword = 'Synthetic_E2E_Only_2026!';
@@ -255,9 +256,16 @@ async function main() {
       // The bundled browser's AL2023 libraries are also needed on Debian-based Linux.
       process.env.AWS_EXECUTION_ENV ||= 'AWS_Lambda_nodejs22.x';
       const { default: chromiumPack } = await import('@sparticuz/chromium');
+      const chromiumExecutable = await chromiumPack.executablePath();
+      const fontConfigPath = path.join(process.env.FONTCONFIG_PATH, 'fonts.conf');
+      if (!existsSync(fontConfigPath)) throw new Error('Bundled Chromium font configuration was not extracted.');
+      const fontConfig = readFileSync(fontConfigPath, 'utf8')
+        .replaceAll('/tmp/fonts', process.env.FONTCONFIG_PATH);
+      writeFileSync(fontConfigPath, fontConfig);
+      mkdirSync(path.join(browserTempDirectory, 'fonts-cache'), { recursive: true });
       browser = await playwrightChromium.launch({
         args: chromiumPack.args,
-        executablePath: await chromiumPack.executablePath(),
+        executablePath: chromiumExecutable,
         headless: true
       });
     }

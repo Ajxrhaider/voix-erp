@@ -362,6 +362,20 @@ export default function Customers() {
       title="Customer Profiles"
       subtitle="Subscriber accounts, support history, subscription payments and due reminders"
       icon={<Users className="h-6 w-6" />}
+      csvExport={{
+        filename: 'customer-accounts',
+        rows: filteredCustomers,
+        columns: [
+          { label: 'Voix number', key: 'voix_no' },
+          { label: 'Customer', key: 'name' },
+          { label: 'Service plan', value: (customer) => customer.service_plan || customer.customer_type },
+          { label: 'Network location', key: 'group_path' },
+          { label: 'Payment schedule', key: 'payment_schedule' },
+          { label: 'Payable (NGN)', key: 'amount_payable' },
+          { label: 'Next due date', key: 'next_due_date' },
+          { label: 'Outstanding balance (NGN)', key: 'outstanding_balance' }
+        ]
+      }}
       headerActions={canManageCustomers && (
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
           <button onClick={() => openPaymentModal()} className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-600 sm:w-auto">

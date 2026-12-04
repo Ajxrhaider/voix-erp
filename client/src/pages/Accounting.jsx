@@ -43,6 +43,7 @@ export default function Accounting() {
   const [receiptDownloadingId, setReceiptDownloadingId] = useState(null);
   const [receiptError, setReceiptError] = useState('');
   const canViewFinancialReports = hasRole(['Accounting', 'Management', 'GM', 'Dev']);
+  const canExportFinancialRecords = hasRole(['Accounting', 'Management', 'GM', 'Dev']);
   const canDownloadReceipts = hasRole(['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev']);
 
   useEffect(() => {
@@ -295,10 +296,81 @@ export default function Accounting() {
     }
   };
 
+  const csvExport = useMemo(() => {
+    if (!canExportFinancialRecords || activeTab === 'invoices') return null;
+    if (activeTab === 'aging') {
+      const customers = Array.isArray(agingReport?.customers) ? agingReport.customers : [];
+      return {
+        filename: `aged-receivables-${agingReport?.as_of || getLocalIsoDate()}`,
+        rows: customers,
+        columns: [
+          { label: 'Customer', key: 'name' },
+          { label: 'Voix number', value: (customer) => customer.voix_no || customer.customer_id },
+          { label: 'Phone', key: 'phone' },
+          { label: 'Email', key: 'email' },
+          { label: 'Next due date', key: 'next_due_date' },
+          { label: 'Aging bucket', value: (customer) => RECEIVABLE_BUCKET_LABELS[customer.aging_bucket] || 'Current' },
+          { label: 'Days overdue', key: 'days_overdue' },
+          { label: 'Outstanding balance (NGN)', key: 'outstanding_balance' }
+        ]
+      };
+    }
+    if (activeTab === 'monthly') {
+      return {
+        filename: `monthly-income-vat-${selectedMonth}`,
+        rows: monthlySummaryData.categoryBreakdown,
+        columns: [
+          { label: 'Income category', key: 'category' },
+          { label: 'Payment count', key: 'count' },
+          { label: 'Gross total (NGN)', key: 'gross' },
+          { label: 'Output VAT (NGN)', key: 'vat' },
+          { label: 'Net income (NGN)', key: 'net' },
+          { label: 'Revenue share (%)', key: 'percentage' }
+        ]
+      };
+    }
+    if (activeTab === 'due-register') {
+      return {
+        filename: 'subscription-renewal-register',
+        rows: dueRegisterRecords,
+        columns: [
+          { label: 'Customer', key: 'customer_name' },
+          { label: 'Customer type', key: 'customer_type' },
+          { label: 'Invoice', key: 'inv_no' },
+          { label: 'Description', key: 'description' },
+          { label: 'Next due date', key: 'next_due_date' },
+          { label: 'Renewal status', key: 'status' },
+          { label: 'Days until due', key: 'diffDays' },
+          { label: 'Last gross payment (NGN)', key: 'gross_amount' }
+        ]
+      };
+    }
+    return {
+      filename: 'income-day-book',
+      rows: filteredRecords,
+      columns: [
+        { label: 'Payment date', key: 'entry_date' },
+        { label: 'Invoice', key: 'inv_no' },
+        { label: 'Customer', key: 'customer_name' },
+        { label: 'Customer type', key: 'customer_type' },
+        { label: 'Income category', key: 'category' },
+        { label: 'Description', key: 'description' },
+        { label: 'Gross receipts (NGN)', key: 'gross_amount' },
+        { label: 'VAT status', value: (record) => record.is_vat_exempt ? 'Exempted' : '7.5% Taxed' },
+        { label: 'Output VAT (NGN)', key: 'vat_amount' },
+        { label: 'Net revenue (NGN)', key: 'net_amount' },
+        { label: 'Payment mode', key: 'payment_mode' },
+        { label: 'Next due date', key: 'next_due_date' },
+        { label: 'Received by', key: 'received_by' }
+      ]
+    };
+  }, [activeTab, agingReport, canExportFinancialRecords, dueRegisterRecords, filteredRecords, monthlySummaryData.categoryBreakdown, selectedMonth]);
+
   return (
     <ModuleLayout
       title="Accounting & Revenue"
       subtitle="ISP Revenue Ledger • 7.5% Auto-VAT • Subscription Expirations"
+      csvExport={csvExport}
       headerActions={activeTab !== 'invoices' && hasRole(['Accounting', 'Management', 'GM', 'Dev']) && (
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
           <button onClick={() => setIsModalOpen(true)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">+ Post Income Entry</button>

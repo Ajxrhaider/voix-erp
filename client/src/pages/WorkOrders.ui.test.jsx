@@ -58,6 +58,26 @@ describe('work-order completion controls', () => {
     expect(screen.getByRole('button', { name: /Mark Fulfilled/ })).toBeTruthy();
   });
 
+  it('filters work orders without hiding completed records by default and exports the displayed rows', () => {
+    const assigned = {
+      id: 'WO-UI-001', ticket_id: 'TKT-UI-001', team_id: 'TEAM-UI-001', objective: 'Synthetic fiber repair',
+      location: 'Ikeja, Lagos', assigned_materials: '[]', status: 'Assigned'
+    };
+    const fulfilled = {
+      ...assigned, id: 'WO-UI-002', ticket_id: 'TKT-UI-002', objective: 'Completed synthetic repair', status: 'Fulfilled'
+    };
+    renderWorkOrders(['Fiber'], '[]', { workOrders: [assigned, fulfilled] });
+
+    expect(screen.getByText('Showing 2 of 2 work orders')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Export CSV (2 rows)' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Filter work orders by status'), { target: { value: 'status:fulfilled' } });
+
+    expect(screen.getByText('Showing 1 of 2 work orders')).toBeTruthy();
+    expect(screen.getByText('Completed synthetic repair')).toBeTruthy();
+    expect(screen.queryByText('Synthetic fiber repair')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Export CSV (1 rows)' })).toBeTruthy();
+  });
+
   it('rejects unsafe inventory quantities in the requisition UI before posting', () => {
     const authFetch = vi.fn();
     renderWorkOrders(['Customer Service'], '[]', {

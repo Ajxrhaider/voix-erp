@@ -97,6 +97,21 @@ export default function Sales() {
       title="Sales Pipeline"
       subtitle="Track leads, surveys, and closed CRM deals"
       icon={<TrendingUp className="w-6 h-6" />}
+      csvExport={{
+        filename: 'sales-pipeline',
+        rows: filteredDeals,
+        columns: [
+          { label: 'Deal ID', key: 'id' },
+          { label: 'Customer', key: 'customer_name' },
+          { label: 'Customer type', key: 'customer_type' },
+          { label: 'Phone', key: 'contact_phone' },
+          { label: 'Email', key: 'contact_email' },
+          { label: 'Location', key: 'location' },
+          { label: 'Plan', key: 'proposed_plan' },
+          { label: 'Value (NGN)', key: 'amount' },
+          { label: 'Stage', key: 'stage' }
+        ]
+      }}
       headerActions={hasRole(['Sales', 'Management', 'GM', 'Dev']) && (
         <button onClick={() => { setErrorMessage(''); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Log New Deal</button>
       )}
