@@ -134,3 +134,38 @@ test('management overrides can review other role descriptions while tools remain
   assert.ok(payload.workspace.tools.some((tool) => tool.path === '/hr'));
   assert.ok(payload.metrics.some((metric) => metric.id === 'active-staff'));
 });
+
+test('a failed role metric is logged and isolated without hiding healthy workspace data', async () => {
+  const previousConsoleError = console.error;
+  const logMessages = [];
+  console.error = (message) => logMessages.push(message);
+  let payload;
+  let columnRenamed = false;
+
+  try {
+    db.exec('ALTER TABLE sales_pipeline RENAME COLUMN amount TO amount_unavailable_for_test');
+    columnRenamed = true;
+    const response = await api('/api/workspace/roles/sales');
+    assert.equal(response.status, 200);
+    payload = await response.json();
+  } finally {
+    try {
+      if (columnRenamed) db.exec('ALTER TABLE sales_pipeline RENAME COLUMN amount_unavailable_for_test TO amount');
+    } finally {
+      console.error = previousConsoleError;
+    }
+  }
+
+  const pipelineValue = payload.metrics.find((metric) => metric.id === 'pipeline-value');
+  assert.equal(pipelineValue.value, null);
+  assert.equal(pipelineValue.available, false);
+  const openOpportunities = payload.metrics.find((metric) => metric.id === 'open-opportunities');
+  assert.equal(typeof openOpportunities.value, 'number');
+  assert.notEqual(openOpportunities.available, false);
+  const pendingDeployments = payload.metrics.find((metric) => metric.id === 'pending-deployments');
+  assert.equal(typeof pendingDeployments.value, 'number');
+  assert.notEqual(pendingDeployments.available, false);
+  assert.equal(payload.workspace.role, 'Sales');
+  assert.equal(logMessages.length, 1);
+  assert.equal(JSON.parse(logMessages[0]).event, 'role_workspace_metric_could_not_be_loaded');
+});

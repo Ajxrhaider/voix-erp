@@ -6,6 +6,7 @@ import { hasModuleAccess, normalizeRoles } from '../utils/moduleAccess.js';
 import { getRoleWorkspaceBySlug } from '../../../shared/roleWorkspaces.js';
 
 function formatMetric(metric) {
+  if (metric.available === false || metric.value === null) return 'Unavailable';
   const value = Number(metric.value || 0);
   if (metric.format === 'currency') {
     return new Intl.NumberFormat('en-NG', {
