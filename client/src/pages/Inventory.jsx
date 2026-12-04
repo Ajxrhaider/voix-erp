@@ -19,6 +19,7 @@ export default function Inventory() {
   const [adjustingItem, setAdjustingItem] = useState(null);
   const [adjustmentData, setAdjustmentData] = useState({ counted_qty: '', reason: '' });
   const [isAdjusting, setIsAdjusting] = useState(false);
+  const [issuingRequisitionIds, setIssuingRequisitionIds] = useState(() => new Set());
   const [formData, setFormData] = useState({ item_name: '', category: 'Active Equipment', qty: '', unit_cost: '', min_alert_qty: 5 });
   const [errorMessage, setErrorMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -73,14 +74,27 @@ export default function Inventory() {
   };
 
   const handleIssueMaterials = async (id) => {
+    if (issuingRequisitionIds.has(id)) return;
+    setIssuingRequisitionIds((current) => new Set(current).add(id));
     setErrorMessage('');
     try {
       const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/approve`, { method: 'PATCH' });
       const body = await readResponse(response, 'Materials could not be issued.');
-      await refreshSystemData();
       notify(body.message || 'Materials issued and inventory stock updated.', { type: 'success' });
+      try {
+        await refreshSystemData();
+      } catch (refreshError) {
+        const detail = refreshError.message ? `: ${refreshError.message}` : '';
+        notify(`Materials were issued, but inventory data could not be refreshed${detail}.`, { type: 'error' });
+      }
     } catch (error) {
       setErrorMessage(error.message || 'Materials could not be issued.');
+    } finally {
+      setIssuingRequisitionIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
@@ -157,7 +171,7 @@ export default function Inventory() {
                   </ul>
                 </div>
                 <div className="flex items-end shrink-0 border-t sm:border-t-0 pt-3 sm:pt-0 mt-1 sm:mt-0">
-                  <button onClick={() => handleIssueMaterials(req.id)} className="bg-slate-900 hover:bg-blue-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition w-full sm:w-auto shadow-sm">Issue Materials</button>
+                  <button type="button" onClick={() => handleIssueMaterials(req.id)} disabled={issuingRequisitionIds.has(req.id)} aria-busy={issuingRequisitionIds.has(req.id)} className="bg-slate-900 hover:bg-blue-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition w-full sm:w-auto shadow-sm disabled:cursor-wait disabled:opacity-60">{issuingRequisitionIds.has(req.id) ? 'Issuing…' : 'Issue Materials'}</button>
                 </div>
               </div>
             ))}

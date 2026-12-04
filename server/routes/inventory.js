@@ -326,6 +326,10 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
       const requisition = db.prepare('SELECT * FROM requisitions WHERE id = ?').get(req.params.id);
       if (!requisition) return { notFound: true };
       const currentStage = requisition.approval_stage;
+      if (currentStage === 'Completed' && requisition.type === 'Materials') {
+        if (!canApproveStage(req.user, 'Pending Inventory')) return { forbidden: true };
+        return { alreadyCompleted: true };
+      }
       if (!APPROVAL_ROLES[currentStage]) return { conflict: true };
       if (!canApproveStage(req.user, currentStage)) return { forbidden: true };
 
@@ -451,6 +455,9 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
 
   if (result.notFound) return res.status(404).json({ message: 'Requisition not found.' });
   if (result.forbidden) return res.status(403).json({ message: 'You are not authorized to approve this stage.' });
+  if (result.alreadyCompleted) {
+    return res.json({ already_completed: true, message: 'Materials were already issued; inventory was not changed again.' });
+  }
   if (result.insufficientStock) {
     return res.status(409).json({ message: `Not enough ${result.itemName} in stock: ${result.available} available, ${result.requested} requested.` });
   }

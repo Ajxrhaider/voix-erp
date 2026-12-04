@@ -58,6 +58,31 @@ describe('inventory field projection rendering', () => {
     expect(refreshSystemData).toHaveBeenCalledTimes(1);
   });
 
+  it('prevents duplicate material-issuance clicks while the request is in flight', async () => {
+    const item = { id: 'INV-UI-ISSUE', item_name: 'Synthetic Issue Cable', qty: 8, is_low_stock: 0 };
+    const requisition = {
+      id: 'REQ-UI-ISSUE',
+      type: 'Materials',
+      approval_stage: 'Pending Inventory',
+      purpose: 'Repair a synthetic field fault',
+      materials_list: JSON.stringify([{ itemName: item.item_name, qty: 2 }])
+    };
+    let resolveIssue;
+    const authFetch = vi.fn(() => new Promise((resolve) => { resolveIssue = resolve; }));
+    const refreshSystemData = vi.fn(async () => {});
+    renderInventory(['Inventory'], item, [requisition], [item], { authFetch, refreshSystemData });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Issue Materials' }));
+    const issuingButton = screen.getByRole('button', { name: 'Issuing…' });
+    expect(issuingButton.disabled).toBe(true);
+    fireEvent.click(issuingButton);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+
+    resolveIssue({ ok: true, status: 200, json: async () => ({ message: 'Materials issued.' }) });
+    await waitFor(() => expect(refreshSystemData).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Issue Materials' }).disabled).toBe(false));
+  });
+
   it('renders only stock fields when the caller receives the operational projection', () => {
     renderInventory(['Sales'], { id: 'INV-UI-001', item_name: 'Synthetic Drop Cable', qty: 12 });
 
