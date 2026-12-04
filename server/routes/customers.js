@@ -70,6 +70,17 @@ function requireJsonObject(req, res, next) {
   return next();
 }
 
+function parseOptionalMoneyAmount(value) {
+  if (value === null || value === undefined) return 0;
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  const raw = String(value).trim();
+  if (!raw) return 0;
+  const match = raw.match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  if (!match) return null;
+  const minorUnits = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
+  return Number.isSafeInteger(minorUnits) ? minorUnits / 100 : null;
+}
+
 function validCustomerEmail(value) {
   const email = String(value || '').trim();
   return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -739,8 +750,33 @@ router.post('/', authenticateToken, requireRoles(['Customer Service', 'Accountin
     phone, status
   } = req.body;
 
+  if (name !== undefined && name !== null && typeof name !== 'string') {
+    return res.status(400).json({ message: 'Customer name must be text.' });
+  }
   const cleanName = String(name || '').trim();
   if (!cleanName) return res.status(400).json({ message: 'Customer name is required.' });
+  if (cleanName.length > 200) return res.status(400).json({ message: 'Customer name must be no longer than 200 characters.' });
+
+  if (email !== undefined && email !== null && typeof email !== 'string') {
+    return res.status(400).json({ message: 'Email address must be text.' });
+  }
+  const cleanEmail = String(email || '').trim();
+  if (cleanEmail && !validCustomerEmail(cleanEmail)) {
+    return res.status(400).json({ message: 'Enter a valid email address no longer than 254 characters.' });
+  }
+  const amountPayable = parseOptionalMoneyAmount(amount_payable);
+  const amountPaid = parseOptionalMoneyAmount(amount_paid);
+  const outstandingBalance = parseOptionalMoneyAmount(outstanding_balance);
+  if (amountPayable === null || amountPaid === null || outstandingBalance === null) {
+    return res.status(400).json({ message: 'Billing amounts must be non-negative Naira values with no more than two decimal places.' });
+  }
+  const hasLastPaymentDate = last_payment_date !== undefined && last_payment_date !== null && String(last_payment_date).trim() !== '';
+  const hasNextDueDate = next_due_date !== undefined && next_due_date !== null && String(next_due_date).trim() !== '';
+  const lastPaymentDate = hasLastPaymentDate ? validIsoDate(last_payment_date) : null;
+  const nextDueDate = hasNextDueDate ? validIsoDate(next_due_date) : null;
+  if (hasLastPaymentDate && !lastPaymentDate) return res.status(400).json({ message: 'Enter a valid last payment date.' });
+  if (hasNextDueDate && !nextDueDate) return res.status(400).json({ message: 'Enter a valid next due date.' });
+
   const customerGroupId = String(group_id || '').trim() || null;
   if (customerGroupId && !db.prepare('SELECT id FROM customer_groups WHERE id = ?').get(customerGroupId)) {
     return res.status(400).json({ message: 'The selected customer group was not found.' });
@@ -766,14 +802,14 @@ router.post('/', authenticateToken, requireRoles(['Customer Service', 'Accountin
       String(ip_address || '').trim() || 'Unassigned',
       payment_schedule || 'Monthly',
       customerGroupId,
-      numericValue(amount_payable),
-      numericValue(amount_paid),
+      amountPayable,
+      amountPaid,
       String(bank_received || '').trim(),
-      validIsoDate(last_payment_date),
-      validIsoDate(next_due_date),
-      numericValue(outstanding_balance),
+      lastPaymentDate,
+      nextDueDate,
+      outstandingBalance,
       String(address || '').trim(),
-      String(email || '').trim(),
+      cleanEmail,
       String(phone || '').trim(),
       status || 'Active',
       req.user.id,

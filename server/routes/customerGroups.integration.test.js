@@ -84,6 +84,56 @@ after(async () => {
   rmSync(tempDirectory, { recursive: true, force: true });
 });
 
+test('manual customer creation rejects malformed billing values, dates, and email instead of silently normalizing them', async () => {
+  const invalidPayloads = [
+    { name: true },
+    { name: 'Synthetic Invalid Manual Customer Boolean Email', email: false },
+    { name: 'Synthetic Invalid Manual Customer Amount Precision', amount_payable: '12.345' },
+    { name: 'Synthetic Invalid Manual Customer Negative Amount', amount_paid: '-5.00' },
+    { name: 'Synthetic Invalid Manual Customer Boolean Amount', outstanding_balance: true },
+    { name: 'Synthetic Invalid Manual Customer Unsafe Amount', amount_payable: Number.MAX_SAFE_INTEGER },
+    { name: 'Synthetic Invalid Manual Customer Bad Payment Date', last_payment_date: '2026-02-30' },
+    { name: 'Synthetic Invalid Manual Customer Bad Due Date', next_due_date: '2026-13-01' },
+    { name: 'Synthetic Invalid Manual Customer Bad Email', email: 'not-an-email' }
+  ];
+
+  for (const payload of invalidPayloads) {
+    const response = await api('/api/crm/customers', { method: 'POST', body: payload });
+    assert.equal(response.status, 400, payload.name);
+    assert.ok((await response.json()).message);
+  }
+  assert.equal(db.prepare("SELECT count(*) AS count FROM customers WHERE name LIKE 'Synthetic Invalid Manual Customer%'").get().count, 0);
+
+  const validResponse = await api('/api/crm/customers', {
+    method: 'POST',
+    body: {
+      name: 'Synthetic Valid Manual Customer',
+      voix_no: 'VN-MANUAL-VALID-001',
+      email: 'manual.valid@example.test',
+      amount_payable: '125.50',
+      amount_paid: '50.25',
+      outstanding_balance: '75.25',
+      last_payment_date: '2026-11-13',
+      next_due_date: '2026-12-13'
+    }
+  });
+  assert.equal(validResponse.status, 201);
+  const { id } = await validResponse.json();
+  assert.deepEqual(db.prepare(`
+    SELECT email, amount_payable, amount_paid, outstanding_balance,
+      last_payment_date, next_due_date
+    FROM customers WHERE id = ?
+  `).get(id), {
+    email: 'manual.valid@example.test',
+    amount_payable: 125.5,
+    amount_paid: 50.25,
+    outstanding_balance: 75.25,
+    last_payment_date: '2026-11-13',
+    next_due_date: '2026-12-13'
+  });
+  db.prepare('DELETE FROM customers WHERE id = ?').run(id);
+});
+
 test('customer location groups can be built and assigned, and multi-group tickets link affected customers once', async () => {
   const network = await createGroup('Main 1', 'network');
   const lineOne = await createGroup('OLT01', 'line', network.id);
