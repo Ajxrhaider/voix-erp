@@ -543,7 +543,9 @@ export default function Customers() {
               const due = dueLabel(customer.next_due_date, paymentReminderDays);
               return (
                 <tr key={customer.id} className="transition hover:bg-slate-50">
-                  <td className="whitespace-nowrap p-3 font-mono text-xs font-bold text-blue-800">{customer.voix_no || '—'}</td>
+                  <td className="whitespace-nowrap p-3 font-mono text-xs font-bold text-blue-800">
+                    <span className="block w-full truncate" title={customer.voix_no || '—'}>{customer.voix_no || '—'}</span>
+                  </td>
                   <td className="p-3">
                     <p className="truncate font-bold text-slate-900" title={customer.name}>{customer.name}</p>
                     <p className="mt-0.5 truncate text-xs text-slate-500" title={customer.phone || customer.email || customer.address || ''}>{customer.phone || customer.email || customer.address || 'Contact details not added'}</p>
