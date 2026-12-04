@@ -591,6 +591,8 @@ const migrateSpreadsheetColumns = () => {
       ON audit_logs(entity_type, entity_id, id DESC);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_actor
       ON audit_logs(actor_user_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at_id
+      ON audit_logs(created_at DESC, id DESC);
   `);
 
   db.exec(`

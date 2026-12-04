@@ -2,7 +2,7 @@ import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import db from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
-import { listAuditLogs, writeAuditLog } from '../services/auditLog.js';
+import { listAuditEventPage, listAuditLogs, writeAuditLog } from '../services/auditLog.js';
 import { generatePaymentReceiptPdf, paymentReceiptNumber } from '../services/receiptPdf.js';
 import { generateInvoicePdf } from '../services/invoicePdf.js';
 
@@ -18,6 +18,12 @@ function validIsoDate(value) {
   if (!match) return null;
   const parsed = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
   return parsed.toISOString().slice(0, 10) === value ? value : null;
+}
+
+function positiveIntegerQuery(value, maximum) {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= maximum ? parsed : null;
 }
 
 function emitChange(req) {
@@ -406,6 +412,39 @@ router.get('/audit-log', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPO
   } catch (error) {
     logServerError('audit_log_could_not_be_loaded', error, req);
     return res.status(500).json({ message: 'Audit log could not be loaded.' });
+  }
+});
+
+router.get('/audit-events', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPORTS), (req, res) => {
+  const rawQuery = req.query.q === undefined ? '' : req.query.q;
+  if (typeof rawQuery !== 'string' || rawQuery.trim().length > 120) {
+    return res.status(400).json({ message: 'Audit search must be a text value of at most 120 characters.' });
+  }
+
+  const rawFrom = req.query.from === undefined || req.query.from === '' ? null : req.query.from;
+  const rawTo = req.query.to === undefined || req.query.to === '' ? null : req.query.to;
+  const from = rawFrom === null ? null : typeof rawFrom === 'string' ? validIsoDate(rawFrom) : null;
+  const to = rawTo === null ? null : typeof rawTo === 'string' ? validIsoDate(rawTo) : null;
+  if ((rawFrom !== null && !from) || (rawTo !== null && !to)) {
+    return res.status(400).json({ message: 'Use valid YYYY-MM-DD dates for the audit date range.' });
+  }
+  if (from && to && from > to) {
+    return res.status(400).json({ message: 'Audit start date must be on or before the end date.' });
+  }
+
+  const limit = req.query.limit === undefined ? 50 : positiveIntegerQuery(req.query.limit, 100);
+  const cursor = req.query.cursor === undefined ? null : positiveIntegerQuery(req.query.cursor, Number.MAX_SAFE_INTEGER);
+  if (!limit || (req.query.cursor !== undefined && !cursor)) {
+    return res.status(400).json({ message: 'Audit page limit must be 1–100 and cursor must be a positive integer.' });
+  }
+
+  try {
+    const page = listAuditEventPage({ query: rawQuery.trim(), from, to, beforeId: cursor, limit });
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.json(page);
+  } catch (error) {
+    logServerError('audit_events_could_not_be_loaded', error, req);
+    return res.status(500).json({ message: 'Audit events could not be loaded.' });
   }
 });
 
