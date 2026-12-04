@@ -9,6 +9,7 @@ import { areCustomerPaymentEmailRemindersEnabled } from '../services/customerPay
 import { importLegacyFiles } from '../utils/dataMigration.js';
 import { getCustomerDowntimeHistory } from '../services/customerDowntime.js';
 import { findUniqueCustomerByLegacyIdentifiers } from '../services/customerMatching.js';
+import { generateUniqueCustomerVoixNumber } from '../services/customerVoixNumber.js';
 import { decryptNin, encryptNin, isNinEncryptionConfigured, maskNin, normalizeNin } from '../services/customerIdentity.js';
 import { getNimcEnvsStatus, verifyNinWithNimc } from '../services/nimcEnvs.js';
 import { writeAuditLog } from '../services/auditLog.js';
@@ -738,7 +739,7 @@ router.post('/', authenticateToken, requireRoles(['Customer Service', 'Accountin
   }
 
   const customerId = generateId('customer', 'CUST');
-  const voixNo = String(voix_no || '').trim() || `VX-${Math.floor(100000 + Math.random() * 900000)}`;
+  const voixNo = String(voix_no || '').trim() || generateUniqueCustomerVoixNumber(db);
   try {
     db.prepare(`
       INSERT INTO customers (

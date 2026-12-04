@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CustomerProfileModal from './CustomerProfileModal.jsx';
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const customer = {
   id: 'CUS-UI-REM-001',
@@ -44,8 +48,8 @@ function response(body, ok = true) {
   return { ok, json: async () => body };
 }
 
-function renderProfile({ roles = ['Accounting'], preferences = optedOutPreferences, patchPreferences, customerProfile = customer } = {}) {
-  const authFetch = vi.fn(async (_url, options = {}) => {
+function renderProfile({ roles = ['Accounting'], preferences = optedOutPreferences, patchPreferences, customerProfile = customer, payments = [], authFetch: authFetchOverride } = {}) {
+  const authFetch = authFetchOverride || vi.fn(async (_url, options = {}) => {
     if (options.method === 'PATCH') {
       return response({
         message: 'Email payment reminder consent was recorded.',
@@ -62,7 +66,7 @@ function renderProfile({ roles = ['Accounting'], preferences = optedOutPreferenc
       profileData={{
         customer: customerProfile,
         queries: [],
-        payments: [],
+        payments,
         downtime_records: [],
         downtime_periods: [],
         legacy_payments: [],
@@ -157,6 +161,47 @@ describe('customer reminder consent controls', () => {
       consent_confirmed: false,
       consent_source: ''
     });
+  });
+
+  it('keeps receipt download URLs alive long enough for the browser to start saving the PDF', async () => {
+    const objectUrl = 'blob:synthetic-receipt';
+    const createObjectURL = vi.fn(() => objectUrl);
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const nativeSetTimeout = window.setTimeout.bind(window);
+    const delayedCallbacks = [];
+    const setTimeoutSpy = vi.spyOn(window, 'setTimeout').mockImplementation((callback, delay = 0, ...args) => {
+      if (delay === 1_000) {
+        delayedCallbacks.push(() => callback(...args));
+        return delayedCallbacks.length;
+      }
+      return nativeSetTimeout(callback, delay, ...args);
+    });
+    const authFetch = vi.fn(async (url) => url.endsWith('/payment-reminder-preferences')
+      ? response(optedOutPreferences)
+      : { ok: true, blob: async () => new Blob(['synthetic receipt']) });
+
+    renderProfile({
+      authFetch,
+      payments: [{
+        id: 'PAY-UI-RECEIPT-001',
+        type: 'Income',
+        entry_date: '2026-11-13',
+        inv_no: 'SYNTHETIC-RECEIPT-001',
+        gross_amount: 12000
+      }]
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'PDF receipt' }));
+    await waitFor(() => expect(linkClick).toHaveBeenCalledTimes(1));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 1_000);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    expect(delayedCallbacks.length).toBeGreaterThan(0);
+    delayedCallbacks.at(-1)();
+    expect(revokeObjectURL).toHaveBeenCalledWith(objectUrl);
   });
 
   it('does not allow new consent when no valid current email is on file', async () => {

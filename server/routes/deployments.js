@@ -4,6 +4,7 @@ import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { parseJsonStringArray } from '../../shared/safeJson.js';
 import { findUniqueCustomerByName } from '../services/customerMatching.js';
+import { generateUniqueCustomerVoixNumber } from '../services/customerVoixNumber.js';
 
 const router = express.Router();
 const CAN_VIEW_DEPLOYMENTS = ['Sales', 'NOC', 'HOD NOC', 'Fiber', 'HOD Fiber', 'Management', 'GM', 'Dev'];
@@ -159,7 +160,7 @@ router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOY
 
       if (!customer) {
         const customerId = generateId('customer', 'CUST');
-        const voixNo = `VX-${Math.floor(100000 + Math.random() * 900000)}`;
+        const voixNo = generateUniqueCustomerVoixNumber(db);
         db.prepare(`
           INSERT INTO customers (
             id, voix_no, name, customer_type, email, phone, address, mac_address,
