@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import multer from 'multer';
@@ -832,7 +833,7 @@ function recordSubscriptionPayment(req, res) {
     return res.status(400).json({ message: 'Subscription duration must be a whole number from 0 to 120 months.' });
   }
 
-  const invoiceNumber = String(req.body.inv_no || req.body.reference || `REC-${Date.now()}-${Math.floor(Math.random() * 1000)}`).trim();
+  const invoiceNumber = String(req.body.inv_no || req.body.reference || `REC-${randomUUID()}`).trim();
   if (!invoiceNumber || invoiceNumber.length > 128) {
     return res.status(400).json({ message: 'Payment reference must be no longer than 128 characters.' });
   }

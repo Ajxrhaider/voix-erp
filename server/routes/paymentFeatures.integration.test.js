@@ -572,6 +572,20 @@ test('subscription payments validate currency inputs and calculate VAT on the se
   });
   assert.equal(duplicateReference.status, 409);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM accounting_ledger WHERE customer_id = ?').get(testCustomerId).count, 1);
+
+  const automaticReferenceResponses = await Promise.all([1, 2].map(() => api(`/api/crm/customers/${testCustomerId}/payments`, {
+    method: 'POST',
+    authToken: managerToken,
+    body: { entry_date: '2026-11-15', gross_amount: 10, duration_months: 0 }
+  })));
+  assert.deepEqual(automaticReferenceResponses.map((result) => result.status), [201, 201]);
+  const automaticReferences = automaticReferenceResponses.map((result) => result.json());
+  const paymentIds = (await Promise.all(automaticReferences)).map((result) => result.payment_id);
+  const generatedReferences = paymentIds.map((paymentId) =>
+    db.prepare('SELECT inv_no FROM accounting_ledger WHERE id = ?').get(paymentId).inv_no
+  );
+  assert.ok(generatedReferences.every((reference) => /^REC-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference)));
+  assert.equal(new Set(generatedReferences).size, 2);
 });
 
 test('NOC payment recording returns only the payment metadata needed by the client', async () => {
