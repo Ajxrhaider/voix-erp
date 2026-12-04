@@ -46,6 +46,20 @@ describe('HR role assignment safeguards', () => {
     expect(screen.getByLabelText('Admin')).toBeTruthy();
   });
 
+  it('clears unsaved staff details and role selections when the registration form is canceled', () => {
+    renderHr(['HR']);
+    fireEvent.click(screen.getByRole('button', { name: /Add Staff/ }));
+    fireEvent.change(screen.getByPlaceholderText('Full Name'), { target: { value: 'Unsubmitted Person' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'temporary-secret-passphrase' } });
+    fireEvent.click(screen.getByLabelText('Fiber'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Add Staff/ }));
+    expect(screen.getByPlaceholderText('Full Name').value).toBe('');
+    expect(screen.getByLabelText('Password').value).toBe('');
+    expect(screen.getByLabelText('Fiber').checked).toBe(false);
+  });
+
   it('does not offer HR an edit action on accounts with privileged roles', () => {
     renderHr(['HR'], [{
       id: 'EMP-UI-PRIVILEGED',
