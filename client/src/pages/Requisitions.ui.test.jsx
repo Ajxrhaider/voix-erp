@@ -61,6 +61,21 @@ describe('requisition amount projection', () => {
     expect(screen.getByText('Synthetic cash request')).toBeTruthy();
   });
 
+  it('warns requesters when a selected material is below its replenishment threshold', () => {
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', {
+      inventory: [{ id: 'INV-LOW-UI', item_name: 'Synthetic Drop Cable', qty: 2, is_low_stock: 1 }]
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Requisition Type' }), { target: { value: 'Materials' } });
+    const inventorySelect = screen.getByRole('combobox', { name: 'Select inventory item' });
+    expect(inventorySelect.options[1].textContent).toContain('LOW STOCK');
+    fireEvent.change(inventorySelect, { target: { value: 'INV-LOW-UI' } });
+
+    expect(screen.getByText(/Low stock: only 2 currently available/)).toBeTruthy();
+    expect(screen.getByText(/approval will recheck live stock/)).toBeTruthy();
+  });
+
   it('filters pending requests by approval stage and keeps the export scoped to the filtered list', () => {
     const requests = [
       { id: 'REQ-UI-001', type: 'Cash', requested_by: 'EMP-UI-REQUESTER', department: 'Operations', purpose: 'Synthetic cash request', materials_list: '[]', approval_stage: 'Pending Accounting', work_order_id: null },

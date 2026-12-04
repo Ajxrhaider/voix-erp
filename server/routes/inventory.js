@@ -63,11 +63,13 @@ router.get('/', authenticateToken, requireRoles(CAN_VIEW_INVENTORY), (req, res) 
   const canViewCosts = roles.some((role) => CAN_VIEW_INVENTORY_COSTS.includes(role));
   const inventory = canViewCosts
     ? db.prepare(`
-      SELECT id, item_name, category, qty, unit_cost, min_alert_qty
+      SELECT id, item_name, category, qty, unit_cost, min_alert_qty,
+        CASE WHEN qty <= min_alert_qty THEN 1 ELSE 0 END AS is_low_stock
       FROM inventory ORDER BY item_name COLLATE NOCASE, id
     `).all()
     : db.prepare(`
-      SELECT id, item_name, qty
+      SELECT id, item_name, qty,
+        CASE WHEN qty <= min_alert_qty THEN 1 ELSE 0 END AS is_low_stock
       FROM inventory ORDER BY item_name COLLATE NOCASE, id
     `).all();
   res.setHeader('Cache-Control', 'private, no-store');
