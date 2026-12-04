@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
@@ -186,7 +187,7 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_TICKETS), (req, res)
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The ticket could not be saved because a linked record is invalid.' });
     }
-    console.error('Ticket creation failed:', error.message);
+    logServerError('ticket_creation_failed', error, req);
     res.status(500).json({ message: 'The ticket could not be saved.' });
   }
 });
@@ -256,7 +257,7 @@ router.post('/:id/convert-to-work-order', authenticateToken, requireRoles(CAN_DI
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The work order could not be created because a linked record is invalid.' });
     }
-    console.error('Work order dispatch failed:', error.message);
+    logServerError('work_order_dispatch_failed', error, req);
     return res.status(500).json({ message: 'The work order could not be created.' });
   }
 
@@ -350,7 +351,7 @@ router.patch('/work-orders/:id/complete', authenticateToken, requireRoles(CAN_CO
     });
     result = complete();
   } catch (error) {
-    console.error('Work order completion failed:', error.message);
+    logServerError('work_order_completion_failed', error, req);
     return res.status(500).json({ message: 'The work order could not be completed.' });
   }
 
@@ -456,7 +457,7 @@ router.patch('/:id/close', authenticateToken, requireRoles(CAN_CLOSE_TICKETS), (
     });
     closeTicket();
   } catch (error) {
-    console.error('Ticket closure failed:', error.message);
+    logServerError('ticket_closure_failed', error, req);
     return res.status(500).json({ message: 'The ticket could not be closed.' });
   }
   emitChange(req);
@@ -470,7 +471,7 @@ router.get('/:id/downtime-credit-preview', authenticateToken, requireRoles(CAN_A
     if (result.invalid) return res.status(400).json({ message: result.message });
     return res.json(result);
   } catch (error) {
-    console.error('Downtime credit preview failed:', error.message);
+    logServerError('downtime_credit_preview_failed', error, req);
     return res.status(500).json({ message: 'The downtime review could not be loaded.' });
   }
 });
@@ -484,7 +485,7 @@ router.post('/:id/apply-downtime-credit', authenticateToken, requireRoles(CAN_AP
       try {
         syncUpcomingPaymentNotifications(req.io);
       } catch (error) {
-        console.error('Payment reminders could not be refreshed after downtime credit:', error.message);
+        logServerError('payment_reminders_could_not_be_refreshed_after_downtime_credit', error, req);
       }
       emitChange(req);
     }
@@ -493,7 +494,7 @@ router.post('/:id/apply-downtime-credit', authenticateToken, requireRoles(CAN_AP
       : `Applied reviewed downtime for ${result.processedCustomers} customer(s); extended ${result.extendedCustomers} due date(s) by ${result.totalDaysAdded} day(s).`;
     return res.json({ message, ...result });
   } catch (error) {
-    console.error('Downtime credit application failed:', error.message);
+    logServerError('downtime_credit_application_failed', error, req);
     return res.status(500).json({ message: 'Downtime credits could not be applied.' });
   }
 });
@@ -537,7 +538,7 @@ router.post('/cc-reports', authenticateToken, requireRoles(CAN_ACCESS_CC_REPORTS
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The report could not be saved because a linked record is invalid.' });
     }
-    console.error('Customer-care report creation failed:', error.message);
+    logServerError('customer_care_report_creation_failed', error, req);
     res.status(500).json({ message: 'The report could not be saved.' });
   }
 });

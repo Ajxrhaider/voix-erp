@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
@@ -360,7 +361,7 @@ router.patch('/:id/payment-reminder-preferences', authenticateToken, requireRole
       }
     });
   } catch (error) {
-    console.error('Customer payment reminder preference could not be saved:', error.message);
+    logServerError('customer_payment_reminder_preference_could_not_be_saved', error, req);
     return res.status(500).json({ message: 'Customer email reminder preference could not be saved.' });
   }
 });
@@ -500,7 +501,7 @@ router.post('/:id/nin', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN)
   try {
     encrypted = encryptNin(nin);
   } catch (error) {
-    console.error('NIN encryption configuration error:', error.message);
+    logServerError('nin_encryption_configuration_error', error, req);
     return res.status(503).json({ message: 'Secure NIN storage is not configured. No NIN was saved.' });
   }
 
@@ -552,7 +553,7 @@ router.post('/:id/nin', authenticateToken, requireRoles(CAN_MANAGE_CUSTOMER_NIN)
       verification_available: false
     });
   } catch (error) {
-    console.error('Customer NIN save failed:', error.message);
+    logServerError('customer_nin_save_failed', error, req);
     return res.status(500).json({ message: 'NIN could not be stored securely.' });
   }
 });
@@ -671,7 +672,7 @@ router.post('/:id/nin/verify', authenticateToken, requireRoles(CAN_MANAGE_CUSTOM
     if (error.code === 'NIN_CHANGED_DURING_VERIFICATION') {
       return res.status(409).json({ message: 'The customer NIN changed while verification was in progress. No result was applied; verify the current NIN again.' });
     }
-    console.error('NIMC verification result could not be saved.');
+    logServerError('nimc_verification_result_save_failed', error, req);
     return res.status(500).json({ message: 'NIMC responded, but the verification result could not be saved.' });
   }
 
@@ -870,7 +871,7 @@ function recordSubscriptionPayment(req, res) {
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'That payment reference has already been recorded.' });
     }
-    console.error('Payment recording failed:', error.message);
+    logServerError('payment_recording_failed', error, req);
     return res.status(500).json({ message: 'Could not record the payment.' });
   }
 }

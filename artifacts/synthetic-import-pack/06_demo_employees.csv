@@ -1,0 +1,9 @@
+Demo Staff ID (reference only),Full Name,Username,Email,Department,Role,Account Status,Notes
+EMP-DEMO-000,Synthetic Browser Administrator,browser-e2e-admin,browser-e2e-admin@example.test,Platform,Management;Dev;Admin,Active,Isolated browser-test fixture identity only; no password is included.
+EMP-DEMO-001,Synthetic Browser Fiber Lead,browser-fiber-lead,browser-fiber-lead@example.test,Fiber Operations,HOD Fiber,Active,Isolated browser-test fixture; no password is included.
+EMP-DEMO-002,Synthetic Browser Fiber Technician,browser-fiber-tech,browser-fiber-tech@example.test,Fiber Operations,Fiber,Active,Isolated browser-test fixture; no password is included.
+EMP-DEMO-003,Synthetic Browser HR User,browser-e2e-hr-user,browser-e2e-hr-user@example.test,Commercial,Accounting,Active,Created by the isolated browser test and later role-changed; no password is included.
+EMP-DEMO-004,Synthetic Demo NOC Operator,demo-noc-operator,noc-operator@example.test,Network Operations,NOC,Active,Reference-only synthetic employee; create accounts through the HR workflow.
+EMP-DEMO-005,Synthetic Demo Sales Representative,demo-sales-rep,sales-rep@example.test,Commercial,Sales,Active,Reference-only synthetic employee; create accounts through the HR workflow.
+EMP-DEMO-006,Synthetic Demo Finance Analyst,demo-finance-analyst,finance-analyst@example.test,Finance,Accounting,Active,Reference-only synthetic employee; create accounts through the HR workflow.
+EMP-DEMO-007,Synthetic Demo Customer Care Agent,demo-customer-care,customer-care@example.test,Customer Care,Customer Service,Active,Reference-only synthetic employee; create accounts through the HR workflow.

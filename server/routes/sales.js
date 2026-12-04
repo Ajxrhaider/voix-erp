@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
@@ -9,6 +10,12 @@ const CAN_VIEW_PIPELINE_SUMMARY = ['Sales', 'Accounting', 'HR', 'Management', 'G
 const SALES_STAGES = ['Lead', 'Qualification', 'Proposal', 'Negotiation', 'Closing/Won', 'Lost'];
 const CUSTOMER_TYPES = new Set(['FTTH', 'Enterprise']);
 const TERMINAL_STAGES = new Set(['Closing/Won', 'Lost']);
+const MAX_SALE_AMOUNT = 1_000_000_000_000;
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+
+function textInput(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
 
 function createDeploymentFromSale(sale) {
   const depId = generateId('deployment', 'DEP');
@@ -66,7 +73,7 @@ router.get('/pipeline', authenticateToken, requireRoles(CAN_VIEW_SALES_PIPELINE)
   `).all());
 });
 
-router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_PIPELINE_SUMMARY), (_req, res) => {
+router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_PIPELINE_SUMMARY), (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
     const pipelineValue = db.prepare(`
@@ -76,29 +83,45 @@ router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_PIPELINE_SUMMARY
     `).get().total_value;
     return res.json({ pipeline_value: Number(pipelineValue) || 0 });
   } catch (error) {
-    console.error('Sales pipeline summary could not be loaded:', error.message);
+    logServerError('sales_pipeline_summary_could_not_be_loaded', error, req);
     return res.status(500).json({ message: 'Sales pipeline summary could not be loaded.' });
   }
 });
 
 router.post('/pipeline', authenticateToken, requireRoles(['Sales', 'Management', 'GM', 'Dev']), (req, res) => {
-  const customerName = String(req.body.customer_name || '').trim();
-  const customerType = String(req.body.customer_type || 'FTTH').trim();
-  const contactEmail = String(req.body.contact_email || '').trim();
-  const contactPhone = String(req.body.contact_phone || '').trim();
-  const location = String(req.body.location || '').trim();
-  const proposedPlan = String(req.body.proposed_plan || '').trim();
-  const amount = Number(String(req.body.amount ?? '').replace(/[₦,$,\s]/g, ''));
-  const stage = req.body.stage || 'Lead';
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  const customerName = textInput(body.customer_name);
+  const customerType = body.customer_type === undefined ? 'FTTH' : textInput(body.customer_type);
+  const contactEmail = textInput(body.contact_email);
+  const contactPhone = textInput(body.contact_phone);
+  const location = textInput(body.location);
+  const surveyDetails = textInput(body.survey_details);
+  const proposedPlan = textInput(body.proposed_plan);
+  const rawAmount = typeof body.amount === 'string' ? body.amount.replace(/[₦,$,\s]/g, '') : body.amount;
+  const parsedAmount = Number(rawAmount);
+  const amount = Number.isFinite(parsedAmount) ? Math.round(parsedAmount * 100) / 100 : Number.NaN;
+  const stage = body.stage === undefined ? 'Lead' : (textInput(body.stage) || 'Lead');
 
   if (!customerName || !location || !proposedPlan) {
     return res.status(400).json({ message: 'Customer name, location, and proposed plan are required.' });
   }
+  if (customerName.length > 160 || location.length > 240 || proposedPlan.length > 120
+    || surveyDetails.length > 2000 || CONTROL_CHARACTERS.test(customerName)
+    || CONTROL_CHARACTERS.test(location) || CONTROL_CHARACTERS.test(proposedPlan)
+    || CONTROL_CHARACTERS.test(surveyDetails)) {
+    return res.status(400).json({ message: 'Sales lead text fields exceed the allowed length or contain invalid control characters.' });
+  }
   if (!CUSTOMER_TYPES.has(customerType)) {
     return res.status(400).json({ message: 'Choose FTTH or Enterprise as the customer type.' });
   }
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return res.status(400).json({ message: 'Expected deal value must be greater than zero.' });
+  if (contactEmail.length > 254 || (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail))) {
+    return res.status(400).json({ message: 'Enter a valid contact email address.' });
+  }
+  if (contactPhone.length > 64 || CONTROL_CHARACTERS.test(contactPhone)) {
+    return res.status(400).json({ message: 'Contact phone must be 64 characters or fewer.' });
+  }
+  if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_SALE_AMOUNT) {
+    return res.status(400).json({ message: 'Expected deal value must be greater than zero and within the supported limit.' });
   }
   if (!SALES_STAGES.includes(stage)) {
     return res.status(400).json({ message: 'Select a valid sales stage.' });
@@ -119,7 +142,7 @@ router.post('/pipeline', authenticateToken, requireRoles(['Sales', 'Management',
         contactEmail,
         contactPhone,
         location,
-        String(req.body.survey_details || '').trim() || 'Optical survey pending',
+        surveyDetails || 'Optical survey pending',
         proposedPlan,
         amount,
         stage,
@@ -139,7 +162,7 @@ router.post('/pipeline', authenticateToken, requireRoles(['Sales', 'Management',
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The sales lead could not be saved because a linked record is invalid.' });
     }
-    console.error('Sales lead creation failed:', error.message);
+    logServerError('sales_lead_creation_failed', error, req);
     res.status(500).json({ message: 'The sales lead could not be saved.' });
   }
 });
@@ -190,7 +213,7 @@ router.patch('/pipeline/:id/stage', authenticateToken, requireRoles(['Sales', 'M
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The deal stage could not be saved because a linked record is invalid.' });
     }
-    console.error('Sales stage update failed:', error.message);
+    logServerError('sales_stage_update_failed', error, req);
     res.status(500).json({ message: 'The deal stage could not be saved.' });
   }
 });

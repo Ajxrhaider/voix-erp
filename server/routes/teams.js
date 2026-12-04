@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
@@ -73,7 +74,7 @@ router.post('/daily', authenticateToken, requireRoles(CAN_MANAGE_FIBER), (req, r
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The team could not be created because a linked staff record is invalid.' });
     }
-    console.error('Daily team creation failed:', error.message);
+    logServerError('daily_team_creation_failed', error, req);
     res.status(500).json({ message: 'The daily team could not be created.' });
   }
 });
@@ -136,7 +137,7 @@ router.post('/daily/:id/split', authenticateToken, requireRoles(CAN_MANAGE_FIBER
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The team split could not be saved because a linked staff record is invalid.' });
     }
-    console.error('Field team split failed:', error.message);
+    logServerError('field_team_split_failed', error, req);
     res.status(500).json({ message: 'The field team could not be split.' });
   }
 });
@@ -285,7 +286,7 @@ router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), 
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The report could not be saved because a linked record is invalid.' });
     }
-    console.error('Fiber report submission failed:', error.message);
+    logServerError('fiber_report_submission_failed', error, req);
     return res.status(500).json({ message: 'The fiber report could not be saved.' });
   }
 

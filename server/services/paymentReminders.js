@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import db from '../db.js';
 
 export const CUSTOMER_FINANCIAL_NOTIFICATION_ROLES = Object.freeze([
@@ -130,7 +131,7 @@ export function startPaymentReminderScheduler(io) {
     try {
       syncUpcomingPaymentNotifications(io);
     } catch (error) {
-      console.error('Payment reminder sweep failed:', error.message);
+      logServerError('payment_reminder_sweep_failed', error);
     }
   };
 

@@ -1,12 +1,13 @@
 import React, { useState, useContext, useEffect } from 'react';
 import { AppContext } from '../context/AppContext';
+import { getLocalIsoDate } from '../utils/billingDates.js';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { Users, FileText, UserPlus, SplitSquareHorizontal } from 'lucide-react';
 
 const FIBER_REPORT_VIEW_ROLES = ['NOC', 'Fiber', 'HOD Fiber'];
 
 const blankReportData = () => ({
-  work_order_id: '', report_date: new Date().toISOString().split('T')[0], vehicle_route: '', ticket_no: '',
+  work_order_id: '', report_date: getLocalIsoDate(), vehicle_route: '', ticket_no: '',
   time_arrived: '', splicer_name: '', closure_location_gps: '', failure_point_desc: '',
   manipulations_made: '', route_segment: '', otdr_distance_meters: '', leftover_materials: []
 });

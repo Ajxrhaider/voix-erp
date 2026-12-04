@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { Calendar, Play, ShoppingCart, ClipboardList, User } from 'lucide-react';
+import { getLocalIsoDate } from '../../utils/billingDates.js';
 
 export default function CTOModule() {
   const { authFetch } = useContext(AppContext);
@@ -43,7 +44,7 @@ export default function CTOModule() {
       await authFetch('/api/daily-work-plans', {
         method: 'POST',
         body: JSON.stringify({
-          date: new Date().toISOString().substring(0, 10),
+          date: getLocalIsoDate(),
           objective: planObjective,
           selectedTickets: planTickets,
           status: "Published"

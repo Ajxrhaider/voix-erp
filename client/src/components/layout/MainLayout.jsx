@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Header from './Header';
+import DataSyncNotice from './DataSyncNotice.jsx';
 
 export default function MainLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -20,6 +21,7 @@ export default function MainLayout() {
       
       <div className="flex-1 flex flex-col h-screen overflow-hidden w-full relative">
         <Header setIsMobileMenuOpen={setIsMobileMenuOpen} />
+        <DataSyncNotice />
         <main className="flex-1 overflow-y-auto p-3 sm:p-4 md:p-6 custom-scrollbar relative w-full">
           <Outlet />
         </main>

@@ -5,6 +5,7 @@ import InvoiceGenerator from '../components/Accounting/InvoiceGenerator';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import * as XLSX from 'xlsx';
 import { Download, LoaderCircle } from 'lucide-react';
+import { addMonthsClamped, getLocalIsoDate } from '../utils/billingDates.js';
 
 const INCOME_CATEGORIES = [
   "Monthly Bandwidth Subscription",
@@ -67,7 +68,7 @@ export default function Accounting() {
   const availableMonths = useMemo(() => {
     const months = new Set(incomeRecords.map(r => r.entry_date ? r.entry_date.substring(0, 7) : ''));
     const filtered = Array.from(months).filter(Boolean).sort().reverse();
-    return filtered.length > 0 ? filtered : [new Date().toISOString().substring(0, 7)];
+    return filtered.length > 0 ? filtered : [getLocalIsoDate().slice(0, 7)];
   }, [incomeRecords]);
 
   const [selectedMonth, setSelectedMonth] = useState(() => availableMonths[0] || '2026-08');
@@ -79,7 +80,7 @@ export default function Accounting() {
   }, [availableMonths]);
 
   const [formData, setFormData] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalIsoDate(),
     invNo: `INV-VN-${new Date().getFullYear()}-${String(incomeRecords.length + 101).padStart(3, '0')}`,
     customerName: '',
     customerType: 'FTTH',
@@ -97,12 +98,11 @@ export default function Accounting() {
 
   const calculatedDueDate = useMemo(() => {
     if (!formData.date || formData.durationMonths === 0) return '-';
-    const monthsToAdd = formData.durationMonths === -1 ? (parseInt(formData.customMonths) || 1) : formData.durationMonths;
-    if (monthsToAdd <= 0) return '-';
-    const pDate = new Date(formData.date);
-    if (isNaN(pDate.getTime())) return '-';
-    pDate.setMonth(pDate.getMonth() + monthsToAdd);
-    return pDate.toISOString().split('T')[0];
+    const monthsToAdd = formData.durationMonths === -1
+      ? Number(formData.customMonths)
+      : formData.durationMonths;
+    if (!Number.isSafeInteger(monthsToAdd) || monthsToAdd <= 0 || monthsToAdd > 120) return '-';
+    return addMonthsClamped(formData.date, monthsToAdd) || '-';
   }, [formData.date, formData.durationMonths, formData.customMonths]);
 
   const calculatedTax = useMemo(() => {
@@ -129,8 +129,16 @@ export default function Accounting() {
       return;
     }
 
-    const monthsNum = formData.durationMonths === -1 ? (parseInt(formData.customMonths) || 1) : formData.durationMonths;
-    const nextDue = monthsNum > 0 ? (formData.nextDueDate || calculatedDueDate) : '-';
+    const customMonths = Number(formData.customMonths);
+    if (formData.durationMonths === -1
+      && (!Number.isSafeInteger(customMonths) || customMonths < 1 || customMonths > 120)) {
+      notify('Custom subscription duration must be a whole number from 1 to 120 months.', { type: 'error' });
+      return;
+    }
+    const monthsNum = formData.durationMonths === -1 ? customMonths : formData.durationMonths;
+    const nextDue = monthsNum > 0
+      ? (formData.durationMonths === -1 ? calculatedDueDate : formData.nextDueDate || calculatedDueDate)
+      : '-';
 
     const payload = {
       entry_date: formData.date,
@@ -217,7 +225,7 @@ export default function Accounting() {
   }, [monthlyRecords]);
 
   const dueRegisterRecords = useMemo(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getLocalIsoDate();
     return incomeRecords
       .filter(r => r.next_due_date && r.next_due_date !== '-')
       .map(r => {
@@ -259,7 +267,7 @@ export default function Accounting() {
     }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detailedRows), "Income Day Book");
-    XLSX.writeFile(wb, `Voix_ERP_Income_DayBook_${new Date().toISOString().split('T')[0]}.xlsx`);
+    XLSX.writeFile(wb, `Voix_ERP_Income_DayBook_${getLocalIsoDate()}.xlsx`);
   };
 
   const downloadReceipt = async (entry) => {
@@ -563,7 +571,7 @@ export default function Accounting() {
                     <select value={formData.durationMonths} onChange={e => setFormData({...formData, durationMonths: parseInt(e.target.value)})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 font-bold"><option value={1}>1 Month (Monthly)</option><option value={3}>3 Months (Quarterly)</option><option value={6}>6 Months (Bi-Annual)</option><option value={12}>12 Months (1 Year)</option><option value={0}>One-off / Non-recurring</option><option value={-1}>Custom Months</option></select>
                   </div>
                   {formData.durationMonths === -1 ? (
-                    <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Number of Months</label><input type="number" min="1" placeholder="e.g. 5" value={formData.customMonths} onChange={e => setFormData({...formData, customMonths: e.target.value})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900" /></div>
+                    <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Number of Months</label><input type="number" min="1" max="120" step="1" required placeholder="e.g. 5" value={formData.customMonths} onChange={e => setFormData({...formData, customMonths: e.target.value})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900" /></div>
                   ) : (
                     <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Next Due Date (Auto)</label><input type="date" value={formData.nextDueDate || calculatedDueDate} onChange={e => setFormData({...formData, nextDueDate: e.target.value})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono font-bold bg-white text-slate-900" /></div>
                   )}

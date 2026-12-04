@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import db from '../db.js';
 import { writeAuditLog } from './auditLog.js';
 import { sendEmail } from '../utils/mailer.js';
@@ -171,7 +172,7 @@ async function dispatchReminder(reminderId, { now, emailSender }) {
     const { subject, text } = reminderEmail(reminder, reminder.due_date, reminder.days_before);
     sent = (await emailSender(reminder.recipient_email, subject, text)) === true;
   } catch (error) {
-    console.error('Customer payment reminder email failed:', error.message);
+    logServerError('customer_payment_reminder_email_failed', error);
   }
 
   if (sent) {
@@ -195,7 +196,7 @@ async function dispatchReminder(reminderId, { now, emailSender }) {
         }
       });
     } catch (error) {
-      console.error('Customer payment reminder audit record failed:', error.message);
+      logServerError('customer_payment_reminder_audit_record_failed', error);
     }
     return { sent: true, failed: false };
   }
@@ -244,7 +245,7 @@ export function startCustomerPaymentEmailReminderScheduler() {
   if (!areCustomerPaymentEmailRemindersEnabled()) return null;
   const runSweep = () => {
     syncCustomerPaymentEmailReminders().catch((error) => {
-      console.error('Customer payment reminder sweep failed:', error.message);
+      logServerError('customer_payment_reminder_sweep_failed', error);
     });
   };
   runSweep();

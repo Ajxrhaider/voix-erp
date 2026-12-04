@@ -1,10 +1,10 @@
+import { logServerError, logServerInfo } from './safeLogger.js';
+
 export const sendEmail = async (to, subject, text, attachments = []) => {
   if (!to) return false;
 
   if (!process.env.SMTP_HOST || !process.env.SMTP_USER) {
-    console.log(`\n--- [OFFLINE EMAIL STUB] ---`);
-    console.log(`To: ${to}\nSubject: ${subject}\nMessage: ${text}`);
-    console.log(`----------------------------\n`);
+    logServerInfo('email_delivery_skipped_smtp_unconfigured');
     return false;
   }
 
@@ -27,10 +27,10 @@ export const sendEmail = async (to, subject, text, attachments = []) => {
       text,
       ...(attachments.length ? { attachments } : {})
     });
-    console.log(`[Email Sent] ${subject} -> ${to}`);
+    logServerInfo('email_sent');
     return true;
   } catch (error) {
-    console.error(`[Email Failed] ${error.message}`);
+    logServerError('email_delivery_failed', error);
     return false;
   }
 };

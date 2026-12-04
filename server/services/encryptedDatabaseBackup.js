@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { chmod, mkdir, open, readdir, rename, rm, stat, appendFile } from 'node:fs/promises';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -155,7 +156,7 @@ export function startEncryptedDatabaseBackupScheduler({ now = () => new Date() }
         return result;
       })
       .catch((error) => {
-        console.error('Encrypted SQLite backup failed:', error.message);
+        logServerError('encrypted_sqlite_backup_failed', error);
         return null;
       })
       .finally(() => { backupInProgress = null; });

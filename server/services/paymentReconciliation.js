@@ -1,3 +1,4 @@
+import { logServerError } from '../utils/safeLogger.js';
 import { createHash, createHmac } from 'node:crypto';
 import db from '../db.js';
 import { notifyPaymentReceived, syncUpcomingPaymentNotifications } from './paymentReminders.js';
@@ -133,7 +134,7 @@ async function dispatchReceipt(webhookEventId) {
       SET receipt_status = 'pending', receipt_dispatched_at = NULL
       WHERE id = ? AND receipt_status = 'sending'
     `).run(webhookEventId);
-    console.error('Payment receipt dispatch failed:', error.message);
+    logServerError('payment_receipt_dispatch_failed', error);
     return { sent: false, retryable: true };
   }
 }
@@ -164,7 +165,7 @@ export function startPendingPaymentReceiptScheduler() {
   if (!hasReceiptTransport()) return null;
   const runSweep = () => {
     retryPendingPaymentReceipts().catch((error) => {
-      console.error('Pending payment receipt retry failed:', error.message);
+      logServerError('pending_payment_receipt_retry_failed', error);
     });
   };
   runSweep();
@@ -306,12 +307,12 @@ export async function reconcileSettledPayment({ provider, payload, io }) {
   try {
     notifyPaymentReceived({ customer: { ...customer, next_due_date: nextDueDate }, amount: grossAmount, invoiceNumber }, io);
   } catch (error) {
-    console.error('Payment receipt notification could not be recorded:', error.message);
+    logServerError('payment_receipt_notification_could_not_be_recorded', error);
   }
   try {
     syncUpcomingPaymentNotifications(io);
   } catch (error) {
-    console.error('Payment reminder refresh failed after webhook payment:', error.message);
+    logServerError('payment_reminder_refresh_failed_after_webhook_payment', error);
   }
   io?.emit('erp-data-changed');
   const receipt = await dispatchReceipt(webhookEventId);

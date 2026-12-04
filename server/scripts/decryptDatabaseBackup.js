@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { decryptDatabaseBackup } from '../services/encryptedDatabaseBackup.js';
+import { logServerError } from '../utils/safeLogger.js';
 
 const [encryptedPath, outputPath] = process.argv.slice(2);
 if (!encryptedPath || !outputPath) {
@@ -10,7 +11,8 @@ if (!encryptedPath || !outputPath) {
     const restoredPath = await decryptDatabaseBackup({ inputPath: encryptedPath, outputPath });
     console.log(`Authenticated SQLite backup restored to: ${restoredPath}`);
   } catch (error) {
-    console.error(`Backup restore failed: ${error.message}`);
+    logServerError('backup_restore_failed', error);
+    console.error('Backup restore failed. Verify the key and input file, then retry.');
     process.exitCode = 1;
   }
 }
