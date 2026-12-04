@@ -28,6 +28,10 @@ const ERP_OPERATIONAL_READ_ROLES = [
 ];
 const EXECUTIVE_SUMMARY_ROLES = ['Accounting', 'HR'];
 
+function isRecordPayload(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function normalizeUserData(value) {
   const parsedUser = parseJsonObject(value, null);
   if (!parsedUser) return null;
@@ -213,12 +217,12 @@ export function AppProvider({ children }) {
       isSyncing.current = true;
       setDataSync((current) => ({ ...current, status: 'syncing', failedRequests: 0 }));
 
-      const safeFetch = async (route, setter) => {
+      const safeFetch = async (route, setter, validatePayload = Array.isArray) => {
         try {
           const res = await authFetch(route);
           if (!res.ok || tokenRef.current !== syncToken || dataAccessGenerationRef.current !== syncAccessGeneration) return false;
           const data = await res.json();
-          if (tokenRef.current !== syncToken || dataAccessGenerationRef.current !== syncAccessGeneration) return false;
+          if (!validatePayload(data) || tokenRef.current !== syncToken || dataAccessGenerationRef.current !== syncAccessGeneration) return false;
           setter(data);
           return true;
         } catch {
@@ -252,7 +256,7 @@ export function AppProvider({ children }) {
           setSales([]);
           setSalesSummary(null);
           if (hasRole(EXECUTIVE_SUMMARY_ROLES)) {
-            dataRequests.push(safeFetch('/api/sales/summary', setSalesSummary));
+            dataRequests.push(safeFetch('/api/sales/summary', setSalesSummary, isRecordPayload));
           }
         }
 
@@ -263,7 +267,7 @@ export function AppProvider({ children }) {
           setDeployments([]);
           setDeploymentSummary(null);
           if (hasRole(EXECUTIVE_SUMMARY_ROLES)) {
-            dataRequests.push(safeFetch('/api/deployments/summary', setDeploymentSummary));
+            dataRequests.push(safeFetch('/api/deployments/summary', setDeploymentSummary, isRecordPayload));
           }
         }
 
@@ -274,7 +278,7 @@ export function AppProvider({ children }) {
           setCustomers([]);
           setCustomerSummary(null);
           if (hasRole(['Sales', 'HR'])) {
-            dataRequests.push(safeFetch('/api/crm/summary', setCustomerSummary));
+            dataRequests.push(safeFetch('/api/crm/summary', setCustomerSummary, isRecordPayload));
           }
         }
 
@@ -285,7 +289,7 @@ export function AppProvider({ children }) {
           setLedger([]);
           setRevenueSummary(null);
           if (hasRole(['Sales', 'HR'])) {
-            dataRequests.push(safeFetch('/api/accounting/summary', setRevenueSummary));
+            dataRequests.push(safeFetch('/api/accounting/summary', setRevenueSummary, isRecordPayload));
           }
         }
 

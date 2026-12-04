@@ -1606,6 +1606,25 @@ test('work-order completion prevents returned stock from overflowing the safe qu
   assert.equal(db.prepare('SELECT status FROM work_orders WHERE id = ?').get(workOrderId).status, 'Assigned');
 });
 
+test('deployment summary returns safe JSON when its database query fails', async () => {
+  db.exec('ALTER TABLE deployments RENAME TO deployments_unavailable_for_test');
+  const previousConsoleError = console.error;
+  const logMessages = [];
+  console.error = (message) => logMessages.push(message);
+
+  try {
+    const response = await api('/api/deployments/summary');
+    assert.equal(response.status, 500);
+    assert.equal(response.headers.get('content-type')?.includes('application/json'), true);
+    assert.deepEqual(await response.json(), { message: 'Deployment summary could not be loaded.' });
+    assert.equal(logMessages.length, 1);
+    assert.equal(JSON.parse(logMessages[0]).event, 'deployment_summary_could_not_be_loaded');
+  } finally {
+    console.error = previousConsoleError;
+    db.exec('ALTER TABLE deployments_unavailable_for_test RENAME TO deployments');
+  }
+});
+
 test('sales summary returns safe JSON when its database query fails', async () => {
   db.exec('ALTER TABLE sales_pipeline RENAME TO sales_pipeline_unavailable_for_test');
   const previousConsoleError = console.error;

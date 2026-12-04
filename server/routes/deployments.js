@@ -48,7 +48,7 @@ router.get('/', authenticateToken, requireRoles(CAN_VIEW_DEPLOYMENTS), (req, res
   return res.json(db.prepare(query).all());
 });
 
-router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_DEPLOYMENT_SUMMARY), (_req, res) => {
+router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_DEPLOYMENT_SUMMARY), (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
     const pendingCount = db.prepare(`
