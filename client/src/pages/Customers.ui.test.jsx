@@ -66,7 +66,11 @@ describe('customer subscription payment form', () => {
       status: 'Suspended',
       next_due_date: '2000-01-01'
     };
-    const futureCustomer = { ...customer, next_due_date: '2999-12-01' };
+    const futureCustomer = {
+      ...customer,
+      next_due_date: '2999-12-01',
+      voix_no: 'VN-R-GRK-OLT04-260950-EXTRA-LONG'
+    };
     const authFetch = createAuthFetch(async () => ({ ok: true, json: async () => ({}) }));
     const { container } = renderCustomers(authFetch, [futureCustomer, overdueCustomer, inactiveCustomer]);
 
@@ -75,6 +79,9 @@ describe('customer subscription payment form', () => {
     expect(table.querySelectorAll('colgroup col')).toHaveLength(8);
     expect(screen.getByRole('columnheader', { name: 'Subscription' }).className).toContain('whitespace-nowrap');
     expect(screen.getByRole('columnheader', { name: 'Next due' }).className).toContain('whitespace-nowrap');
+    const longVoixNumber = screen.getByText(futureCustomer.voix_no);
+    expect(longVoixNumber.className).toContain('truncate');
+    expect(longVoixNumber.getAttribute('title')).toBe(futureCustomer.voix_no);
     expect(screen.getByText('Synthetic Inactive Customer')).toBeTruthy();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter customer accounts' }), { target: { value: 'due' } });
