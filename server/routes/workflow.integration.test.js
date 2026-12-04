@@ -1213,6 +1213,20 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
   assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 3);
   assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(requisition.id).approval_stage, 'Completed');
 
+  const retryIssueResponse = await api(`/api/inventory/requisitions/${requisition.id}/approve`, { method: 'PATCH' });
+  assert.equal(retryIssueResponse.status, 200);
+  assert.deepEqual(await retryIssueResponse.json(), {
+    already_completed: true,
+    message: 'Materials were already issued; inventory was not changed again.'
+  });
+  assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 3,
+    'an issuance retry must never deduct inventory a second time');
+  const unauthorizedIssueRetry = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
+    method: 'PATCH', authToken: nocToken
+  });
+  assert.equal(unauthorizedIssueRetry.status, 403,
+    'the idempotent result is limited to roles allowed to issue materials');
+
   const excessiveReturn = await api(`/api/tickets/work-orders/${workOrder.id}/complete`, {
     method: 'PATCH',
     body: { leftover_materials: [{ itemId: stock.id, itemName: 'Integration Drop Cable', qty: 3 }], return_to_inventory: true }
