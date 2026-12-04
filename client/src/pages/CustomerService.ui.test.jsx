@@ -7,9 +7,9 @@ import CustomerService from './CustomerService.jsx';
 
 afterEach(() => cleanup());
 
-function renderCustomerService(roles, tickets = [], reports = []) {
+function renderCustomerService(roles, tickets = [], reports = [], authFetchOverride = null) {
   const roleSet = roles;
-  const authFetch = vi.fn(async (pathname) => ({
+  const authFetch = authFetchOverride || vi.fn(async (pathname) => ({
     ok: true,
     status: 200,
     json: async () => pathname === '/api/tickets/cc-reports' ? reports : []
@@ -74,6 +74,42 @@ describe('Customer Care report archive access', () => {
     expect(screen.getByText('No individual interactions logged.')).toBeTruthy();
     expect(screen.getByText('New Tickets Raised:').parentElement.textContent).toContain('0');
     expect(screen.getByText('Total Payments Received:').parentElement.textContent).toContain('0');
+  });
+
+  it('opens the shared activity timeline from a customer query card', async () => {
+    const ticket = {
+      id: 'TKT-UI-CS-ACTIVITY',
+      external_ref: 'EXT-UI-CS-ACTIVITY',
+      query_type: 'Fiber connectivity',
+      status: 'Open',
+      customer_name: 'Synthetic Activity Customer',
+      description: 'Synthetic network issue',
+      location: 'Ikeja, Lagos',
+      customer_ip: '10.0.0.2',
+      priority: 'High',
+      is_full_outage: 0,
+      downtime_record_count: 0,
+      downtime_credit_applied_count: 0
+    };
+    const authFetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => [{
+        id: '1',
+        action: 'ticket_created',
+        actor_label: 'Synthetic Support Agent',
+        created_at: '2026-11-13 10:00:00',
+        to_status: 'Open',
+        priority: 'High'
+      }]
+    }));
+    renderCustomerService(['Customer Service'], [ticket], [], authFetch);
+
+    fireEvent.click(screen.getByRole('button', { name: 'View activity for EXT-UI-CS-ACTIVITY' }));
+    expect(await screen.findByRole('dialog', { name: 'Ticket activity' })).toBeTruthy();
+    expect(await screen.findByText('Ticket created')).toBeTruthy();
+    expect(screen.getByText('Open · Priority: High')).toBeTruthy();
+    expect(authFetch).toHaveBeenCalledWith('/api/tickets/TKT-UI-CS-ACTIVITY/activity', expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   it('keeps ticket closure at Closed for Customer Service while management can resolve tickets', () => {

@@ -298,12 +298,48 @@ test('ticket and work-order mutations require the right operational role and tic
   });
   assert.equal(fiberDispatchTicketResponse.status, 201);
   const fiberDispatchTicket = await fiberDispatchTicketResponse.json();
+  for (const invalidDispatchBody of [
+    { team_id: 'TEAM-READ-001', objective: 'x'.repeat(201) },
+    { team_id: 'TEAM-READ-001', objective: 'Malformed allocation input', assigned_materials: '[]' },
+    { team_id: 'TEAM-READ-001', objective: 'Objective with a newline\n' },
+    { team_id: 'TEAM-READ-001', objective: 'Valid objective', location: 'x'.repeat(301) }
+  ]) {
+    const invalidFiberDispatch = await api(`/api/tickets/${fiberDispatchTicket.id}/convert-to-work-order`, {
+      authToken: tokens.hodFiber,
+      method: 'POST',
+      body: invalidDispatchBody
+    });
+    assert.equal(invalidFiberDispatch.status, 400, `dispatch input should be rejected: ${JSON.stringify(invalidDispatchBody)}`);
+  }
+  assert.equal(db.prepare('SELECT count(*) AS count FROM work_orders WHERE ticket_id = ?').get(fiberDispatchTicket.id).count, 0);
+
   const fiberLeadDispatch = await api(`/api/tickets/${fiberDispatchTicket.id}/convert-to-work-order`, {
     authToken: tokens.hodFiber,
     method: 'POST',
     body: { team_id: 'TEAM-READ-001', objective: 'Authorized fiber-lead dispatch' }
   });
   assert.equal(fiberLeadDispatch.status, 201, 'the HOD Fiber module access matches its work-order dispatch permission');
+  const dispatchedWorkOrder = await fiberLeadDispatch.json();
+  const dispatchActivityResponse = await api(`/api/tickets/${fiberDispatchTicket.id}/activity`, { authToken: tokens.hodFiber });
+  assert.equal(dispatchActivityResponse.status, 200);
+  const dispatchActivity = await dispatchActivityResponse.json();
+  assert.deepEqual(dispatchActivity.map((entry) => entry.action), ['ticket_created', 'work_order_dispatched']);
+  assert.equal(dispatchActivity[1].from_status, 'Open');
+  assert.equal(dispatchActivity[1].to_status, 'Converted to Work Order');
+  assert.equal(dispatchActivity[1].work_order_id, dispatchedWorkOrder.id);
+  assert.equal(Object.hasOwn(dispatchActivity[1], 'objective'), false, 'activity omits the work-order description');
+  db.prepare("UPDATE tickets SET status = 'Closed' WHERE id = ?").run(fiberDispatchTicket.id);
+  const completeClosedTicketWorkOrder = await api(`/api/tickets/work-orders/${dispatchedWorkOrder.id}/complete`, {
+    authToken: tokens.fiber,
+    method: 'PATCH',
+    body: { leftover_materials: [], return_to_inventory: false }
+  });
+  assert.equal(completeClosedTicketWorkOrder.status, 200);
+  assert.equal(db.prepare('SELECT status FROM tickets WHERE id = ?').get(fiberDispatchTicket.id).status, 'Closed', 'work-order completion must not reopen a closed ticket');
+  const closedTicketActivity = await api(`/api/tickets/${fiberDispatchTicket.id}/activity`, { authToken: tokens.hodFiber });
+  assert.deepEqual((await closedTicketActivity.json()).map((entry) => entry.action), [
+    'ticket_created', 'work_order_dispatched', 'work_order_completed'
+  ]);
 
   const deniedEscalation = await api(`/api/tickets/${createdTicket.id}/escalate`, {
     authToken: tokens.sales, method: 'PATCH'
@@ -320,6 +356,31 @@ test('ticket and work-order mutations require the right operational role and tic
     authToken: tokens.customerService, method: 'PATCH'
   });
   assert.equal(escalation.status, 200);
+  const duplicateEscalation = await api(`/api/tickets/${createdTicket.id}/escalate`, {
+    authToken: tokens.customerService, method: 'PATCH'
+  });
+  assert.equal(duplicateEscalation.status, 200);
+  assert.equal((await duplicateEscalation.json()).message, 'Ticket is already escalated.');
+  assert.equal(db.prepare("SELECT count(*) AS count FROM audit_logs WHERE entity_type = 'ticket' AND entity_id = ? AND action = 'ticket_escalated'").get(createdTicket.id).count, 1);
+
+  const deniedActivity = await api(`/api/tickets/${createdTicket.id}/activity`, { authToken: tokens.sales });
+  assert.equal(deniedActivity.status, 403);
+  const missingActivity = await api('/api/tickets/TKT-READ-MISSING/activity', { authToken: tokens.customerService });
+  assert.equal(missingActivity.status, 404);
+  assert.equal(missingActivity.headers.get('cache-control'), 'private, no-store');
+  const activityResponse = await api(`/api/tickets/${createdTicket.id}/activity`, { authToken: tokens.customerService });
+  assert.equal(activityResponse.status, 200);
+  assert.equal(activityResponse.headers.get('cache-control'), 'private, no-store');
+  const escalationActivity = await activityResponse.json();
+  assert.deepEqual(escalationActivity.map((entry) => entry.action), ['ticket_created', 'ticket_escalated']);
+  assert.equal(escalationActivity[0].category, 'General inquiry');
+  assert.equal(escalationActivity[0].priority, 'Medium');
+  assert.equal(escalationActivity[1].to_status, 'Escalated');
+  assert.deepEqual(Object.keys(escalationActivity[0]).sort(), [
+    'id', 'action', 'actor_label', 'created_at', 'from_status', 'to_status', 'category', 'priority', 'work_order_id'
+  ].sort());
+  assert.ok(escalationActivity.every((entry) => !['email', 'phone', 'description', 'amount', 'actor_user_id'].some((field) => Object.hasOwn(entry, field))));
+
   db.prepare("UPDATE tickets SET status = 'Resolved' WHERE id = ?").run(createdTicket.id);
   const deniedClose = await api(`/api/tickets/${createdTicket.id}/close`, {
     authToken: tokens.sales,
@@ -334,6 +395,12 @@ test('ticket and work-order mutations require the right operational role and tic
   });
   assert.equal(closeResolved.status, 200);
   assert.equal(db.prepare('SELECT status FROM tickets WHERE id = ?').get(createdTicket.id).status, 'Closed');
+  const finalActivity = await api(`/api/tickets/${createdTicket.id}/activity`, { authToken: tokens.hodNoc });
+  assert.equal(finalActivity.status, 200);
+  const finalEvents = await finalActivity.json();
+  assert.equal(finalEvents.at(-1).action, 'ticket_status_updated');
+  assert.equal(finalEvents.at(-1).from_status, 'Resolved');
+  assert.equal(finalEvents.at(-1).to_status, 'Closed');
 
   const hodNocTicketResponse = await api('/api/tickets', {
     authToken: tokens.customerService,
@@ -371,7 +438,8 @@ test('work-order, daily-team, and fiber-report reads return only operational UI 
   const workOrdersResponse = await api('/api/tickets/work-orders/list', { authToken: tokens.fiber });
   assert.equal(workOrdersResponse.status, 200);
   assert.equal(workOrdersResponse.headers.get('cache-control'), 'private, no-store');
-  const [workOrder] = await workOrdersResponse.json();
+  const workOrder = (await workOrdersResponse.json()).find((entry) => entry.id === 'WO-READ-001');
+  assert.ok(workOrder, 'fixture work order should appear in the operational list');
   assert.deepEqual(Object.keys(workOrder).sort(), [
     'id', 'ticket_id', 'deployment_id', 'team_id', 'objective', 'location', 'assigned_materials', 'status'
   ].sort());

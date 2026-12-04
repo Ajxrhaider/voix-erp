@@ -3,11 +3,12 @@ import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import CustomerGroupScopeSelect from '../components/CRM/CustomerGroupScopeSelect';
 import DowntimeCreditReviewModal from '../components/CRM/DowntimeCreditReviewModal.jsx';
+import TicketActivityModal from '../components/TicketActivityModal.jsx';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { canEscalateTicket } from '../utils/ticketFilters.js';
 import { addMonthsClamped, getLocalIsoDate } from '../utils/billingDates.js';
 import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, toLocalDateTimeValue } from '../utils/downtime.js';
-import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard } from 'lucide-react';
+import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard, History } from 'lucide-react';
 import { parseJsonObject, parseJsonObjectArray } from '../../../shared/safeJson.js';
 
 const CC_REPORT_ACCESS_ROLES = ['Customer Service', 'Management', 'GM', 'Dev'];
@@ -36,6 +37,7 @@ export default function CustomerService() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [closingTicket, setClosingTicket] = useState(null);
+  const [activityTicket, setActivityTicket] = useState(null);
   const [reviewingDowntimeTicket, setReviewingDowntimeTicket] = useState(null);
   const [ccReports, setCcReports] = useState([]);
   const [ccReportsLoading, setCcReportsLoading] = useState(false);
@@ -334,6 +336,14 @@ export default function CustomerService() {
                 </div>
               </div>
               <div className="flex flex-col sm:flex-row gap-2 mt-4 pt-4 border-t border-slate-200">
+                <button
+                  type="button"
+                  aria-label={`View activity for ${t.external_ref || t.id}`}
+                  onClick={() => setActivityTicket(t)}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-voix-500 w-full sm:w-auto"
+                >
+                  <History aria-hidden="true" className="h-3.5 w-3.5" /> History
+                </button>
                 {canEscalateTicket(t) && (
                   <button onClick={() => handleEscalate(t.id)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition flex items-center justify-center gap-1 shadow-sm w-full sm:w-auto"><AlertTriangle className="w-3.5 h-3.5"/> Escalate</button>
                 )}
@@ -409,6 +419,8 @@ export default function CustomerService() {
           )}
         </section>
       )}
+
+      {activityTicket && <TicketActivityModal ticket={activityTicket} authFetch={authFetch} onClose={() => setActivityTicket(null)} />}
 
       {reviewingDowntimeTicket && <DowntimeCreditReviewModal
         ticket={reviewingDowntimeTicket}
