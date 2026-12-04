@@ -22,7 +22,9 @@ export function createLoginRateLimiter({
   maxAttemptsPerIp = DEFAULT_MAX_ATTEMPTS_PER_IP,
   windowMs = DEFAULT_WINDOW_MS,
   maxBuckets = DEFAULT_MAX_BUCKETS,
-  now = Date.now
+  now = Date.now,
+  getKeys = getRequestKeys,
+  message = 'Too many sign-in attempts. Try again shortly.'
 } = {}) {
   const safeMaxAttemptsPerAccount = Number.isInteger(maxAttemptsPerAccount) && maxAttemptsPerAccount > 0
     ? maxAttemptsPerAccount
@@ -45,7 +47,7 @@ export function createLoginRateLimiter({
   };
 
   const clearAttempts = (req) => {
-    for (const key of getRequestKeys(req)) attempts.delete(key);
+    for (const key of getKeys(req)) attempts.delete(key);
   };
 
   const storeAttempt = (key, timestamp) => {
@@ -68,7 +70,7 @@ export function createLoginRateLimiter({
   const middleware = (req, res, next) => {
     const timestamp = now();
     pruneExpired(timestamp);
-    const keys = getRequestKeys(req);
+    const keys = getKeys(req);
     const [ipKey, accountKey] = keys;
     const blockedBucket = [
       { bucket: attempts.get(ipKey), limit: safeMaxAttemptsPerIp },
@@ -79,7 +81,7 @@ export function createLoginRateLimiter({
       const retryAfterSeconds = Math.max(1, Math.ceil((blockedBucket.resetAt - timestamp) / 1000));
       res.setHeader('Retry-After', String(retryAfterSeconds));
       return res.status(429).json({
-        message: 'Too many sign-in attempts. Try again shortly.',
+        message,
         retryAfterSeconds,
         requestId: req.requestId || null
       });

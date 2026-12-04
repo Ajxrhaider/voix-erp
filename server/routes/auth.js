@@ -4,7 +4,9 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import db, { generateId } from '../db.js';
 import { canViewCustomerPaymentNotifications, syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
-import { loginRateLimiter } from '../middleware/loginRateLimit.js';
+import { writeAuditLog } from '../services/auditLog.js';
+import { createLoginRateLimiter, loginRateLimiter } from '../middleware/loginRateLimit.js';
+import { validateNewPassword } from '../utils/passwordPolicy.js';
 
 const router = express.Router();
 const SESSION_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -33,6 +35,16 @@ function canManagePrivilegedStaffRoles(user) {
 }
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'voix_erp_dev_secret_key_2026');
 if (!JWT_SECRET) throw new Error('JWT_SECRET must be set before starting the API in production.');
+
+const passwordChangeRateLimiter = createLoginRateLimiter({
+  maxAttemptsPerAccount: 5,
+  message: 'Too many password-change attempts. Try again shortly.',
+  getKeys: (req) => {
+    const ipAddress = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 128);
+    const userId = String(req.user?.id || 'unknown').slice(0, 128);
+    return [`password-ip:${ipAddress}`, `password-account:${userId}`];
+  }
+});
 
 export const authenticateToken = (req, res, next) => {
   const authHeader = req.headers['authorization'];
@@ -159,9 +171,11 @@ router.get('/staff', authenticateToken, requireRoles(CAN_LOOKUP_STAFF), (req, re
   res.json(staff.map((person) => ({ ...person, roles: JSON.parse(person.roles || '[]') })));
 });
 
-router.post('/staff', authenticateToken, requireRoles(['GM', 'HR', 'Management']), (req, res) => {
-  const { username, password, fullname, email, phone, roles, department } = req.body;
+router.post('/staff', authenticateToken, requireRoles(['GM', 'HR', 'Management']), async (req, res, next) => {
+  const { username, password, fullname, email, phone, roles, department } = req.body || {};
   if (!username || !password || !fullname) return res.status(400).json({ message: 'Missing required fields' });
+  const passwordError = validateNewPassword(password);
+  if (passwordError) return res.status(400).json({ message: passwordError });
   if (!Array.isArray(roles) || roles.length === 0
     || roles.some((role) => typeof role !== 'string' || !VALID_STAFF_ROLES.has(role.trim()))) {
     return res.status(400).json({ message: 'Select one or more recognized staff roles.' });
@@ -173,12 +187,15 @@ router.post('/staff', authenticateToken, requireRoles(['GM', 'HR', 'Management']
 
   try {
     const newEmpId = generateId('staff', 'EMP');
-    const hash = bcrypt.hashSync(password, 10);
+    const hash = await bcrypt.hash(password, 10);
     db.prepare(`INSERT INTO users (id, username, password, fullname, email, phone, roles, department) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(newEmpId, username.toLowerCase().trim(), hash, fullname, email, phone || '', JSON.stringify(nextRoles), department || 'General');
     res.status(201).json({ message: 'Staff created' });
-  } catch (err) {
-    res.status(400).json({ message: 'Username or Email already registered' });
+  } catch (error) {
+    if (String(error?.code || '').startsWith('SQLITE_CONSTRAINT')) {
+      return res.status(400).json({ message: 'Username or Email already registered' });
+    }
+    return next(error);
   }
 });
 
@@ -268,13 +285,77 @@ router.patch('/profile', authenticateToken, (req, res) => {
   res.json({ message: 'Profile updated' });
 });
 
-router.post('/change-password', authenticateToken, (req, res) => {
-  const { currentPassword, newPassword } = req.body;
-  const user = db.prepare(`SELECT password FROM users WHERE id = ?`).get(req.user.id);
-  if (!bcrypt.compareSync(currentPassword, user.password)) return res.status(401).json({ message: 'Current password incorrect.' });
-  
-  db.prepare(`UPDATE users SET password = ? WHERE id = ?`).run(bcrypt.hashSync(newPassword, 10), req.user.id);
-  res.json({ message: 'Password changed securely.' });
+router.post('/change-password', authenticateToken, passwordChangeRateLimiter.middleware, async (req, res, next) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof currentPassword !== 'string' || currentPassword.length === 0 || currentPassword.length > 1024) {
+    return res.status(400).json({ message: 'Enter your current password.' });
+  }
+
+  const passwordError = validateNewPassword(newPassword);
+  if (passwordError) return res.status(400).json({ message: passwordError });
+
+  try {
+    const user = db.prepare('SELECT password FROM users WHERE id = ?').get(req.user.id);
+    if (!user?.password) return res.status(401).json({ message: 'Session expired. Please sign in again.' });
+
+    const currentPasswordMatches = await bcrypt.compare(currentPassword, user.password);
+    if (!currentPasswordMatches) return res.status(403).json({ message: 'Current password incorrect.' });
+
+    if (await bcrypt.compare(newPassword, user.password)) {
+      return res.status(400).json({ message: 'Choose a password you have not used for this account.' });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const changedAt = Date.now();
+    const changePassword = db.transaction(() => {
+      const activeSession = db.prepare(`
+        SELECT id FROM user_sessions
+        WHERE id = ? AND user_id = ? AND revoked_at IS NULL
+      `).get(req.user.sid, req.user.id);
+      if (!activeSession) return { status: 'session_expired' };
+
+      const updatePassword = db.prepare(`
+        UPDATE users SET password = ?
+        WHERE id = ? AND password = ?
+      `).run(passwordHash, req.user.id, user.password);
+      if (updatePassword.changes === 0) return { status: 'credentials_changed' };
+
+      const revokedSessions = db.prepare(`
+        UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP
+        WHERE user_id = ? AND id <> ? AND revoked_at IS NULL
+      `).run(req.user.id, req.user.sid).changes;
+      db.prepare(`
+        UPDATE user_sessions SET last_activity_ms = ?
+        WHERE id = ? AND user_id = ? AND revoked_at IS NULL
+      `).run(changedAt, req.user.sid, req.user.id);
+
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel: req.user.fullname || req.user.username || 'User',
+        entityType: 'user_security',
+        entityId: req.user.id,
+        action: 'password_changed',
+        newValue: { otherSessionsRevoked: revokedSessions }
+      });
+      return { status: 'changed', revokedSessions };
+    });
+
+    const result = changePassword.immediate();
+    if (result.status === 'session_expired') {
+      return res.status(401).json({ message: 'Session expired. Please sign in again.' });
+    }
+    if (result.status === 'credentials_changed') {
+      return res.status(409).json({ message: 'Your password changed in another session. Sign in with your new password.' });
+    }
+
+    passwordChangeRateLimiter.clearAttempts(req);
+    return res.json({
+      message: 'Password updated. Other active sessions have been signed out.',
+      otherSessionsRevoked: result.revokedSessions
+    });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 export default router;

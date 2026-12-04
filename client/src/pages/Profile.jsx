@@ -9,6 +9,7 @@ export default function Profile() {
   const { notify } = useFeedback();
   const [profileData, setProfileData] = useState({ fullname: '', email: '', phone: '' });
   const [passData, setPassData] = useState({ currentPassword: '', newPassword: '' });
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   useEffect(() => {
     if (user) setProfileData({ fullname: user.fullname || '', email: user.email || '', phone: user.phone || '' });
@@ -32,15 +33,20 @@ export default function Profile() {
 
   const changePassword = async (e) => {
     e.preventDefault();
+    if (isChangingPassword) return;
+
+    setIsChangingPassword(true);
     try {
       const response = await authFetch('/api/auth/change-password', { method: 'POST', body: JSON.stringify(passData) });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.message || 'Password could not be changed.');
 
       setPassData({ currentPassword: '', newPassword: '' });
-      notify('Password changed securely.', { type: 'success' });
+      notify(result.message || 'Password changed successfully.', { type: 'success' });
     } catch (error) {
       notify(error.message || 'Password could not be changed.', { type: 'error' });
+    } finally {
+      setIsChangingPassword(false);
     }
   };
 
@@ -90,16 +96,48 @@ export default function Profile() {
             <Key className="w-5 h-5 text-amber-600" />
             <h3 className="font-bold text-lg text-slate-900">Change Password</h3>
           </div>
-          <form onSubmit={changePassword} className="space-y-4">
+          <form onSubmit={changePassword} className="space-y-4" aria-busy={isChangingPassword}>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Current Password</label>
-              <input type="password" required value={passData.currentPassword} onChange={e => setPassData({...passData, currentPassword: e.target.value})} className="w-full border p-2.5 rounded-lg text-sm" />
+              <label htmlFor="profile-current-password" className="block text-xs font-semibold text-slate-600 mb-1">Current Password</label>
+              <input
+                id="profile-current-password"
+                name="currentPassword"
+                type="password"
+                autoComplete="current-password"
+                maxLength={1024}
+                required
+                disabled={isChangingPassword}
+                value={passData.currentPassword}
+                onChange={e => setPassData({ ...passData, currentPassword: e.target.value })}
+                className="w-full border p-2.5 rounded-lg text-sm disabled:cursor-wait disabled:opacity-60"
+              />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">New Password</label>
-              <input type="password" required value={passData.newPassword} onChange={e => setPassData({...passData, newPassword: e.target.value})} className="w-full border p-2.5 rounded-lg text-sm" />
+              <label htmlFor="profile-new-password" className="block text-xs font-semibold text-slate-600 mb-1">New Password</label>
+              <input
+                id="profile-new-password"
+                name="newPassword"
+                type="password"
+                autoComplete="new-password"
+                minLength={12}
+                required
+                disabled={isChangingPassword}
+                value={passData.newPassword}
+                onChange={e => setPassData({ ...passData, newPassword: e.target.value })}
+                aria-describedby="profile-new-password-help"
+                className="w-full border p-2.5 rounded-lg text-sm disabled:cursor-wait disabled:opacity-60"
+              />
+              <p id="profile-new-password-help" className="mt-1.5 text-xs leading-5 text-slate-500">
+                Use at least 12 characters. Passwords are limited to 72 UTF-8 bytes.
+              </p>
             </div>
-            <button type="submit" className="bg-slate-900 text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-slate-800 transition w-full mt-2">Secure Account</button>
+            <button
+              type="submit"
+              disabled={isChangingPassword}
+              className="bg-slate-900 text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-slate-800 transition w-full mt-2 disabled:cursor-wait disabled:opacity-60"
+            >
+              {isChangingPassword ? 'Updating password…' : 'Secure Account'}
+            </button>
           </form>
         </div>
       </div>

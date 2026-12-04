@@ -109,6 +109,33 @@ test('a successful login clears the account and IP attempt buckets', async () =>
   });
 });
 
+test('limiter keys can protect authenticated account actions across changing IP addresses', () => {
+  const limiter = createLoginRateLimiter({
+    maxAttemptsPerAccount: 2,
+    maxAttemptsPerIp: 3,
+    windowMs: 60_000,
+    message: 'Too many account-action attempts.',
+    getKeys: (req) => [`ip:${req.ip}`, `account:${req.user.id}`]
+  });
+  const invoke = (ip) => {
+    let status = 200;
+    let body;
+    const response = {
+      setHeader() { return this; },
+      status(nextStatus) { status = nextStatus; return this; },
+      json(nextBody) { body = nextBody; return this; }
+    };
+    limiter.middleware({ ip, user: { id: 'EMP-SYNTHETIC-1' } }, response, () => {});
+    return { status, body };
+  };
+
+  assert.equal(invoke('192.0.2.10').status, 200);
+  assert.equal(invoke('192.0.2.11').status, 200);
+  const blocked = invoke('192.0.2.12');
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.body.message, 'Too many account-action attempts.');
+});
+
 test('login attempt storage stays bounded when usernames are churned', () => {
   const limiter = createLoginRateLimiter({ maxAttemptsPerAccount: 3, maxBuckets: 100 });
   const response = {

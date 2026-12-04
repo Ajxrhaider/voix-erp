@@ -1,0 +1,15 @@
+export const MIN_NEW_PASSWORD_LENGTH = 12;
+export const MAX_BCRYPT_PASSWORD_BYTES = 72;
+
+export function validateNewPassword(password) {
+  if (typeof password !== 'string' || password.length === 0) {
+    return 'Enter a new password.';
+  }
+  if (Array.from(password).length < MIN_NEW_PASSWORD_LENGTH) {
+    return `New passwords must contain at least ${MIN_NEW_PASSWORD_LENGTH} characters.`;
+  }
+  if (Buffer.byteLength(password, 'utf8') > MAX_BCRYPT_PASSWORD_BYTES) {
+    return `New passwords must not exceed ${MAX_BCRYPT_PASSWORD_BYTES} UTF-8 bytes.`;
+  }
+  return null;
+}

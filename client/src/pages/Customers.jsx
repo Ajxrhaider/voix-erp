@@ -264,7 +264,11 @@ export default function Customers() {
     try {
       const payload = new FormData();
       selectedFiles.forEach((file) => payload.append('files', file));
-      const response = await authFetch('/api/crm/customers/import', { method: 'POST', body: payload });
+      const response = await authFetch('/api/crm/customers/import', {
+        method: 'POST',
+        body: payload,
+        timeoutMs: 120_000
+      });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || 'Import failed.');
       setImportSummary(body);
