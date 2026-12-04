@@ -1024,6 +1024,11 @@ test('sales and ticket endpoints reject invalid data and return created ticket I
   });
   assert.equal(badSale.status, 400);
 
+  const invalidStage = await api('/api/sales/pipeline/does-not-matter/stage', { method: 'PATCH', body: [] });
+  assert.equal(invalidStage.status, 400);
+  assert.equal(invalidStage.headers.get('content-type')?.includes('application/json'), true);
+  assert.equal((await invalidStage.json()).message, 'Select a valid sales stage.');
+
   const validSale = {
     customer_name: 'Synthetic Validation Lead',
     customer_type: 'FTTH',

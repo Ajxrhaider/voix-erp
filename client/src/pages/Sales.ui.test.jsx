@@ -95,6 +95,22 @@ describe('sales pipeline filters and metrics', () => {
 });
 
 describe('sales pipeline confirmation and lead entry flows', () => {
+  it('locks stage controls while a stage update is pending', async () => {
+    let resolveStageUpdate;
+    const authFetch = vi.fn(() => new Promise((resolve) => { resolveStageUpdate = resolve; }));
+    renderSales([baseSale], { authFetch });
+    const stageSelect = screen.getByRole('combobox', { name: 'Change stage for Synthetic Example Customer' });
+
+    fireEvent.change(stageSelect, { target: { value: 'Proposal' } });
+
+    expect(stageSelect.disabled).toBe(true);
+    expect(stageSelect.getAttribute('aria-busy')).toBe('true');
+    expect(authFetch).toHaveBeenCalledOnce();
+    resolveStageUpdate({ ok: true, json: async () => ({}) });
+    await waitFor(() => expect(stageSelect.disabled).toBe(false));
+    expect(stageSelect.getAttribute('aria-busy')).toBe('false');
+  });
+
   it('requires confirmation before a Won stage can create a deployment', async () => {
     const { authFetch, refreshSystemData } = renderSales();
     const dealStageSelect = screen.getAllByRole('combobox')
