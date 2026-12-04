@@ -29,3 +29,17 @@ export function getLocalIsoDate(date = new Date()) {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
+
+export function getBusinessIsoDate(date = new Date()) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Lagos',
+    calendar: 'gregory',
+    numberingSystem: 'latn',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(date).map(({ type, value }) => [type, value]));
+  if (!parts.year || !parts.month || !parts.day) return '';
+  return `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}`;
+}

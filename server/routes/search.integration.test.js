@@ -13,6 +13,7 @@ process.env.JWT_SECRET = 'voix_test_global_search_secret';
 
 const { default: db } = await import('../db.js');
 const { default: searchRoutes } = await import('./search.js');
+const { getBusinessDateIso } = await import('../utils/businessDate.js');
 
 const app = express();
 app.use(express.json());
@@ -83,8 +84,8 @@ db.prepare(`
 `).run('REQ-SEARCH-COMPLETE-001', 'Materials', 'Needle completed stock replacement', 99000, 'Completed', 'WO-SEARCH-001');
 db.prepare(`
   INSERT INTO daily_teams (id, name, leader_id, member_ids, assigned_vehicle, created_date, is_active)
-  VALUES (?, ?, ?, '[]', ?, date('now'), 1)
-`).run('TEAM-SEARCH-001', 'Needle Fiber Team', 'EMP-SEARCH-STAFF', 'Needle Van');
+  VALUES (?, ?, ?, '[]', ?, ?, 1)
+`).run('TEAM-SEARCH-001', 'Needle Fiber Team', 'EMP-SEARCH-STAFF', 'Needle Van', getBusinessDateIso());
 db.prepare(`
   INSERT INTO fiber_splicing_reports (
     id, work_order_id, report_date, team_lead, vehicle_route, time_arrived, ticket_no,
@@ -203,6 +204,14 @@ test('global search includes invoices and ledger entries only in the Accounting 
   const customerServiceTypes = new Set((await customerServiceResponse.json()).results.map((result) => result.type));
   assert.ok(!customerServiceTypes.has('Invoice'));
   assert.ok(!customerServiceTypes.has('Ledger entry'));
+});
+
+test('global search finds current field teams using the Lagos business date', async () => {
+  const response = await api('/api/search?q=needle', { roles: ['Management'] });
+  assert.equal(response.status, 200);
+  const fieldTeam = (await response.json()).results.find((result) => result.type === 'Field team');
+  assert.equal(fieldTeam?.id, 'TEAM-SEARCH-001');
+  assert.equal(fieldTeam?.title, 'Needle Fiber Team');
 });
 
 test('global search escapes LIKE wildcards and caps response size', async () => {

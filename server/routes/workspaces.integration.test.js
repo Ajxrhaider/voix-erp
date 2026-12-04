@@ -14,6 +14,7 @@ process.env.JWT_SECRET = 'voix_test_role_workspaces_secret';
 const { default: db } = await import('../db.js');
 const { default: workspaceRoutes } = await import('./workspaces.js');
 const { ROLE_WORKSPACES } = await import('../../shared/roleWorkspaces.js');
+const { getBusinessDateIso } = await import('../utils/businessDate.js');
 
 const app = express();
 app.use(express.json());
@@ -110,6 +111,26 @@ test('each role overview can calculate its live metrics using the existing ERP s
     assert.equal(payload.workspace.role, workspace.role);
     assert.ok(Array.isArray(payload.metrics), `${workspace.role} overview should return metrics`);
   }
+});
+
+test('NOC active-team overview follows the Lagos business date at UTC day boundaries', async () => {
+  const today = getBusinessDateIso();
+  const yesterdayDate = new Date(`${today}T00:00:00.000Z`);
+  yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
+  const yesterday = yesterdayDate.toISOString().slice(0, 10);
+  db.prepare(`
+    INSERT INTO daily_teams (id, name, leader_id, member_ids, assigned_vehicle, created_date, is_active)
+    VALUES (?, ?, NULL, '[]', ?, ?, 1)
+  `).run('SYN-WORKSPACE-TEAM-TODAY', 'Synthetic current team', 'Synthetic van', today);
+  db.prepare(`
+    INSERT INTO daily_teams (id, name, leader_id, member_ids, assigned_vehicle, created_date, is_active)
+    VALUES (?, ?, NULL, '[]', ?, ?, 1)
+  `).run('SYN-WORKSPACE-TEAM-YESTERDAY', 'Synthetic yesterday team', 'Synthetic van', yesterday);
+
+  const response = await api('/api/workspace/roles/noc', { roles: ['NOC'] });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.metrics.find((metric) => metric.id === 'active-teams').value, 1);
 });
 
 test('role workspaces require authentication and do not disclose other teams to ordinary roles', async () => {

@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
+import { getBusinessIsoDate } from '../utils/billingDates.js';
 import Fiber from './Fiber.jsx';
 
 afterEach(() => cleanup());
@@ -169,6 +170,7 @@ describe('Fiber restoration report access', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }));
     expect(await screen.findByRole('dialog', { name: 'Daily Fiber Restoration & Splicing Report' })).toBeTruthy();
+    expect(document.querySelector('input[type="date"]').value).toBe(getBusinessIsoDate());
     const form = screen.getByRole('button', { name: 'Submit Official Document' }).closest('form');
     fireEvent.submit(form);
 
