@@ -5,6 +5,7 @@ import http from 'http';
 import { Server } from 'socket.io';
 import db from './db.js';
 import { requestContext, notFoundHandler, apiErrorHandler } from './middleware/requestContext.js';
+import { createSecurityHeaders } from './middleware/securityHeaders.js';
 import { createHealthRouter } from './routes/health.js';
 
 // Import modular feature routes.
@@ -25,6 +26,8 @@ import paymentWebhookRoutes from './routes/paymentWebhooks.js';
 import testDataResetRoutes from './routes/testDataReset.js';
 
 const app = express();
+app.disable('x-powered-by');
+app.use(createSecurityHeaders({ production: process.env.NODE_ENV === 'production' }));
 const configuredTrustProxyHops = process.env.TRUST_PROXY_HOPS;
 const trustProxyHops = configuredTrustProxyHops === undefined
   ? (process.env.NODE_ENV === 'production' ? 1 : 0)

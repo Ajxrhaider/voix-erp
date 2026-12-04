@@ -1,113 +1,285 @@
 import React, { useContext } from 'react';
-import { AppContext } from '../context/AppContext';
+import {
+  Activity,
+  ArrowRight,
+  ArrowUpRight,
+  Banknote,
+  CalendarDays,
+  FileSignature,
+  Headset,
+  PackageSearch,
+  Server,
+  Sparkles,
+  TrendingUp,
+  Users,
+  Wrench
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { AppContext } from '../context/AppContext';
+import { MODULE_NAV_ITEMS, hasModuleAccess } from '../utils/moduleAccess.js';
 
 const isActiveTicket = (ticket) => !['closed', 'resolved', 'converted to work order'].includes(String(ticket.status || '').trim().toLowerCase());
 const isActiveWorkOrder = (workOrder) => !['fulfilled', 'closed', 'cancelled', 'canceled'].includes(String(workOrder.status || '').trim().toLowerCase());
 
+const MODULE_ICONS = {
+  '/sales': TrendingUp,
+  '/deployments': Server,
+  '/customers': Users,
+  '/cs': Headset,
+  '/noc': Activity,
+  '/fiber': Server,
+  '/work-orders': Wrench,
+  '/inventory': PackageSearch,
+  '/requisitions': FileSignature,
+  '/accounting': Banknote,
+  '/hr': Users,
+  '/management': TrendingUp,
+  '/admin': Server
+};
+
+function MetricCard({ title, value, detail, icon: Icon, tone, href, index }) {
+  const cardClass = `erp-stat-card app-stagger-item group flex min-h-36 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm sm:min-h-40 sm:p-5 ${href ? 'cursor-pointer hover:border-voix-200 focus-visible:ring-2 focus-visible:ring-voix-500' : ''}`;
+  const content = (
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${tone}`}>
+          <Icon aria-hidden="true" className="h-[18px] w-[18px]" />
+        </span>
+        {href && <ArrowUpRight aria-hidden="true" className="h-4 w-4 text-slate-300 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-voix-600" />}
+      </div>
+      <div className="mt-4">
+        <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">{title}</p>
+        <p className="mt-1 text-2xl font-black tracking-tight text-slate-950 sm:text-[1.75rem]">{value}</p>
+        <p className="mt-1 text-xs text-slate-500">{detail}</p>
+      </div>
+    </>
+  );
+
+  return href
+    ? <Link to={href} style={{ '--stagger-index': index }} className={cardClass}>{content}</Link>
+    : <article style={{ '--stagger-index': index }} className={cardClass}>{content}</article>;
+}
+
 export default function Dashboard() {
-  const { user, customers, customerSummary, sales, salesSummary, deployments, deploymentSummary, tickets, workOrders, ledger, revenueSummary, hasRole } = useContext(AppContext);
+  const {
+    user,
+    customers,
+    customerSummary,
+    sales,
+    salesSummary,
+    deployments,
+    deploymentSummary,
+    tickets,
+    workOrders,
+    ledger,
+    revenueSummary,
+    hasRole
+  } = useContext(AppContext);
 
   const kpis = {
     activeSubscribers: customerSummary
       ? Number(customerSummary.active_subscribers || 0)
-      : (customers || []).filter(c => c.status === 'Active').length,
+      : (customers || []).filter((customer) => customer.status === 'Active').length,
     openTickets: (tickets || []).filter(isActiveTicket).length,
     activeWorkOrders: (workOrders || []).filter(isActiveWorkOrder).length,
     pendingDeployments: deploymentSummary
       ? Number(deploymentSummary.pending_count || 0)
-      : (deployments || []).filter(d => d.status !== 'Completed').length,
+      : (deployments || []).filter((deployment) => deployment.status !== 'Completed').length,
     pipelineValue: salesSummary
       ? Number(salesSummary.pipeline_value || 0)
-      : (sales || []).filter(s => s.stage !== 'Closing/Won' && s.stage !== 'Lost').reduce((sum, s) => sum + (s.amount || 0), 0),
+      : (sales || []).filter((sale) => sale.stage !== 'Closing/Won' && sale.stage !== 'Lost').reduce((sum, sale) => sum + (sale.amount || 0), 0),
     grossIncome: revenueSummary
       ? Number(revenueSummary.gross_income_kobo || 0) / 100
-      : (ledger || []).filter(l => l.type === 'Income').reduce((sum, l) => sum + (l.gross_amount || 0), 0),
+      : (ledger || []).filter((entry) => entry.type === 'Income').reduce((sum, entry) => sum + (entry.gross_amount || 0), 0)
   };
 
+  const isExecutive = hasRole(['GM', 'Management', 'HR', 'Accounting', 'Sales']);
+  const canOpen = (path) => hasModuleAccess(user?.roles, path);
+  const currentDate = new Date().toLocaleDateString('en-NG', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric'
+  });
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const firstName = String(user?.fullname || '').trim().split(/\s+/)[0] || 'there';
+  const quickLinks = MODULE_NAV_ITEMS
+    .filter((item) => item.path !== '/' && hasModuleAccess(user?.roles, item.path))
+    .slice(0, 6);
+  const activeAssignments = (workOrders || [])
+    .filter((workOrder) => workOrder.status === 'Assigned' || workOrder.status === 'On Site')
+    .slice(0, 4);
+
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-10">
-      <div className="bg-slate-900 text-white p-6 rounded-2xl shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">Welcome back, {user?.fullname}</h1>
-          <div className="flex flex-wrap gap-2 mt-2">
-            {(user?.roles || []).map(r => (
-              <span key={r} className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-400 border border-emerald-400/30 uppercase">
-                {r}
-              </span>
-            ))}
+    <div className="mx-auto w-full max-w-7xl space-y-6 pb-10">
+      <section className="dashboard-hero relative rounded-[1.6rem] bg-gradient-to-br from-slate-950 via-slate-900 to-slate-800 p-5 text-white shadow-xl shadow-slate-900/10 sm:rounded-[1.8rem] sm:p-7 lg:p-8">
+        <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+          <div className="max-w-2xl">
+            <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-300">
+              <CalendarDays aria-hidden="true" className="h-3.5 w-3.5 text-voix-300" />
+              {currentDate}
+            </p>
+            <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl lg:text-4xl">
+              {greeting}, {firstName}
+              <span aria-hidden="true" className="text-voix-400">.</span>
+            </h1>
+            <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
+              Your workspace at a glance. Pick up where your team left off.
+            </p>
+            <ul className="mt-4 flex flex-wrap gap-2" aria-label="Your assigned roles">
+              {(user?.roles || []).map((role) => (
+                <li key={role} className="list-none rounded-full border border-emerald-300/20 bg-emerald-300/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-emerald-200">
+                  {role}
+                </li>
+              ))}
+            </ul>
           </div>
+          <Link to="/profile" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 self-start rounded-xl border border-white/15 bg-white/[0.07] px-4 py-2.5 text-sm font-bold text-white transition hover:border-white/25 hover:bg-white/[0.12] focus-visible:ring-2 focus-visible:ring-voix-300 lg:self-auto">
+            <Sparkles aria-hidden="true" className="h-4 w-4 text-voix-300" />
+            Account profile
+            <ArrowUpRight aria-hidden="true" className="h-4 w-4 text-slate-400" />
+          </Link>
         </div>
-        <Link to="/profile" className="px-4 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-bold text-slate-200 transition border border-slate-600">
-          Account Profile
-        </Link>
-      </div>
+      </section>
 
-      <div className="grid grid-cols-1 gap-6">
-        
-        {/* Executive Widget */}
-        {hasRole(['GM', 'Management', 'HR', 'Accounting', 'Sales']) && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm border-t-4 border-t-emerald-500">
-              <p className="text-xs font-bold text-slate-500 uppercase">Gross Revenue</p>
-              <p className="text-2xl font-black text-slate-900 mt-1">₦{kpis.grossIncome.toLocaleString()}</p>
+      {isExecutive && (
+        <section aria-labelledby="executive-snapshot-title" className="space-y-3">
+          <div className="flex flex-wrap items-end justify-between gap-2 px-1">
+            <div>
+              <h2 id="executive-snapshot-title" className="text-base font-extrabold tracking-tight text-slate-950">Executive snapshot</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Key numbers from the data available to your role</p>
             </div>
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm border-t-4 border-t-blue-500">
-              <p className="text-xs font-bold text-slate-500 uppercase">Subscribers</p>
-              <p className="text-2xl font-black text-slate-900 mt-1">{kpis.activeSubscribers}</p>
-            </div>
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm border-t-4 border-t-amber-500">
-              <p className="text-xs font-bold text-slate-500 uppercase">Sales Pipeline</p>
-              <p className="text-2xl font-black text-slate-900 mt-1">₦{kpis.pipelineValue.toLocaleString()}</p>
-            </div>
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm border-t-4 border-t-red-500">
-              <p className="text-xs font-bold text-slate-500 uppercase">Pending Installs</p>
-              <p className="text-2xl font-black text-slate-900 mt-1">{kpis.pendingDeployments}</p>
-            </div>
+            <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold text-slate-500">Live workspace data</span>
           </div>
-        )}
-
-        {/* Technical Support Widget */}
-        {hasRole(['HOD NOC', 'NOC', 'Customer Service']) && (
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-            <h3 className="font-bold text-lg text-slate-900 mb-4 border-b pb-2">Network & Support Operations</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-slate-50 p-4 rounded-lg border">
-                <p className="text-xs font-bold text-slate-500 uppercase">Active Queries</p>
-                <p className="text-3xl font-black text-red-600 mt-2">{kpis.openTickets}</p>
-              </div>
-              <div className="bg-slate-50 p-4 rounded-lg border">
-                <p className="text-xs font-bold text-slate-500 uppercase">Field Work Orders</p>
-                <p className="text-3xl font-black text-amber-600 mt-2">
-                  {kpis.activeWorkOrders}
-                </p>
-              </div>
-            </div>
+          <div className="erp-readable-list app-stagger grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <MetricCard
+              title="Gross revenue"
+              value={`₦${kpis.grossIncome.toLocaleString('en-NG')}`}
+              detail="Recorded income"
+              icon={Banknote}
+              tone="bg-emerald-50 text-emerald-700"
+              href={canOpen('/accounting') ? '/accounting' : undefined}
+              index={0}
+            />
+            <MetricCard
+              title="Active subscribers"
+              value={kpis.activeSubscribers.toLocaleString('en-NG')}
+              detail="Current customer accounts"
+              icon={Users}
+              tone="bg-blue-50 text-blue-700"
+              href={canOpen('/customers') ? '/customers' : undefined}
+              index={1}
+            />
+            <MetricCard
+              title="Sales pipeline"
+              value={`₦${kpis.pipelineValue.toLocaleString('en-NG')}`}
+              detail="Open deal value"
+              icon={TrendingUp}
+              tone="bg-amber-50 text-amber-700"
+              href={canOpen('/sales') ? '/sales' : undefined}
+              index={2}
+            />
+            <MetricCard
+              title="Pending installs"
+              value={kpis.pendingDeployments.toLocaleString('en-NG')}
+              detail="Awaiting completion"
+              icon={Server}
+              tone="bg-voix-50 text-voix-700"
+              href={canOpen('/deployments') ? '/deployments' : undefined}
+              index={3}
+            />
           </div>
-        )}
+        </section>
+      )}
 
-        {/* Fiber Field Widget */}
-        {hasRole(['HOD Fiber', 'Fiber']) && (
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-            <h3 className="font-bold text-lg text-slate-900 mb-4 border-b pb-2">My Field Assignments</h3>
-            <div className="erp-readable-list space-y-2">
-              {(workOrders || []).filter(w => w.status === 'Assigned' || w.status === 'On Site').length === 0 ? (
-                <p className="text-sm text-slate-500">No active splicing jobs assigned to your team today.</p>
-              ) : (
-                (workOrders || []).filter(w => w.status === 'Assigned' || w.status === 'On Site').slice(0,5).map(wo => (
-                  <div key={wo.id} className="p-3 bg-slate-50 rounded-lg border flex justify-between items-center">
-                    <div>
-                      <p className="font-bold text-slate-900">{wo.objective}</p>
-                      <p className="text-xs text-slate-500">{wo.location}</p>
-                    </div>
-                    <Link to="/work-orders" className="text-xs font-bold bg-amber-600 text-white px-3 py-1.5 rounded">View Order</Link>
+      {hasRole(['HOD NOC', 'NOC', 'Customer Service']) && (
+        <section aria-labelledby="support-snapshot-title" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <h2 id="support-snapshot-title" className="text-base font-extrabold tracking-tight text-slate-950">Network &amp; support</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Open service work in your operational view</p>
+            </div>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700"><Activity aria-hidden="true" className="h-4 w-4" /></span>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Link to="/cs" className="group flex items-center justify-between rounded-xl border border-rose-100 bg-rose-50/60 p-4 transition hover:border-rose-200 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-500">
+              <span className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-rose-700 shadow-sm"><Headset aria-hidden="true" className="h-4 w-4" /></span>
+                <span><span className="block text-xs font-bold text-slate-600">Active queries</span><span className="mt-0.5 block text-2xl font-black tracking-tight text-slate-950">{kpis.openTickets.toLocaleString('en-NG')}</span></span>
+              </span>
+              <ArrowUpRight aria-hidden="true" className="h-4 w-4 text-slate-400 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-rose-700" />
+            </Link>
+            <Link to="/work-orders" className="group flex items-center justify-between rounded-xl border border-amber-100 bg-amber-50/60 p-4 transition hover:border-amber-200 hover:bg-amber-50 focus-visible:ring-2 focus-visible:ring-amber-500">
+              <span className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-amber-700 shadow-sm"><Wrench aria-hidden="true" className="h-4 w-4" /></span>
+                <span><span className="block text-xs font-bold text-slate-600">Field work orders</span><span className="mt-0.5 block text-2xl font-black tracking-tight text-slate-950">{kpis.activeWorkOrders.toLocaleString('en-NG')}</span></span>
+              </span>
+              <ArrowUpRight aria-hidden="true" className="h-4 w-4 text-slate-400 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-amber-700" />
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {hasRole(['HOD Fiber', 'Fiber']) && (
+        <section aria-labelledby="field-assignments-title" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <h2 id="field-assignments-title" className="text-base font-extrabold tracking-tight text-slate-950">My field assignments</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Jobs currently assigned to your team</p>
+            </div>
+            <Link to="/work-orders" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-bold text-voix-700 transition hover:bg-voix-50">
+              All work orders <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+          {activeAssignments.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-600">
+              No active splicing jobs are assigned to your team right now.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {activeAssignments.map((workOrder, index) => (
+                <article key={workOrder.id} style={{ '--stagger-index': index }} className="app-stagger-item flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                  <div className="flex min-w-0 gap-3">
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-amber-700 shadow-sm"><Wrench aria-hidden="true" className="h-4 w-4" /></span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-bold text-slate-900">{workOrder.objective}</span>
+                      <span className="mt-1 flex items-center gap-1 text-xs text-slate-500"><span className="truncate">{workOrder.location}</span></span>
+                    </span>
                   </div>
-                ))
-              )}
+                  <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-900">{workOrder.status}</span>
+                </article>
+              ))}
             </div>
+          )}
+        </section>
+      )}
+
+      {quickLinks.length > 0 && (
+        <section aria-labelledby="quick-access-title" className="space-y-3">
+          <div className="flex items-end justify-between gap-3 px-1">
+            <div>
+              <h2 id="quick-access-title" className="text-base font-extrabold tracking-tight text-slate-950">Quick access</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Shortcuts to the modules available to you</p>
+            </div>
+            <span className="hidden text-xs font-semibold text-slate-400 sm:block">Role-scoped</span>
           </div>
-        )}
-      </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+            {quickLinks.map((item, index) => {
+              const Icon = MODULE_ICONS[item.path] || Activity;
+              return (
+                <Link key={item.path} to={item.path} style={{ '--stagger-index': index }} className="app-stagger-item group flex min-h-[6.5rem] flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md focus-visible:ring-2 focus-visible:ring-voix-500 sm:p-4">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700 transition group-hover:bg-voix-50 group-hover:text-voix-700"><Icon aria-hidden="true" className="h-4 w-4" /></span>
+                    <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5 text-slate-300 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-voix-600" />
+                  </span>
+                  <span className="mt-3 text-xs font-bold leading-snug text-slate-700 group-hover:text-slate-950">{item.name}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

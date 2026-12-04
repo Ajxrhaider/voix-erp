@@ -71,6 +71,20 @@ after(async () => {
   rmSync(tempDirectory, { recursive: true, force: true });
 });
 
+test('database startup creates focused indexes for the ERP feed queries', () => {
+  const indexes = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all().map((row) => row.name));
+  for (const indexName of [
+    'idx_tickets_created_at_id',
+    'idx_work_orders_created_at_id',
+    'idx_sales_pipeline_created_at_id',
+    'idx_deployments_created_at_id',
+    'idx_accounting_ledger_entry_date_id',
+    'idx_notifications_user_unread_created'
+  ]) {
+    assert.ok(indexes.has(indexName), `expected database migration to add ${indexName}`);
+  }
+});
+
 test('auth sessions renew on activity and expire or revoke after ten minutes of inactivity', async () => {
   const loginResponse = await api('/api/auth/login', {
     method: 'POST',
