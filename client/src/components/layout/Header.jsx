@@ -1,8 +1,8 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Bell, CheckCheck, LogOut, Menu, User, X } from 'lucide-react';
+import { Bell, CheckCheck, LogOut, Menu, Search, User, X } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AppContext } from '../../context/AppContext';
-import { MODULE_NAV_ITEMS } from '../../utils/moduleAccess.js';
+import { MODULE_NAV_ITEMS, hasModuleAccess } from '../../utils/moduleAccess.js';
 import { getRoleWorkspaceBySlug } from '../../../../shared/roleWorkspaces.js';
 import ServiceStatus from './ServiceStatus.jsx';
 import RealtimeStatus from './RealtimeStatus.jsx';
@@ -24,19 +24,44 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
   const [notifications, setNotifications] = useState([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationError, setNotificationError] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [selectedSearchIndex, setSelectedSearchIndex] = useState(0);
   const panelRef = useRef(null);
   const triggerRef = useRef(null);
+  const searchTriggerRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const searchDialogRef = useRef(null);
+  const searchWasOpenRef = useRef(false);
   const pageTitle = getPageTitle(location.pathname);
   const primaryRole = (user?.roles || [])[0] || 'User';
+  const pageCommands = [
+    ...MODULE_NAV_ITEMS.filter((item) => hasModuleAccess(user?.roles, item.path)),
+    ...(hasModuleAccess(user?.roles, '/profile') ? [{ name: 'My account', path: '/profile' }] : [])
+  ].map((item) => ({
+    id: `page:${item.path}`,
+    type: 'Page',
+    title: item.name,
+    subtitle: 'Open module',
+    path: item.path
+  }));
+  const normalizedSearchQuery = searchQuery.trim().toLowerCase();
+  const matchingPageCommands = normalizedSearchQuery
+    ? pageCommands.filter((item) => `${item.title} ${item.subtitle}`.toLowerCase().includes(normalizedSearchQuery)).slice(0, 5)
+    : pageCommands.slice(0, 6);
+  const searchItems = [...matchingPageCommands, ...searchResults];
 
   const loadNotifications = useCallback(async () => {
     if (!user?.id) return;
     try {
       const response = await authFetch('/api/auth/notifications');
-      if (response.ok) {
-        setNotifications(await response.json());
-        setNotificationError('');
-      }
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(body)) throw new Error(body.message || 'Could not load notifications.');
+      setNotifications(body);
+      setNotificationError('');
     } catch {
       setNotificationError('Notifications are temporarily unavailable.');
     }
@@ -56,6 +81,90 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
       document.removeEventListener('visibilitychange', refreshOnReturn);
     };
   }, [loadNotifications]);
+
+  const openSearch = useCallback(() => {
+    setNotificationsOpen(false);
+    setSearchQuery('');
+    setSearchOpen(true);
+  }, []);
+
+  useEffect(() => {
+    const openFromShortcut = (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        openSearch();
+      }
+    };
+    document.addEventListener('keydown', openFromShortcut);
+    return () => document.removeEventListener('keydown', openFromShortcut);
+  }, [openSearch]);
+
+  useEffect(() => {
+    const query = searchQuery.trim();
+    let active = true;
+    setSearchError('');
+    setSearchResults([]);
+    setSelectedSearchIndex(0);
+    if (!searchOpen || query.length < 2) {
+      setSearchLoading(false);
+      return () => { active = false; };
+    }
+
+    const controller = new AbortController();
+    setSearchLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await authFetch(`/api/search?q=${encodeURIComponent(query)}`, { signal: controller.signal });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.message || 'Search is temporarily unavailable.');
+        if (active) setSearchResults(Array.isArray(body.results) ? body.results : []);
+      } catch (error) {
+        if (active && !controller.signal.aborted) {
+          setSearchError(error.message || 'Search is temporarily unavailable.');
+        }
+      } finally {
+        if (active) setSearchLoading(false);
+      }
+    }, 180);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [authFetch, searchOpen, searchQuery]);
+
+  useEffect(() => {
+    if (!searchOpen) {
+      if (searchWasOpenRef.current) searchTriggerRef.current?.focus();
+      searchWasOpenRef.current = false;
+      return undefined;
+    }
+
+    searchWasOpenRef.current = true;
+    searchInputRef.current?.focus();
+    const handleDialogKeys = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setSearchOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = [...(searchDialogRef.current?.querySelectorAll('input:not([disabled]), button:not([disabled])') || [])];
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', handleDialogKeys);
+    return () => document.removeEventListener('keydown', handleDialogKeys);
+  }, [searchOpen]);
 
   useEffect(() => {
     if (!notificationsOpen) return undefined;
@@ -81,6 +190,25 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
   const handleLogout = () => {
     logout();
     navigate('/login');
+  };
+
+  const selectSearchResult = (item) => {
+    if (!item) return;
+    setSearchOpen(false);
+    navigate(item.path);
+  };
+
+  const handleSearchInputKeyDown = (event) => {
+    if (event.key === 'ArrowDown' && searchItems.length > 0) {
+      event.preventDefault();
+      setSelectedSearchIndex((current) => (current + 1) % searchItems.length);
+    } else if (event.key === 'ArrowUp' && searchItems.length > 0) {
+      event.preventDefault();
+      setSelectedSearchIndex((current) => (current - 1 + searchItems.length) % searchItems.length);
+    } else if (event.key === 'Enter' && searchItems.length > 0) {
+      event.preventDefault();
+      selectSearchResult(searchItems[selectedSearchIndex]);
+    }
   };
 
   const markAsRead = async (notificationId) => {
@@ -133,6 +261,21 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 md:gap-5">
         <ServiceStatus />
         <RealtimeStatus />
+        <button
+          ref={searchTriggerRef}
+          type="button"
+          aria-label="Search pages and records"
+          aria-haspopup="dialog"
+          aria-expanded={searchOpen}
+          aria-controls="global-search-dialog"
+          aria-keyshortcuts="Control+K Meta+K"
+          onClick={openSearch}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-voix-200 hover:bg-voix-50 hover:text-voix-800 focus-visible:ring-2 focus-visible:ring-voix-500 sm:px-3"
+        >
+          <Search aria-hidden="true" className="h-4 w-4" />
+          <span className="hidden sm:inline">Search</span>
+          <kbd className="hidden rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-[9px] text-slate-500 lg:inline">Ctrl K</kbd>
+        </button>
         <div className="relative">
           <button
             ref={triggerRef}
@@ -222,6 +365,92 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
           </div>
         </div>
       </div>
+
+      {searchOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-start justify-center bg-slate-950/50 px-3 pt-[min(12vh,6rem)] backdrop-blur-sm sm:px-6"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setSearchOpen(false); }}
+        >
+          <div
+            id="global-search-dialog"
+            ref={searchDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="global-search-title"
+            className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/30"
+          >
+            <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
+              <Search aria-hidden="true" className="h-5 w-5 shrink-0 text-voix-600" />
+              <h2 id="global-search-title" className="sr-only">Search pages and records</h2>
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                onKeyDown={handleSearchInputKeyDown}
+                placeholder="Search pages, tickets, customers, work orders…"
+                aria-label="Search pages and records"
+                role="combobox"
+                aria-expanded={searchOpen}
+                aria-haspopup="listbox"
+                aria-controls="global-search-results"
+                aria-activedescendant={searchItems[selectedSearchIndex] ? `global-search-option-${selectedSearchIndex}` : undefined}
+                aria-autocomplete="list"
+                autoComplete="off"
+                maxLength={80}
+                className="min-w-0 flex-1 border-0 bg-transparent py-2 text-sm font-semibold text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400 focus:ring-0"
+              />
+              <button
+                type="button"
+                onClick={() => setSearchOpen(false)}
+                aria-label="Close search"
+                className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-voix-500"
+              >
+                <X aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-2 text-[10px] font-semibold text-slate-500 sm:px-5">
+              <span>Search accessible modules and records</span>
+              <span className="hidden sm:inline">Use ↑ ↓ to move · Enter to open · Esc to close</span>
+            </div>
+            {searchError && <p role="alert" className="border-b border-rose-100 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-800 sm:px-5">{searchError}</p>}
+            <div className="custom-scrollbar max-h-[min(60vh,34rem)] overflow-y-auto p-2">
+              <div id="global-search-results" role="listbox" aria-label="Search results">
+                {searchItems.map((item, index) => (
+                  <button
+                    key={`${item.type}:${item.id}`}
+                    id={`global-search-option-${index}`}
+                    type="button"
+                    role="option"
+                    aria-selected={selectedSearchIndex === index}
+                    onMouseEnter={() => setSelectedSearchIndex(index)}
+                    onClick={() => selectSearchResult(item)}
+                    className={`flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left transition ${selectedSearchIndex === index ? 'bg-voix-50 ring-1 ring-inset ring-voix-100' : 'hover:bg-slate-50'}`}
+                  >
+                    <span aria-hidden="true" className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                      {item.type === 'Page' ? <Search className="h-4 w-4" /> : <span className="text-[9px] font-extrabold">{item.type.slice(0, 2).toUpperCase()}</span>}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm font-bold text-slate-900">{item.title}</span>
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-600">{item.type}</span>
+                      </span>
+                      <span className="mt-1 block truncate text-xs text-slate-600">{item.subtitle}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+              {!searchLoading && searchQuery.trim().length >= 2 && searchItems.length === 0 && !searchError && (
+                <p role="status" className="px-4 py-8 text-center text-sm font-medium text-slate-500">No pages or records match “{searchQuery.trim()}”.</p>
+              )}
+              {searchQuery.trim().length < 2 && searchItems.length === 0 && (
+                <p className="px-4 py-8 text-center text-sm font-medium text-slate-500">No modules are available for this account.</p>
+              )}
+              {searchLoading && <p role="status" aria-live="polite" className="px-4 py-3 text-center text-xs font-semibold text-slate-500">Searching records…</p>}
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }
