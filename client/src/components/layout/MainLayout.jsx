@@ -65,8 +65,8 @@ export default function MainLayout() {
           tabIndex={-1}
           className="app-main-canvas custom-scrollbar relative w-full flex-1 overflow-y-auto p-3 outline-none sm:p-4 md:p-6"
         >
-          <ModuleOverview key={location.pathname} pathname={location.pathname} />
           <div key={location.pathname} className="app-route-enter mx-auto w-full min-w-0">
+            <ModuleOverview pathname={location.pathname} />
             <Outlet />
           </div>
         </main>

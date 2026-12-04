@@ -60,6 +60,35 @@ describe('role workspace page', () => {
     expect(authFetch).toHaveBeenCalledWith('/api/workspace/roles/sales', expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
+  it('marks a failed live metric unavailable without suppressing the rest of the role guide', async () => {
+    const salesWorkspace = getRoleWorkspaceBySlug('sales');
+    const authFetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        workspace: salesWorkspace,
+        actualDepartment: 'Synthetic Commercial',
+        metrics: [{
+          id: 'pipeline-value',
+          label: 'Open pipeline value',
+          description: 'Combined value of open opportunities.',
+          value: null,
+          available: false,
+          format: 'currency',
+          href: '/sales'
+        }],
+        generatedAt: '2026-11-13T10:30:00.000Z'
+      })
+    }));
+
+    renderWorkspace({ authFetch });
+
+    expect(await screen.findByRole('heading', { name: 'Sales', level: 1 })).toBeTruthy();
+    expect(screen.getByText('Unavailable')).toBeTruthy();
+    expect(screen.queryByText('₦0')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Suggested workflow' })).toBeTruthy();
+  });
+
   it('keeps the role guide available when its live metrics endpoint is temporarily unavailable', async () => {
     const authFetch = vi.fn(async () => { throw new Error('Temporary network failure'); });
     renderWorkspace({ authFetch });

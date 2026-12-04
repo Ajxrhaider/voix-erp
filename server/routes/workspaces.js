@@ -2,6 +2,7 @@ import express from 'express';
 import db from '../db.js';
 import { hasModuleAccess, hasRoleWorkspaceAccess, normalizeRoles } from '../../shared/moduleAccess.js';
 import { getRoleWorkspaceBySlug } from '../../shared/roleWorkspaces.js';
+import { logServerError } from '../utils/safeLogger.js';
 import { authenticateToken } from './auth.js';
 
 const router = express.Router();
@@ -12,19 +13,21 @@ const OPEN_PIPELINE_FILTER = "lower(trim(coalesce(stage, ''))) NOT IN ('closing/
 
 function readMetric({ id, label, description, sql, params = [], href, format = 'number' }) {
   const row = db.prepare(sql).get(...params);
-  const rawValue = Number(row?.value || 0);
+  const rawValue = Number(row?.value ?? 0);
+  const available = Number.isFinite(rawValue);
   return {
     id,
     label,
     description,
-    value: Number.isFinite(rawValue) ? rawValue : 0,
+    value: available ? rawValue : null,
+    ...(!available ? { available: false } : {}),
     format,
     ...(href ? { href } : {})
   };
 }
 
-function countMetric(id, label, description, table, filter, href) {
-  return readMetric({
+function countMetric(id, label, description, table, filter, href, metricReader = readMetric) {
+  return metricReader({
     id,
     label,
     description,
@@ -33,24 +36,41 @@ function countMetric(id, label, description, table, filter, href) {
   });
 }
 
-function getRoleMetrics(role) {
-  const activeCustomers = () => countMetric(
+function getRoleMetrics(role, request) {
+  const metricReader = (query) => {
+    try {
+      return readMetric(query);
+    } catch (error) {
+      logServerError('role_workspace_metric_could_not_be_loaded', error, request);
+      return {
+        id: query.id,
+        label: query.label,
+        description: query.description,
+        value: null,
+        available: false,
+        format: query.format || 'number',
+        ...(query.href ? { href: query.href } : {})
+      };
+    }
+  };
+  const count = (...args) => countMetric(...args, metricReader);
+  const activeCustomers = () => count(
     'active-customers', 'Active customers', 'Accounts currently marked Active.',
     'customers', "lower(trim(status)) = 'active'", '/customers'
   );
-  const openTickets = () => countMetric(
+  const openTickets = () => count(
     'open-tickets', 'Open service tickets', 'Tickets that still need operational or customer follow-up.',
     'tickets', ACTIVE_TICKET_FILTER, '/cs'
   );
-  const pendingDeployments = (href = '/deployments') => countMetric(
+  const pendingDeployments = (href = '/deployments') => count(
     'pending-deployments', 'Pending deployments', 'Installations not yet marked Completed.',
     'deployments', "lower(trim(coalesce(status, ''))) <> 'completed'", href
   );
-  const openPipelineCount = () => countMetric(
+  const openPipelineCount = () => count(
     'open-opportunities', 'Open opportunities', 'Pipeline items that are not Won or Lost.',
     'sales_pipeline', OPEN_PIPELINE_FILTER, '/sales'
   );
-  const openPipelineValue = () => readMetric({
+  const openPipelineValue = () => metricReader({
     id: 'pipeline-value',
     label: 'Open pipeline value',
     description: 'Combined value of opportunities that are not Won or Lost.',
@@ -58,19 +78,19 @@ function getRoleMetrics(role) {
     href: '/sales',
     format: 'currency'
   });
-  const activeWorkOrders = () => countMetric(
+  const activeWorkOrders = () => count(
     'active-work-orders', 'Active work orders', 'Work orders not yet fulfilled, closed, or cancelled.',
     'work_orders', ACTIVE_WORK_ORDER_FILTER, '/work-orders'
   );
-  const lowStockItems = () => countMetric(
+  const lowStockItems = () => count(
     'low-stock-items', 'Low-stock items', 'Inventory items at or below their configured alert threshold.',
     'inventory', 'qty <= min_alert_qty', '/inventory'
   );
-  const activeStaff = (href = '/hr') => countMetric(
+  const activeStaff = (href = '/hr') => count(
     'active-staff', 'Active staff accounts', 'Staff accounts currently enabled.',
     'users', 'is_active = 1', href
   );
-  const pendingRequests = () => countMetric(
+  const pendingRequests = () => count(
     'pending-requisitions', 'Pending requisitions', 'Requests still waiting for an approval or fulfillment step.',
     'requisitions', "lower(trim(approval_stage)) LIKE 'pending%'", '/requisitions'
   );
@@ -89,7 +109,7 @@ function getRoleMetrics(role) {
     case 'HR':
       return [
         activeStaff(),
-        readMetric({
+        metricReader({
           id: 'recent-staff',
           label: 'Staff added in 30 days',
           description: 'New staff records created during the last 30 days.',
@@ -99,7 +119,7 @@ function getRoleMetrics(role) {
       ];
     case 'Accounting':
       return [
-        readMetric({
+        metricReader({
           id: 'month-income',
           label: 'Income this month',
           description: 'Gross income recorded from the start of the current calendar month.',
@@ -107,7 +127,7 @@ function getRoleMetrics(role) {
           href: '/accounting',
           format: 'currency'
         }),
-        readMetric({
+        metricReader({
           id: 'overdue-invoices',
           label: 'Overdue issued invoices',
           description: 'Issued invoices with a due date before today.',
@@ -122,7 +142,7 @@ function getRoleMetrics(role) {
       return [
         openTickets(),
         pendingDeployments(),
-        countMetric(
+        count(
           'active-teams', 'Active field teams', 'Teams currently marked active for daily operations.',
           'daily_teams', "is_active = 1 AND created_date = date('now')", '/noc'
         ),
@@ -133,7 +153,7 @@ function getRoleMetrics(role) {
       return [
         activeWorkOrders(),
         pendingDeployments(),
-        readMetric({
+        metricReader({
           id: 'recent-fiber-reports',
           label: 'Reports in the last 7 days',
           description: 'Fiber reports submitted within the last seven calendar days.',
@@ -156,7 +176,7 @@ function getRoleMetrics(role) {
       ];
     case 'Inventory':
       return [
-        countMetric(
+        count(
           'inventory-items', 'Tracked inventory items', 'Distinct stock items recorded in the inventory register.',
           'inventory', '1 = 1', '/inventory'
         ),
@@ -165,7 +185,7 @@ function getRoleMetrics(role) {
       ];
     case 'Admin':
       return [
-        readMetric({
+        metricReader({
           id: 'active-sessions',
           label: 'Recently active sessions',
           description: 'Unrevoked sessions with activity within the last ten minutes.',
@@ -193,7 +213,7 @@ router.get('/roles/:slug', authenticateToken, (req, res, next) => {
     const tools = workspace.tools
       .filter((entry) => hasModuleAccess(userRoles, entry.path))
       .map((entry) => ({ ...entry }));
-    const metrics = getRoleMetrics(workspace.role)
+    const metrics = getRoleMetrics(workspace.role, req)
       .filter((entry) => !entry.href || hasModuleAccess(userRoles, entry.href));
 
     res.setHeader('Cache-Control', 'private, no-store');
