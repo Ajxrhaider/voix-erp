@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AppProvider, AppContext } from './context/AppContext';
 import MainLayout from './components/layout/MainLayout';
 import RoleProtectedRoute from './components/layout/RoleProtectedRoute';
+import RoleWorkspaceRoute from './components/layout/RoleWorkspaceRoute.jsx';
 import AppErrorBoundary from './components/layout/AppErrorBoundary.jsx';
 import { FeedbackProvider } from './components/feedback/FeedbackProvider.jsx';
 
@@ -23,6 +24,7 @@ const HR = lazy(() => import('./pages/HR.jsx'));
 const Management = lazy(() => import('./pages/Management.jsx'));
 const Admin = lazy(() => import('./pages/Admin.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
+const RoleWorkspace = lazy(() => import('./pages/RoleWorkspace.jsx'));
 
 const PageLoading = () => (
   <div role="status" aria-live="polite" className="flex min-h-[45vh] flex-col items-center justify-center gap-4 text-sm text-slate-600">
@@ -61,6 +63,7 @@ export default function App() {
 
                 <Route path="/" element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
                   <Route index element={<Dashboard />} />
+                  <Route path="roles/:slug" element={<RoleWorkspaceRoute><RoleWorkspace /></RoleWorkspaceRoute>} />
                   <Route path="sales" element={<RoleProtectedRoute modulePath="/sales"><Sales /></RoleProtectedRoute>} />
                   <Route path="deployments" element={<RoleProtectedRoute modulePath="/deployments"><Deployments /></RoleProtectedRoute>} />
                   <Route path="customers" element={<RoleProtectedRoute modulePath="/customers"><Customers /></RoleProtectedRoute>} />

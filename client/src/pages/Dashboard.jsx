@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AppContext } from '../context/AppContext';
+import RoleWorkspaceBar from '../components/RoleWorkspaceBar.jsx';
 import { MODULE_NAV_ITEMS, hasModuleAccess } from '../utils/moduleAccess.js';
 
 const isActiveTicket = (ticket) => !['closed', 'resolved', 'converted to work order'].includes(String(ticket.status || '').trim().toLowerCase());
@@ -142,6 +143,8 @@ export default function Dashboard() {
           </Link>
         </div>
       </section>
+
+      <RoleWorkspaceBar />
 
       {isExecutive && (
         <section aria-labelledby="executive-snapshot-title" className="space-y-3">

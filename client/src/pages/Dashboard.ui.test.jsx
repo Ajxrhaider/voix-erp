@@ -36,6 +36,8 @@ describe('executive dashboard aggregate values', () => {
     expect(screen.getByText('₦12,345')).toBeTruthy();
     expect(screen.getByText('42')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Executive snapshot' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Open Human Resources role overview/ }).getAttribute('href')).toBe('/roles/human-resources');
+    expect(screen.getByText('People & Culture')).toBeTruthy();
     expect(screen.getByRole('link', { name: /HR Directory/ }).getAttribute('href')).toBe('/hr');
     expect(screen.getByRole('link', { name: /^Requisitions$/ }).getAttribute('href')).toBe('/requisitions');
     expect(screen.queryByRole('link', { name: /Sales Pipeline/ })).toBeNull();
