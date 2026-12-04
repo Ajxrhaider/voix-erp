@@ -937,7 +937,7 @@ test('sales win creates one deployment and completion records the initial paymen
   assert.equal(Object.hasOwn(deployment, 'email'), false);
   assert.equal(db.prepare('SELECT email FROM deployments WHERE id = ?').get(deployment.id).email, 'customer@example.test');
   assert.equal(deployment.payment_mode, 'Bank Transfer');
-  assert.match(deployment.date_of_payment, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(deployment.date_of_payment, getBusinessDateIso());
 
   const completionResponse = await api(`/api/deployments/${deployment.id}/resolve`, {
     method: 'PATCH',
@@ -1094,6 +1094,22 @@ test('sales and ticket endpoints reject invalid data and return created ticket I
   const ticket = await ticketResponse.json();
   assert.match(ticket.id, /^TKT-/);
   assert.ok(db.prepare('SELECT id FROM tickets WHERE id = ?').get(ticket.id));
+
+  const ticketWithoutDateResponse = await api('/api/tickets', {
+    method: 'POST',
+    body: {
+      customer_name: 'Business Date Test Customer',
+      title: 'Ticket with default date',
+      location: 'Lagos',
+      description: 'Synthetic default date test'
+    }
+  });
+  assert.equal(ticketWithoutDateResponse.status, 201);
+  const ticketWithoutDate = await ticketWithoutDateResponse.json();
+  assert.equal(
+    db.prepare('SELECT date_received FROM tickets WHERE id = ?').get(ticketWithoutDate.id).date_received,
+    getBusinessDateIso()
+  );
 
   db.prepare("UPDATE tickets SET status = 'Pending Review' WHERE id = ?").run(ticket.id);
   const invalidEscalation = await api(`/api/tickets/${ticket.id}/escalate`, { method: 'PATCH' });
@@ -1505,8 +1521,7 @@ test('payment-due trigger applies the notice window without returning customer d
   process.env.PAYMENT_DUE_NOTICE_DAYS = '3';
   try {
     const dateAtOffset = (days) => {
-      const date = new Date();
-      date.setUTCHours(0, 0, 0, 0);
+      const date = new Date(`${getBusinessDateIso()}T00:00:00.000Z`);
       date.setUTCDate(date.getUTCDate() + days);
       return date.toISOString().slice(0, 10);
     };

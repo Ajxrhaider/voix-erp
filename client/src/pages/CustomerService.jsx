@@ -6,7 +6,7 @@ import DowntimeCreditReviewModal from '../components/CRM/DowntimeCreditReviewMod
 import TicketActivityModal from '../components/TicketActivityModal.jsx';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { canEscalateTicket } from '../utils/ticketFilters.js';
-import { addMonthsClamped, getLocalIsoDate } from '../utils/billingDates.js';
+import { addMonthsClamped, getBusinessIsoDate } from '../utils/billingDates.js';
 import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, toLocalDateTimeValue } from '../utils/downtime.js';
 import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard, History, Search, X } from 'lucide-react';
 import { parseJsonObject, parseJsonObjectArray } from '../../../shared/safeJson.js';
@@ -25,7 +25,7 @@ function reportNumber(value) {
 }
 
 const blankTicketForm = () => ({
-  date_received: getLocalIsoDate(), time_received: '', customer_ip: '', customer_name: '', query_type: '',
+  date_received: getBusinessIsoDate(), time_received: '', customer_ip: '', customer_name: '', query_type: '',
   location: '', service_type: 'FTTH', description: '', whatsapp_sos_sent: false, assigned_to: '', priority: 'Medium', scope_group_ids: [],
   is_full_outage: false, outage_start_at: ''
 });
@@ -77,13 +77,13 @@ export default function CustomerService() {
   }) : null, [viewingReport]);
 
   const [paymentData, setPaymentData] = useState({
-    customer_id: '', customer_name: '', date: getLocalIsoDate(), amount: '',
+    customer_id: '', customer_name: '', date: getBusinessIsoDate(), amount: '',
     method: 'Bank Transfer', reference: '', durationMonths: 1, customMonths: '', isVatExempt: false, vatCalculationType: 'INCLUSIVE',
     receivedBy: user?.fullname || 'Customer Service'
   });
 
   const getInitialReportData = () => ({
-    report_date: getLocalIsoDate(),
+    report_date: getBusinessIsoDate(),
     channels: { 
       phone: { success: 0, pending: 0 }, 
       whatsapp: { success: 0, pending: 0 }, 
@@ -297,7 +297,7 @@ export default function CustomerService() {
       if (!response.ok) throw new Error(result.message || 'Payment could not be recorded.');
 
       setIsPaymentModalOpen(false);
-      setPaymentData({ customer_id: '', customer_name: '', date: getLocalIsoDate(), amount: '', method: 'Bank Transfer', reference: '', durationMonths: 1, customMonths: '', isVatExempt: false, vatCalculationType: 'INCLUSIVE', receivedBy: user?.fullname || 'Customer Service' });
+      setPaymentData({ customer_id: '', customer_name: '', date: getBusinessIsoDate(), amount: '', method: 'Bank Transfer', reference: '', durationMonths: 1, customMonths: '', isVatExempt: false, vatCalculationType: 'INCLUSIVE', receivedBy: user?.fullname || 'Customer Service' });
       await refreshSystemData();
       notify('Payment saved to the customer profile and accounting ledger.', { type: 'success' });
     } catch (error) {

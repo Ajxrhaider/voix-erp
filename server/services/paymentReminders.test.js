@@ -11,10 +11,10 @@ process.env.PAYMENT_DUE_NOTICE_DAYS = '7';
 
 const { default: db } = await import('../db.js');
 const { getPaymentReminderDays, syncUpcomingPaymentNotifications } = await import('./paymentReminders.js');
+const { getBusinessDateIso } = await import('../utils/businessDate.js');
 
 function dateOffset(days) {
-  const date = new Date();
-  date.setUTCHours(0, 0, 0, 0);
+  const date = new Date(`${getBusinessDateIso()}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
@@ -119,6 +119,32 @@ test('sends due-soon, due-today, and overdue notices once to active payment-remi
   assert.equal(syncUpcomingPaymentNotifications(io), 0);
   assert.equal(db.prepare('SELECT count(*) AS count FROM notifications').get().count, 15);
   assert.deepEqual(emittedEvents, ['erp-data-changed']);
+});
+
+test('upcoming-payment notifications use the Lagos business day before UTC midnight', () => {
+  const boundaryNow = new Date();
+  boundaryNow.setUTCHours(23, 30, 0, 0);
+  const businessToday = getBusinessDateIso(boundaryNow);
+  db.prepare(`
+    INSERT INTO customers (id, voix_no, name, next_due_date, status)
+    VALUES (?, ?, ?, ?, 'Active')
+  `).run('CUST-REM-LAGOS-BOUNDARY', 'VN-LAGOS-BOUNDARY', 'Lagos Boundary Co', businessToday);
+
+  const emittedEvents = [];
+  const io = { emit: (event) => emittedEvents.push(event) };
+  try {
+    assert.equal(syncUpcomingPaymentNotifications(io, boundaryNow), 5);
+    const messages = db.prepare(`
+      SELECT message FROM notifications WHERE reference_id = 'CUST-REM-LAGOS-BOUNDARY'
+    `).all();
+    assert.equal(messages.length, 5);
+    assert.ok(messages.every(({ message }) => message.includes('is due today.')));
+    assert.equal(syncUpcomingPaymentNotifications(io, boundaryNow), 0);
+    assert.deepEqual(emittedEvents, ['erp-data-changed']);
+  } finally {
+    db.prepare("DELETE FROM notifications WHERE reference_id = 'CUST-REM-LAGOS-BOUNDARY'").run();
+    db.prepare("DELETE FROM customers WHERE id = 'CUST-REM-LAGOS-BOUNDARY'").run();
+  }
 });
 
 test('reconciles stale unread due notices while retaining already-read history', () => {

@@ -6,7 +6,7 @@ import AuditEventsPanel from '../components/Accounting/AuditEventsPanel.jsx';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import * as XLSX from 'xlsx';
 import { Download, LoaderCircle } from 'lucide-react';
-import { addMonthsClamped, getLocalIsoDate } from '../utils/billingDates.js';
+import { addMonthsClamped, getBusinessIsoDate } from '../utils/billingDates.js';
 
 const INCOME_CATEGORIES = [
   "Monthly Bandwidth Subscription",
@@ -72,7 +72,7 @@ export default function Accounting() {
   const availableMonths = useMemo(() => {
     const months = new Set(incomeRecords.map(r => r.entry_date ? r.entry_date.substring(0, 7) : ''));
     const filtered = Array.from(months).filter(Boolean).sort().reverse();
-    return filtered.length > 0 ? filtered : [getLocalIsoDate().slice(0, 7)];
+    return filtered.length > 0 ? filtered : [getBusinessIsoDate().slice(0, 7)];
   }, [incomeRecords]);
 
   const [selectedMonth, setSelectedMonth] = useState(() => availableMonths[0] || '2026-08');
@@ -84,7 +84,7 @@ export default function Accounting() {
   }, [availableMonths]);
 
   const [formData, setFormData] = useState({
-    date: getLocalIsoDate(),
+    date: getBusinessIsoDate(),
     invNo: `INV-VN-${new Date().getFullYear()}-${String(incomeRecords.length + 101).padStart(3, '0')}`,
     customerName: '',
     customerType: 'FTTH',
@@ -241,7 +241,7 @@ export default function Accounting() {
   }, [monthlyRecords]);
 
   const dueRegisterRecords = useMemo(() => {
-    const todayStr = getLocalIsoDate();
+    const todayStr = getBusinessIsoDate();
     return incomeRecords
       .filter(r => r.next_due_date && r.next_due_date !== '-')
       .map(r => {
@@ -283,7 +283,7 @@ export default function Accounting() {
     }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detailedRows), "Income Day Book");
-    XLSX.writeFile(wb, `Voix_ERP_Income_DayBook_${getLocalIsoDate()}.xlsx`);
+    XLSX.writeFile(wb, `Voix_ERP_Income_DayBook_${getBusinessIsoDate()}.xlsx`);
   };
 
   const downloadReceipt = async (entry) => {
@@ -316,7 +316,7 @@ export default function Accounting() {
     if (activeTab === 'aging') {
       const customers = Array.isArray(agingReport?.customers) ? agingReport.customers : [];
       return {
-        filename: `aged-receivables-${agingReport?.as_of || getLocalIsoDate()}`,
+        filename: `aged-receivables-${agingReport?.as_of || getBusinessIsoDate()}`,
         rows: customers,
         columns: [
           { label: 'Customer', key: 'name' },

@@ -26,6 +26,7 @@ const { default: customerRoutes } = await import('./customers.js');
 const { default: accountingRoutes } = await import('./accounting.js');
 const { default: paymentWebhookRoutes } = await import('./paymentWebhooks.js');
 const { createEncryptedDatabaseBackup, decryptDatabaseBackup } = await import('../services/encryptedDatabaseBackup.js');
+const { getBusinessDateIso } = await import('../utils/businessDate.js');
 
 const app = express();
 app.use(express.json({
@@ -558,6 +559,7 @@ test('aged receivables use legacy balance values and expose aging buckets to fin
   const response = await api('/api/accounting/receivables/aging', { authToken: managerToken });
   assert.equal(response.status, 200);
   const report = await response.json();
+  assert.equal(report.as_of, getBusinessDateIso());
   const agingCustomer = report.customers.find((customer) => customer.customer_id === invoiceCustomerId);
   assert.equal(agingCustomer.outstanding_balance, 300);
   assert.equal(agingCustomer.aging_bucket, '90_plus');

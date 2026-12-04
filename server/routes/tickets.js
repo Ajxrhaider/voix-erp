@@ -8,6 +8,7 @@ import { listAuditLogs, writeAuditLog } from '../services/auditLog.js';
 import { syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
 import { normalizeLeftoverMaterials, reconcileWorkOrderMaterials } from '../services/workOrderMaterials.js';
 import { findUniqueCustomerByLegacyIdentifiers } from '../services/customerMatching.js';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 import {
   getCustomerGroupPath,
   getCustomerIdsInGroup,
@@ -163,7 +164,7 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_TICKETS), (req, res)
   const cleanTitle = String(title || query_type || '').trim() || 'Customer query';
   const cleanCategory = String(category || query_type || '').trim() || 'General inquiry';
   const cleanPriority = String(priority || 'Medium').trim() || 'Medium';
-  const receivedDate = date_received ? validIsoDate(date_received) : new Date().toISOString().slice(0, 10);
+  const receivedDate = date_received ? validIsoDate(date_received) : getBusinessDateIso();
   if (!receivedDate) return res.status(400).json({ message: 'Enter a valid date received.' });
 
   const linkedCustomer = customer_id

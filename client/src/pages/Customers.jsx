@@ -3,10 +3,10 @@ import { AlertTriangle, CreditCard, LoaderCircle, MapPin, Plus, Search, Upload, 
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import CustomerProfileModal from '../components/CRM/CustomerProfileModal';
-import { addMonthsClamped, getLocalIsoDate } from '../utils/billingDates.js';
+import { addMonthsClamped, getBusinessIsoDate } from '../utils/billingDates.js';
 
 const ARCHIVED_SOURCE_URL_RELEASE_DELAY_MS = 1_000;
-const todayIso = getLocalIsoDate;
+const todayIso = getBusinessIsoDate;
 
 const blankCustomer = () => ({
   voix_no: '', name: '', mac_address: '', customer_type: 'FTTH', service_plan: '', ip_address: '',

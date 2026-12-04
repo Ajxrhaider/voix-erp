@@ -38,6 +38,7 @@ function countMetric(id, label, description, table, filter, href, metricReader =
 }
 
 function getRoleMetrics(role, request) {
+  const businessDate = getBusinessDateIso();
   const metricReader = (query) => {
     try {
       return readMetric(query);
@@ -124,7 +125,8 @@ function getRoleMetrics(role, request) {
           id: 'month-income',
           label: 'Income this month',
           description: 'Gross income recorded from the start of the current calendar month.',
-          sql: "SELECT COALESCE(SUM(gross_amount), 0) AS value FROM accounting_ledger WHERE type = 'Income' AND entry_date >= date('now', 'start of month')",
+          sql: "SELECT COALESCE(SUM(gross_amount), 0) AS value FROM accounting_ledger WHERE type = 'Income' AND entry_date >= ?",
+          params: [`${businessDate.slice(0, 7)}-01`],
           href: '/accounting',
           format: 'currency'
         }),
@@ -132,7 +134,8 @@ function getRoleMetrics(role, request) {
           id: 'overdue-invoices',
           label: 'Overdue issued invoices',
           description: 'Issued invoices with a due date before today.',
-          sql: "SELECT COUNT(*) AS value FROM invoices WHERE status = 'issued' AND due_date < date('now')",
+          sql: "SELECT COUNT(*) AS value FROM invoices WHERE status = 'issued' AND due_date < ?",
+          params: [businessDate],
           href: '/accounting'
         }),
         lowStockItems(),
@@ -148,7 +151,7 @@ function getRoleMetrics(role, request) {
           label: 'Active field teams',
           description: 'Teams currently marked active for daily operations.',
           sql: 'SELECT COUNT(*) AS value FROM daily_teams WHERE is_active = 1 AND created_date = ?',
-          params: [getBusinessDateIso()],
+          params: [businessDate],
           href: '/noc'
         }),
         pendingRequests()
@@ -162,7 +165,8 @@ function getRoleMetrics(role, request) {
           id: 'recent-fiber-reports',
           label: 'Reports in the last 7 days',
           description: 'Fiber reports submitted within the last seven calendar days.',
-          sql: "SELECT COUNT(*) AS value FROM fiber_splicing_reports WHERE report_date >= date('now', '-7 days')",
+          sql: "SELECT COUNT(*) AS value FROM fiber_splicing_reports WHERE report_date >= date(?, '-7 days')",
+          params: [businessDate],
           href: '/fiber'
         }),
         pendingRequests()

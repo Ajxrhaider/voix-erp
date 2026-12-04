@@ -6,11 +6,11 @@ import DowntimeCreditReviewModal from '../components/CRM/DowntimeCreditReviewMod
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { canEscalateTicket, isDispatchableTicket } from '../utils/ticketFilters.js';
 import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, toLocalDateTimeValue } from '../utils/downtime.js';
-import { getLocalIsoDate } from '../utils/billingDates.js';
+import { getBusinessIsoDate } from '../utils/billingDates.js';
 import { AlertCircle, Plus, Wrench, Search, X } from 'lucide-react';
 
 const blankTicketForm = () => ({
-  date_received: getLocalIsoDate(),
+  date_received: getBusinessIsoDate(),
   time_received: '',
   customer_ip: '',
   customer_name: '',
