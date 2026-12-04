@@ -142,6 +142,10 @@ db.prepare(`
   INSERT INTO inventory (id, item_name, category, qty, unit_cost, min_alert_qty)
   VALUES (?, ?, ?, ?, ?, ?)
 `).run('INV-READ-LOW', 'Synthetic Low Stock Sleeves', 'Active Equipment', 2, 900, 3);
+db.prepare(`
+  INSERT INTO inventory (id, item_name, category, qty, unit_cost, min_alert_qty)
+  VALUES (?, ?, ?, ?, ?, ?)
+`).run('INV-READ-COUNT', 'Synthetic Stocktake Cable', 'Passive Fiber', 12, 700, 3);
 
 db.prepare(`
   INSERT INTO requisitions (
@@ -534,4 +538,83 @@ test('inventory and requisition reads gate roles and minimize cost and approval 
   const accountingRequisitionsResponse = await api('/api/inventory/requisitions', { authToken: tokens.accounting });
   const accountingCashRequest = (await accountingRequisitionsResponse.json()).find((requisition) => requisition.id === 'REQ-READ-CASH');
   assert.equal(accountingCashRequest.amount, 123456.75, 'approval roles can see amounts needed for review');
+});
+
+test('inventory stocktake adjustments are role-gated, validated, and auditable', async () => {
+  const denied = await api('/api/inventory/INV-READ-COUNT/adjust', {
+    authToken: tokens.sales,
+    method: 'PATCH',
+    body: { counted_qty: 10, expected_qty: 12, reason: 'Synthetic count' }
+  });
+  assert.equal(denied.status, 403, 'Sales users can view stock but cannot reconcile inventory');
+  assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get('INV-READ-COUNT').qty, 12);
+
+  for (const body of [
+    { counted_qty: -1, expected_qty: 12, reason: 'Negative count' },
+    { counted_qty: 1.5, expected_qty: 12, reason: 'Fractional count' },
+    { counted_qty: Number.MAX_SAFE_INTEGER + 1, expected_qty: 12, reason: 'Unsafe count' },
+    { counted_qty: true, expected_qty: 12, reason: 'Boolean count' },
+    { counted_qty: 10, expected_qty: 12, reason: '   ' },
+    { counted_qty: 10, expected_qty: 12, reason: `control${String.fromCharCode(10)}character` },
+    { counted_qty: 10, reason: 'Missing expected quantity' }
+  ]) {
+    const response = await api('/api/inventory/INV-READ-COUNT/adjust', {
+      authToken: tokens.inventory,
+      method: 'PATCH',
+      body
+    });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get('INV-READ-COUNT').qty, 12,
+    'invalid stocktake input never mutates inventory');
+
+  const adjusted = await api('/api/inventory/INV-READ-COUNT/adjust', {
+    authToken: tokens.inventory,
+    method: 'PATCH',
+    body: { counted_qty: '10', expected_qty: 12, reason: 'Quarterly physical count' }
+  });
+  assert.equal(adjusted.status, 200);
+  assert.deepEqual(await adjusted.json(), {
+    id: 'INV-READ-COUNT',
+    previous_qty: 12,
+    counted_qty: 10,
+    delta: -2,
+    changed: true,
+    message: 'Stock count reconciled and the adjustment was audit logged.'
+  });
+  assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get('INV-READ-COUNT').qty, 10);
+  const audit = db.prepare(`
+    SELECT actor_user_id, action, old_value_json, new_value_json
+    FROM audit_logs WHERE entity_type = 'inventory' AND entity_id = ?
+    ORDER BY id DESC LIMIT 1
+  `).get('INV-READ-COUNT');
+  assert.equal(audit.actor_user_id, 'EMP-000');
+  assert.equal(audit.action, 'inventory_stock_adjusted');
+  assert.deepEqual(JSON.parse(audit.old_value_json), { quantity: 12 });
+  assert.deepEqual(JSON.parse(audit.new_value_json), { quantity: 10, delta: -2, reason: 'Quarterly physical count' });
+
+  const staleCount = await api('/api/inventory/INV-READ-COUNT/adjust', {
+    authToken: tokens.inventory,
+    method: 'PATCH',
+    body: { counted_qty: 8, expected_qty: 12, reason: 'Stale count must not overwrite newer stock' }
+  });
+  assert.equal(staleCount.status, 409, 'a count started against an old balance cannot overwrite newer stock movements');
+  assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get('INV-READ-COUNT').qty, 10);
+
+  const unchanged = await api('/api/inventory/INV-READ-COUNT/adjust', {
+    authToken: tokens.inventory,
+    method: 'PATCH',
+    body: { counted_qty: 10, expected_qty: 10, reason: 'Second count confirms balance' }
+  });
+  assert.equal(unchanged.status, 200);
+  assert.equal((await unchanged.json()).changed, false);
+  assert.equal(db.prepare("SELECT count(*) AS count FROM audit_logs WHERE entity_type = 'inventory' AND entity_id = ?").get('INV-READ-COUNT').count, 1,
+    'unchanged counts do not generate misleading adjustment audit events');
+
+  const missingItem = await api('/api/inventory/INV-NOT-FOUND/adjust', {
+    authToken: tokens.inventory,
+    method: 'PATCH',
+    body: { counted_qty: 0, expected_qty: 0, reason: 'Synthetic missing item' }
+  });
+  assert.equal(missingItem.status, 404);
 });

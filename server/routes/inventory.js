@@ -4,6 +4,7 @@ import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
 import { parseJsonArray, parseJsonStringArray } from '../../shared/safeJson.js';
+import { writeAuditLog } from '../services/auditLog.js';
 
 const router = express.Router();
 const ERP_READ_ROLES = [
@@ -133,6 +134,78 @@ router.post('/', authenticateToken, requireRoles(['Accounting', 'Admin']), (req,
     }
     logServerError('inventory_stock_creation_failed', error, req);
     res.status(500).json({ message: 'Stock could not be added.' });
+  }
+});
+
+router.patch('/:id/adjust', authenticateToken, requireRoles(['Inventory', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']), (req, res) => {
+  const countedQuantity = parseSafeInteger(req.body?.counted_qty);
+  const expectedQuantity = parseSafeInteger(req.body?.expected_qty);
+  const reason = String(req.body?.reason || '').trim();
+  if (!Number.isSafeInteger(countedQuantity) || countedQuantity < 0) {
+    return res.status(400).json({ message: 'Counted quantity must be a non-negative whole number within the supported range.' });
+  }
+  if (!Number.isSafeInteger(expectedQuantity) || expectedQuantity < 0) {
+    return res.status(400).json({ message: 'Refresh the stock record and submit the quantity you counted against its current balance.' });
+  }
+  if (!reason || reason.length > 500 || Array.from(reason).some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127;
+  })) {
+    return res.status(400).json({ message: 'Enter a reason of no more than 500 characters without control characters.' });
+  }
+
+  try {
+    const reconcileStock = db.transaction(() => {
+      const item = db.prepare('SELECT id, item_name, qty FROM inventory WHERE id = ?').get(req.params.id);
+      if (!item) return { notFound: true };
+      if (!Number.isSafeInteger(item.qty) || item.qty < 0) return { invalidCurrentQuantity: true };
+      if (item.qty !== expectedQuantity) return { conflict: true };
+      if (item.qty === countedQuantity) return { unchanged: true, item };
+
+      const update = db.prepare(`
+        UPDATE inventory SET qty = ?, last_updated = CURRENT_TIMESTAMP
+        WHERE id = ? AND qty = ?
+      `).run(countedQuantity, item.id, expectedQuantity);
+      if (update.changes !== 1) return { conflict: true };
+
+      const delta = countedQuantity - item.qty;
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel: req.user.fullname || req.user.username || 'Inventory Staff',
+        entityType: 'inventory',
+        entityId: item.id,
+        action: 'inventory_stock_adjusted',
+        oldValue: { quantity: item.qty },
+        newValue: { quantity: countedQuantity, delta, reason }
+      });
+      return { item, previousQuantity: item.qty, countedQuantity, delta };
+    });
+    const result = reconcileStock.immediate();
+    if (result.notFound) return res.status(404).json({ message: 'Inventory item not found.' });
+    if (result.invalidCurrentQuantity) return res.status(409).json({ message: 'The current stock quantity needs review before it can be reconciled.' });
+    if (result.conflict) return res.status(409).json({ message: 'Stock changed after this count was opened. Refresh the item and recount before saving.' });
+    if (result.unchanged) {
+      return res.json({
+        id: result.item.id,
+        counted_qty: result.item.qty,
+        delta: 0,
+        changed: false,
+        message: 'The physical count matches the current stock quantity; no adjustment was needed.'
+      });
+    }
+
+    emitChange(req);
+    return res.json({
+      id: result.item.id,
+      previous_qty: result.previousQuantity,
+      counted_qty: result.countedQuantity,
+      delta: result.delta,
+      changed: true,
+      message: 'Stock count reconciled and the adjustment was audit logged.'
+    });
+  } catch (error) {
+    logServerError('inventory_stock_adjustment_failed', error, req);
+    return res.status(500).json({ message: 'Stock count could not be saved.' });
   }
 });
 
