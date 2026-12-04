@@ -198,6 +198,10 @@ router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), 
   } = req.body;
   const reportDate = validIsoDate(req.body.report_date);
   const distance = Number(otdr_distance_meters);
+  const cleanVehicleRoute = String(vehicle_route || '').trim();
+  const cleanTimeArrived = String(time_arrived || '').trim();
+  const cleanTicketNo = String(ticket_no || '').trim();
+  const cleanRouteSegment = String(route_segment || '').trim();
   const cleanSplicer = String(splicer_name || '').trim();
   const cleanLocation = String(closure_location_gps || '').trim();
   const cleanManipulations = String(manipulations_made || '').trim();
@@ -215,8 +219,10 @@ router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), 
   const returnToInventory = rawReturnToInventory === true || rawReturnToInventory === 1;
 
   if (!reportDate) return res.status(400).json({ message: 'Enter a valid report date.' });
-  if (!cleanSplicer || !cleanLocation || !cleanManipulations || !cleanFailure || !Number.isFinite(distance) || distance <= 0) {
-    return res.status(400).json({ message: 'Splicer, closure location, failure description, manipulations, and a positive OTDR distance are required.' });
+  if (!cleanVehicleRoute || !cleanTimeArrived || !cleanTicketNo || !cleanRouteSegment
+    || !cleanSplicer || !cleanLocation || !cleanManipulations || !cleanFailure
+    || !Number.isFinite(distance) || distance <= 0) {
+    return res.status(400).json({ message: 'Vehicle route, arrival time, ticket number, route segment, splicer, closure location, failure description, manipulations, and a positive OTDR distance are required.' });
   }
   if (work_order_id && !db.prepare('SELECT id FROM work_orders WHERE id = ?').get(work_order_id)) {
     return res.status(404).json({ message: 'The associated work order was not found.' });
@@ -258,14 +264,14 @@ router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), 
           work_order_id || null,
           reportDate,
           req.user.fullname || req.user.username || 'System User',
-          String(vehicle_route || '').trim() || 'Route A: Core Ring',
-          String(time_arrived || '').trim() || '09:00 AM',
-          String(ticket_no || '').trim() || 'TKT-General',
+          cleanVehicleRoute,
+          cleanTimeArrived,
+          cleanTicketNo,
           cleanSplicer,
           cleanLocation,
           cleanFailure,
           cleanManipulations,
-          String(route_segment || '').trim() || 'Main Trunk',
+          cleanRouteSegment,
           distance,
           JSON.stringify(savedLeftovers)
         );

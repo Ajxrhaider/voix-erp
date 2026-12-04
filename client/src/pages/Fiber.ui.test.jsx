@@ -62,6 +62,37 @@ describe('Fiber restoration report access', () => {
     expect(screen.getByText('Re-spliced and sealed the joint.')).toBeTruthy();
   });
 
+  it('searches the fiber report archive and exports only matching records', async () => {
+    const reports = [{
+      id: 'FIBER-UI-001', work_order_id: 'WO-UI-001', report_date: '2026-11-13',
+      ticket_no: 'TKT-UI-001', splicer_name: 'Synthetic Splicer', vehicle_route: 'Ikeja to Oregun',
+      failure_point_desc: 'Damaged fiber joint', closure_location_gps: 'Synthetic Manhole 12',
+      otdr_distance_meters: 250, manipulations_made: 'Re-spliced and sealed the joint.'
+    }, {
+      id: 'FIBER-UI-002', work_order_id: 'WO-UI-002', report_date: '2026-11-12',
+      ticket_no: 'TKT-UI-002', splicer_name: 'Another Splicer', vehicle_route: 'Yaba to Surulere',
+      failure_point_desc: 'Connector loss', closure_location_gps: 'Synthetic Cabinet 4',
+      otdr_distance_meters: 120, manipulations_made: 'Replaced connector.'
+    }];
+    const authFetch = vi.fn(async () => ({ ok: true, json: async () => reports }));
+    renderFiber(['Fiber'], [], { authFetch });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fiber Reports' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Showing 2 of 2 reports'));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search fiber reports' }), {
+      target: { value: 'Oregun' }
+    });
+
+    expect(screen.getByText('Damaged fiber joint')).toBeTruthy();
+    expect(screen.queryByText('Connector loss')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Export reports (1 rows)' }).disabled).toBe(false);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search fiber reports' }), {
+      target: { value: 'no matching report' }
+    });
+    expect(screen.getByRole('button', { name: 'Export reports (0 rows)' }).disabled).toBe(true);
+    expect(screen.getByText('No reports match this search.')).toBeTruthy();
+  });
+
   it('renders a field team with malformed roster JSON without crashing', () => {
     renderFiber(['Fiber'], [{
       id: 'TEAM-UI-MALFORMED',
