@@ -25,6 +25,17 @@ export default function Inventory() {
   const [searchQuery, setSearchQuery] = useState('');
   const [stockFilter, setStockFilter] = useState('all');
   const inventoryRows = Array.isArray(inventory) ? inventory : [];
+  const estimatedProcurementTotal = useMemo(() => {
+    const quantity = Number(formData.qty);
+    const match = String(formData.unit_cost || '').trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || !match) return null;
+    const unitCostMinorUnits = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
+    const totalMinorUnits = quantity * unitCostMinorUnits;
+    return Number.isSafeInteger(unitCostMinorUnits) && unitCostMinorUnits > 0
+      && Number.isSafeInteger(totalMinorUnits)
+      ? totalMinorUnits / 100
+      : null;
+  }, [formData.qty, formData.unit_cost]);
 
   const pendingIssuances = requisitions.filter(r => r.approval_stage === 'Pending Inventory' && r.type === 'Materials');
   const canViewFinancialInventory = hasRole(['Accounting', 'Admin', 'Inventory', 'Management', 'GM', 'Dev']);
@@ -243,14 +254,19 @@ export default function Inventory() {
           <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 className="font-bold text-lg mb-2 text-slate-900 border-b border-slate-200 pb-2">Procure New Stock</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
-            <p className="text-[11px] sm:text-xs text-amber-900 font-bold mb-4 bg-amber-50 p-3 rounded-lg border border-amber-300 leading-tight">Strict Rule: You are authorized as Accounting. This action automatically posts the total cost to the Accounting Expense Ledger.</p>
+            <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[11px] font-bold leading-tight text-amber-900 sm:text-xs">The total procurement value will be posted automatically to the Accounting Expense Ledger.</p>
             <form onSubmit={handleAddItem} className="space-y-4">
-              <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Item Name</label><input type="text" required placeholder="Item Name" onChange={e => setFormData({...formData, item_name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
-              <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Category</label><select onChange={e => setFormData({...formData, category: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold"><option>Active Equipment</option><option>Passive Fiber</option><option>Drop Cable</option><option>Accessories</option></select></div>
+              <div><label htmlFor="inventory-new-item-name" className="text-[10px] font-bold text-slate-900 block mb-1">Item Name</label><input id="inventory-new-item-name" type="text" required placeholder="Item Name" onChange={e => setFormData({...formData, item_name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div><label htmlFor="inventory-new-item-category" className="text-[10px] font-bold text-slate-900 block mb-1">Category</label><select id="inventory-new-item-category" onChange={e => setFormData({...formData, category: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold"><option>Active Equipment</option><option>Passive Fiber</option><option>Drop Cable</option><option>Accessories</option></select></div>
               <div className="grid grid-cols-2 gap-3">
-                <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Quantity</label><input type="number" required placeholder="Qty" onChange={e => setFormData({...formData, qty: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono font-bold" /></div>
-                <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Cost/Unit (₦)</label><input type="number" required placeholder="Cost/Unit (₦)" onChange={e => setFormData({...formData, unit_cost: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono font-bold" /></div>
+                <div><label htmlFor="inventory-new-item-quantity" className="text-[10px] font-bold text-slate-900 block mb-1">Quantity</label><input id="inventory-new-item-quantity" type="number" min="1" step="1" required placeholder="Qty" onChange={e => setFormData({...formData, qty: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono font-bold" /></div>
+                <div><label htmlFor="inventory-new-item-unit-cost" className="text-[10px] font-bold text-slate-900 block mb-1">Cost/Unit (₦)</label><input id="inventory-new-item-unit-cost" type="number" min="0.01" step="0.01" required placeholder="Cost/Unit (₦)" onChange={e => setFormData({...formData, unit_cost: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono font-bold" /></div>
               </div>
+              <p role="status" aria-live="polite" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900">
+                {estimatedProcurementTotal === null
+                  ? 'Enter a supported whole quantity and unit cost (up to two decimal places) to preview the total.'
+                  : `Total expense to post: ₦${estimatedProcurementTotal.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+              </p>
               <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
                 <button type="button" onClick={() => setIsModalOpen(false)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
                 <button type="submit" className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition">Add & Post Expense</button>

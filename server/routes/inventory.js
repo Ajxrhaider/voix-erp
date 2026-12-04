@@ -43,6 +43,16 @@ function parseSafeInteger(value) {
   return NaN;
 }
 
+function parseMoneyMinorUnits(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  const match = String(value).trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  if (!match) return null;
+  const wholeUnits = Number(match[1]);
+  const fractionalUnits = Number((match[2] || '').padEnd(2, '0'));
+  const minorUnits = wholeUnits * 100 + fractionalUnits;
+  return Number.isSafeInteger(minorUnits) && minorUnits > 0 ? minorUnits : null;
+}
+
 function parseMaterials(materials) {
   if (!Array.isArray(materials) || materials.length === 0) return null;
   const normalized = [];
@@ -81,7 +91,7 @@ router.post('/', authenticateToken, requireRoles(['Accounting', 'Admin']), (req,
   const itemName = String(req.body.item_name || '').trim();
   const category = String(req.body.category || 'Active Equipment').trim();
   const quantity = parseSafeInteger(req.body.qty);
-  const unitCost = Number(req.body.unit_cost);
+  const unitCostMinorUnits = parseMoneyMinorUnits(req.body.unit_cost);
   const minAlertQty = req.body.min_alert_qty === undefined || req.body.min_alert_qty === ''
     ? 5
     : parseSafeInteger(req.body.min_alert_qty);
@@ -89,17 +99,22 @@ router.post('/', authenticateToken, requireRoles(['Accounting', 'Admin']), (req,
   if (!itemName || !category || !Number.isSafeInteger(quantity) || quantity < 1) {
     return res.status(400).json({ message: 'Enter an item name, category, and a positive whole-number quantity.' });
   }
-  if (!Number.isFinite(unitCost) || unitCost <= 0) {
-    return res.status(400).json({ message: 'Unit cost must be greater than zero.' });
+  if (unitCostMinorUnits === null) {
+    return res.status(400).json({ message: 'Unit cost must be a positive amount with no more than two decimal places.' });
+  }
+  const totalCostMinorUnits = quantity * unitCostMinorUnits;
+  if (!Number.isSafeInteger(totalCostMinorUnits)) {
+    return res.status(400).json({ message: 'Total procurement cost exceeds the supported amount.' });
   }
   if (!Number.isSafeInteger(minAlertQty) || minAlertQty < 0) {
     return res.status(400).json({ message: 'Minimum alert quantity must be zero or a positive whole number.' });
   }
 
+  const unitCost = unitCostMinorUnits / 100;
+  const totalCost = totalCostMinorUnits / 100;
   try {
     const createStock = db.transaction(() => {
       const itemId = generateId('inventory', 'INV');
-      const totalCost = quantity * unitCost;
       db.prepare(`
         INSERT INTO inventory (id, item_name, category, qty, unit_cost, min_alert_qty)
         VALUES (?, ?, ?, ?, ?, ?)
