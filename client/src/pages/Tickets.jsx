@@ -168,6 +168,27 @@ export default function Tickets() {
       title="NOC Support Desk"
       subtitle="Manage network alerts, detailed queries, and field dispatches"
       icon={<AlertCircle className="w-6 h-6" />}
+      csvExport={{
+        filename: 'support-tickets',
+        label: 'Export tickets',
+        rows: filteredTickets,
+        columns: [
+          { label: 'Ticket ID', key: 'id' },
+          { label: 'External reference', key: 'external_ref' },
+          { label: 'Customer', key: 'customer_name' },
+          { label: 'Date received', key: 'date_received' },
+          { label: 'Time received', key: 'time_received' },
+          { label: 'Category', key: 'category' },
+          { label: 'Issue', key: 'query_type' },
+          { label: 'Location', key: 'location' },
+          { label: 'Impact groups', key: 'scope_group_path' },
+          { label: 'Affected customers', key: 'affected_customer_count' },
+          { label: 'Priority', key: 'priority' },
+          { label: 'Status', key: 'status' },
+          { label: 'Full outage', value: (ticket) => ticket.is_full_outage ? 'Yes' : 'No' },
+          { label: 'Outage duration', value: (ticket) => ticket.downtime_seconds == null ? '' : formatDowntimeDuration(ticket.downtime_seconds) }
+        ]
+      }}
       headerActions={hasRole(['NOC', 'Management', 'GM', 'Dev', 'Customer Service']) && (
         <button onClick={() => { setErrorMessage(''); setFormData(blankTicketForm()); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Log New Query</button>
       )}
