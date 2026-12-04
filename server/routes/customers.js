@@ -785,18 +785,38 @@ function recordSubscriptionPayment(req, res) {
   const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(req.params.id);
   if (!customer) return res.status(404).json({ message: 'Customer not found.' });
 
-  const grossAmount = numericValue(req.body.gross_amount ?? req.body.amount_paid ?? req.body.amount, NaN);
-  if (!Number.isFinite(grossAmount) || grossAmount <= 0) {
-    return res.status(400).json({ message: 'Payment amount must be greater than zero.' });
+  const submittedAmount = numericValue(req.body.gross_amount ?? req.body.amount_paid ?? req.body.amount, NaN);
+  const grossKobo = Math.round(submittedAmount * 100);
+  if (!Number.isFinite(submittedAmount) || submittedAmount <= 0
+    || !Number.isSafeInteger(grossKobo) || grossKobo <= 0) {
+    return res.status(400).json({ message: 'Payment amount must be greater than zero and within the supported currency range.' });
+  }
+  const grossAmount = grossKobo / 100;
+
+  const submittedDate = req.body.entry_date ?? req.body.date;
+  const entryDate = submittedDate ? validIsoDate(submittedDate) : new Date().toISOString().slice(0, 10);
+  if (!entryDate) return res.status(400).json({ message: 'Enter a valid payment date.' });
+
+  const submittedDuration = req.body.duration_months ?? req.body.durationMonths ?? 1;
+  const durationMonths = typeof submittedDuration === 'number'
+    ? submittedDuration
+    : typeof submittedDuration === 'string' && submittedDuration.trim() !== ''
+      ? Number(submittedDuration)
+      : NaN;
+  if (!Number.isSafeInteger(durationMonths) || durationMonths < 0 || durationMonths > 120) {
+    return res.status(400).json({ message: 'Subscription duration must be a whole number from 0 to 120 months.' });
   }
 
-  const entryDate = validIsoDate(req.body.entry_date || req.body.date) || new Date().toISOString().slice(0, 10);
-  const durationMonths = Math.max(0, Math.min(120, Number.parseInt(req.body.duration_months ?? req.body.durationMonths ?? 1, 10) || 0));
   const invoiceNumber = String(req.body.inv_no || req.body.reference || `REC-${Date.now()}-${Math.floor(Math.random() * 1000)}`).trim();
+  if (!invoiceNumber || invoiceNumber.length > 128) {
+    return res.status(400).json({ message: 'Payment reference must be no longer than 128 characters.' });
+  }
+
   const isVatExempt = req.body.is_vat_exempt === true || req.body.is_vat_exempt === 1 || req.body.isVatExempt === true ? 1 : 0;
-  const vatRate = isVatExempt ? 0 : numericValue(req.body.vat_rate, 7.5);
-  const vatAmount = isVatExempt ? 0 : numericValue(req.body.vat_amount, 0);
-  const netAmount = numericValue(req.body.net_amount, Math.max(0, grossAmount - vatAmount));
+  const vatRate = isVatExempt ? 0 : 7.5;
+  const vatKobo = isVatExempt ? 0 : Number((BigInt(grossKobo) * 750n + 5375n) / 10750n);
+  const vatAmount = vatKobo / 100;
+  const netAmount = (grossKobo - vatKobo) / 100;
   const currentDueDate = validIsoDate(customer.next_due_date);
   const nextDueDate = durationMonths > 0
     ? addMonthsClamped(currentDueDate && currentDueDate > entryDate ? currentDueDate : entryDate, durationMonths)

@@ -74,6 +74,7 @@ export default function Customers() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [isPaymentSaving, setIsPaymentSaving] = useState(false);
   const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
   const [isGroupSaving, setIsGroupSaving] = useState(false);
   const [groupForm, setGroupForm] = useState({ name: '', group_type: 'line', parent_id: '' });
@@ -150,9 +151,10 @@ export default function Customers() {
 
   const calculatedDueDate = useMemo(() => {
     const selectedMonths = paymentData.durationMonths === -1
-      ? Number.parseInt(paymentData.customMonths, 10) || 0
+      ? Number(paymentData.customMonths)
       : Number(paymentData.durationMonths);
-    if (selectedMonths <= 0 || !paymentData.date) return activePaymentCustomer?.next_due_date || '';
+    if (!paymentData.date || selectedMonths === 0) return activePaymentCustomer?.next_due_date || '';
+    if (!Number.isSafeInteger(selectedMonths) || selectedMonths < 1 || selectedMonths > 120) return '';
     const currentDue = parseDate(activePaymentCustomer?.next_due_date);
     const paymentDate = parseDate(paymentData.date);
     const baseDate = currentDue && paymentDate && currentDue > paymentDate
@@ -297,6 +299,7 @@ export default function Customers() {
 
   const handleRecordPayment = async (event) => {
     event.preventDefault();
+    if (isPaymentSaving) return;
     setFormError('');
     if (!paymentData.customer_id) {
       setFormError('Select a customer profile from the suggestions before posting a payment.');
@@ -308,13 +311,15 @@ export default function Customers() {
     }
 
     const durationMonths = paymentData.durationMonths === -1
-      ? Number.parseInt(paymentData.customMonths, 10) || 0
+      ? Number(paymentData.customMonths)
       : Number(paymentData.durationMonths);
-    if (paymentData.durationMonths === -1 && durationMonths < 1) {
-      setFormError('Enter a valid custom payment duration.');
+    if (paymentData.durationMonths === -1
+      && (!Number.isSafeInteger(durationMonths) || durationMonths < 1 || durationMonths > 120)) {
+      setFormError('Custom payment duration must be a whole number from 1 to 120 months.');
       return;
     }
 
+    setIsPaymentSaving(true);
     try {
       const response = await authFetch(`/api/crm/customers/${encodeURIComponent(paymentData.customer_id)}/payments`, {
         method: 'POST',
@@ -344,6 +349,8 @@ export default function Customers() {
       if (activeProfile) await loadProfile(activeProfile);
     } catch (error) {
       setFormError(error.message || 'Payment could not be recorded.');
+    } finally {
+      setIsPaymentSaving(false);
     }
   };
 
@@ -514,101 +521,105 @@ export default function Customers() {
       )}
 
       {isPaymentModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4" onMouseDown={(event) => event.target === event.currentTarget && setIsPaymentModalOpen(false)}>
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4" onMouseDown={(event) => event.target === event.currentTarget && !isPaymentSaving && setIsPaymentModalOpen(false)}>
           <section role="dialog" aria-modal="true" aria-labelledby="payment-modal-title" className="max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
             <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h2 id="payment-modal-title" className="flex items-center gap-2 text-lg font-black text-slate-900"><CreditCard className="h-5 w-5 text-emerald-700" /> Record subscription payment</h2>
                 <p className="mt-1 text-xs text-slate-500">Payment and profile balance are saved together with an accounting ledger record.</p>
               </div>
-              <button onClick={() => setIsPaymentModalOpen(false)} aria-label="Close payment dialog" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+              <button onClick={() => setIsPaymentModalOpen(false)} disabled={isPaymentSaving} aria-label="Close payment dialog" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50"><X className="h-4 w-4" /></button>
             </div>
 
             {formError && <p role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{formError}</p>}
-            <form onSubmit={handleRecordPayment} className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-              <Field label="Customer / enterprise" className="sm:col-span-2">
-                <input
-                  list="payment-customers"
-                  required
-                  placeholder="Type a customer name or Voix Number…"
-                  value={paymentData.customer_name}
-                  onChange={(event) => {
-                    const selectedName = event.target.value;
-                    const customer = customers.find((item) => item.name === selectedName || item.voix_no === selectedName);
-                    setPaymentData((current) => ({ ...current, customer_name: selectedName, customer_id: customer?.id || '' }));
-                  }}
-                  className={inputClass}
-                />
-                <datalist id="payment-customers">
-                  {customers.map((customer) => <option key={customer.id} value={customer.name}>{customer.voix_no}</option>)}
-                </datalist>
-              </Field>
-
-              <Field label="Payment date">
-                <input type="date" required value={paymentData.date} onChange={(event) => updatePaymentField('date', event.target.value)} className={inputClass} />
-              </Field>
-              <Field label="Payment method">
-                <select value={paymentData.method} onChange={(event) => updatePaymentField('method', event.target.value)} className={inputClass}>
-                  <option>Bank Transfer</option><option>Cash</option><option>Card Payment</option><option>POS</option><option>Other</option>
-                </select>
-              </Field>
-              <Field label="Payment reference (optional)">
-                <input type="text" placeholder="Receipt or transfer reference" value={paymentData.reference} onChange={(event) => updatePaymentField('reference', event.target.value)} className={inputClass} />
-              </Field>
-              <Field label="Subscription duration">
-                <select value={paymentData.durationMonths} onChange={(event) => updatePaymentField('durationMonths', Number(event.target.value))} className={inputClass}>
-                  <option value={1}>1 month · Monthly</option>
-                  <option value={2}>2 months</option>
-                  <option value={3}>3 months · Quarterly</option>
-                  <option value={6}>6 months · Biannual</option>
-                  <option value={12}>12 months · Annual</option>
-                  <option value={0}>One-off payment</option>
-                  <option value={-1}>Custom duration</option>
-                </select>
-              </Field>
-              {paymentData.durationMonths === -1 && (
-                <Field label="Custom duration in months">
-                  <input type="number" min="1" max="120" required value={paymentData.customMonths} onChange={(event) => updatePaymentField('customMonths', event.target.value)} className={inputClass} />
+            <form onSubmit={handleRecordPayment} aria-busy={isPaymentSaving}>
+              <fieldset disabled={isPaymentSaving} className="grid min-w-0 grid-cols-1 gap-3 border-0 p-0 sm:grid-cols-2 sm:gap-4">
+                <Field label="Customer / enterprise" className="sm:col-span-2">
+                  <input
+                    list="payment-customers"
+                    required
+                    placeholder="Type a customer name or Voix Number…"
+                    value={paymentData.customer_name}
+                    onChange={(event) => {
+                      const selectedName = event.target.value;
+                      const customer = customers.find((item) => item.name === selectedName || item.voix_no === selectedName);
+                      setPaymentData((current) => ({ ...current, customer_name: selectedName, customer_id: customer?.id || '' }));
+                    }}
+                    className={inputClass}
+                  />
+                  <datalist id="payment-customers">
+                    {customers.map((customer) => <option key={customer.id} value={customer.name}>{customer.voix_no}</option>)}
+                  </datalist>
                 </Field>
-              )}
-              <Field label="Next due date (calculated)">
-                <input type="date" readOnly value={calculatedDueDate} className={`${inputClass} bg-slate-100 text-slate-700`} />
-              </Field>
 
-              <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3 sm:col-span-2">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs font-bold text-amber-950">Payment amount and VAT</p>
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-                    <input type="checkbox" checked={paymentData.isVatExempt} onChange={(event) => updatePaymentField('isVatExempt', event.target.checked)} className="rounded border-slate-400 text-emerald-600 focus:ring-emerald-500" />
-                    VAT exempt
-                  </label>
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Field label="Amount received (₦)">
-                    <input type="number" required min="0.01" step="0.01" placeholder="0.00" value={paymentData.amount} onChange={(event) => updatePaymentField('amount', event.target.value)} className={inputClass} />
+                <Field label="Payment date">
+                  <input type="date" required value={paymentData.date} onChange={(event) => updatePaymentField('date', event.target.value)} className={inputClass} />
+                </Field>
+                <Field label="Payment method">
+                  <select value={paymentData.method} onChange={(event) => updatePaymentField('method', event.target.value)} className={inputClass}>
+                    <option>Bank Transfer</option><option>Cash</option><option>Card Payment</option><option>POS</option><option>Other</option>
+                  </select>
+                </Field>
+                <Field label="Payment reference (optional)">
+                  <input type="text" placeholder="Receipt or transfer reference" value={paymentData.reference} onChange={(event) => updatePaymentField('reference', event.target.value)} className={inputClass} />
+                </Field>
+                <Field label="Subscription duration">
+                  <select value={paymentData.durationMonths} onChange={(event) => updatePaymentField('durationMonths', Number(event.target.value))} className={inputClass}>
+                    <option value={1}>1 month · Monthly</option>
+                    <option value={2}>2 months</option>
+                    <option value={3}>3 months · Quarterly</option>
+                    <option value={6}>6 months · Biannual</option>
+                    <option value={12}>12 months · Annual</option>
+                    <option value={0}>One-off payment</option>
+                    <option value={-1}>Custom duration</option>
+                  </select>
+                </Field>
+                {paymentData.durationMonths === -1 && (
+                  <Field label="Custom duration in months">
+                    <input type="number" min="1" max="120" required value={paymentData.customMonths} onChange={(event) => updatePaymentField('customMonths', event.target.value)} className={inputClass} />
                   </Field>
-                  <Field label="VAT calculation">
-                    <select disabled={paymentData.isVatExempt} value={paymentData.vatCalculationType} onChange={(event) => updatePaymentField('vatCalculationType', event.target.value)} className={`${inputClass} disabled:bg-slate-100`}>
-                      <option value="INCLUSIVE">Inclusive · within total</option>
-                      <option value="EXCLUSIVE">Exclusive · add 7.5%</option>
-                    </select>
-                  </Field>
-                </div>
-                <div className="grid grid-cols-3 gap-2 border-t border-amber-200 pt-2 text-xs font-bold text-slate-800">
-                  <p>Gross: ₦{calculatedTax.gross.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-                  <p>VAT: ₦{calculatedTax.vat.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-                  <p>Net: ₦{calculatedTax.net.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-                </div>
-              </div>
+                )}
+                <Field label="Next due date (calculated)">
+                  <input type="date" readOnly value={calculatedDueDate} className={`${inputClass} bg-slate-100 text-slate-700`} />
+                </Field>
 
-              <Field label="Received by" className="sm:col-span-2">
-                <input type="text" required value={paymentData.receivedBy} onChange={(event) => updatePaymentField('receivedBy', event.target.value)} className={inputClass} />
-              </Field>
+                <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3 sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs font-bold text-amber-950">Payment amount and VAT</p>
+                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                      <input type="checkbox" checked={paymentData.isVatExempt} onChange={(event) => updatePaymentField('isVatExempt', event.target.checked)} className="rounded border-slate-400 text-emerald-600 focus:ring-emerald-500" />
+                      VAT exempt
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field label="Amount received (₦)">
+                      <input type="number" required min="0.01" step="0.01" placeholder="0.00" value={paymentData.amount} onChange={(event) => updatePaymentField('amount', event.target.value)} className={inputClass} />
+                    </Field>
+                    <Field label="VAT calculation">
+                      <select disabled={paymentData.isVatExempt} value={paymentData.vatCalculationType} onChange={(event) => updatePaymentField('vatCalculationType', event.target.value)} className={`${inputClass} disabled:bg-slate-100`}>
+                        <option value="INCLUSIVE">Inclusive · within total</option>
+                        <option value="EXCLUSIVE">Exclusive · add 7.5%</option>
+                      </select>
+                    </Field>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 border-t border-amber-200 pt-2 text-xs font-bold text-slate-800">
+                    <p>Gross: ₦{calculatedTax.gross.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                    <p>VAT: ₦{calculatedTax.vat.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                    <p>Net: ₦{calculatedTax.net.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                  </div>
+                </div>
 
-              <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:col-span-2 sm:flex-row sm:justify-end">
-                <button type="button" onClick={() => setIsPaymentModalOpen(false)} className="rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-slate-200">Cancel</button>
-                <button type="submit" className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700">Post payment</button>
-              </div>
+                <Field label="Received by" className="sm:col-span-2">
+                  <input type="text" required value={paymentData.receivedBy} onChange={(event) => updatePaymentField('receivedBy', event.target.value)} className={inputClass} />
+                </Field>
+
+                <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:col-span-2 sm:flex-row sm:justify-end">
+                  <button type="button" onClick={() => setIsPaymentModalOpen(false)} className="rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-slate-200 disabled:cursor-wait disabled:opacity-60">Cancel</button>
+                  <button type="submit" disabled={isPaymentSaving} className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60">
+                    {isPaymentSaving ? 'Posting payment…' : 'Post payment'}
+                  </button>
+                </div>
+              </fieldset>
             </form>
           </section>
         </div>
