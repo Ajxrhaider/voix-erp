@@ -97,6 +97,32 @@ describe('notification center', () => {
     expect(await screen.findByText('Older unread alert')).toBeTruthy();
   });
 
+  it('marks only matching unread notifications as read when a search is active', async () => {
+    const authFetch = vi.fn(async (route) => {
+      if (route.startsWith('/api/auth/notifications/history')) {
+        return pageResponse([{
+          id: 41,
+          title: 'Router outage notice',
+          message: 'The router needs a check.',
+          type: 'System',
+          is_read: 0,
+          created_at: '2026-11-12 12:00:00'
+        }]);
+      }
+      return { ok: true, json: async () => ({ updated_count: 1 }) };
+    });
+    renderNotifications({ authFetch });
+
+    expect(await screen.findByText('Router outage notice')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Unread' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search notifications' }), { target: { value: 'router' } });
+    expect(await screen.findByRole('button', { name: 'Mark matching unread as read' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark matching unread as read' }));
+
+    await waitFor(() => expect(authFetch).toHaveBeenCalledWith('/api/auth/notifications/read-all?q=router', { method: 'PATCH' }));
+    expect(await screen.findByText('No notifications found')).toBeTruthy();
+  });
+
   it('offers retry after history errors and recovers without leaving the page', async () => {
     let historyCalls = 0;
     const authFetch = vi.fn(async (route) => {
