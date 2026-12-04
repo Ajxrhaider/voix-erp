@@ -93,6 +93,23 @@ describe('inventory field projection rendering', () => {
     expect(screen.queryByText(/₦/)).toBeNull();
   });
 
+  it('previews the expense ledger total and constrains new-stock currency inputs', () => {
+    const item = { id: 'INV-UI-PROCURE', item_name: 'Synthetic Procurement Item', qty: 4, is_low_stock: 0 };
+    renderInventory(['Accounting'], item);
+    fireEvent.click(screen.getByRole('button', { name: /Add Stock/ }));
+
+    const quantityInput = screen.getByLabelText('Quantity');
+    const unitCostInput = screen.getByLabelText('Cost/Unit (₦)');
+    expect(quantityInput.min).toBe('1');
+    expect(quantityInput.step).toBe('1');
+    expect(unitCostInput.min).toBe('0.01');
+    expect(unitCostInput.step).toBe('0.01');
+
+    fireEvent.change(quantityInput, { target: { value: '3' } });
+    fireEvent.change(unitCostInput, { target: { value: '12.34' } });
+    expect(screen.getByText('Total expense to post: ₦37.02')).toBeTruthy();
+  });
+
   it('renders cost and stock-threshold fields for inventory/finance viewers', () => {
     renderInventory(['Accounting'], {
       id: 'INV-UI-001',

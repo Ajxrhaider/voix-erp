@@ -1479,7 +1479,11 @@ test('inventory stock creation rejects unsafe quantities and alert thresholds', 
   const invalidStock = [
     { qty: true },
     { qty: Number.MAX_SAFE_INTEGER + 1 },
-    { qty: 1, min_alert_qty: Number.MAX_SAFE_INTEGER + 1 }
+    { qty: 1, min_alert_qty: Number.MAX_SAFE_INTEGER + 1 },
+    { unit_cost: 0 },
+    { unit_cost: '1.999' },
+    { unit_cost: '1e308' },
+    { qty: Number.MAX_SAFE_INTEGER, unit_cost: '2.00' }
   ];
   for (let index = 0; index < invalidStock.length; index += 1) {
     const response = await api('/api/inventory', {
@@ -1495,6 +1499,25 @@ test('inventory stock creation rejects unsafe quantities and alert thresholds', 
     assert.ok((await response.json()).message);
   }
   assert.equal(db.prepare("SELECT count(*) AS count FROM inventory WHERE item_name LIKE 'Unsafe Stock Quantity %'").get().count, 0);
+});
+
+test('inventory procurement records an exact kobo-based total in the expense ledger', async () => {
+  const response = await api('/api/inventory', {
+    method: 'POST',
+    body: { item_name: 'Synthetic Decimal Procurement', category: 'Cable', qty: 3, unit_cost: '12.34' }
+  });
+  assert.equal(response.status, 201);
+  const { id } = await response.json();
+  const stock = db.prepare('SELECT qty, unit_cost FROM inventory WHERE id = ?').get(id);
+  const expense = db.prepare(`
+    SELECT gross_amount, net_amount, category
+    FROM accounting_ledger WHERE reference_id = ?
+  `).get(id);
+  assert.equal(stock.qty, 3);
+  assert.equal(stock.unit_cost, 12.34);
+  assert.equal(expense.gross_amount, 37.02);
+  assert.equal(expense.net_amount, 37.02);
+  assert.equal(expense.category, 'Inventory Stock Procurement');
 });
 
 test('materials requisitions reject unsafe and malformed quantities before saving', async () => {
