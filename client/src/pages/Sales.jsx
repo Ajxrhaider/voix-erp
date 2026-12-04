@@ -20,6 +20,7 @@ export default function Sales() {
   const { confirm, notify } = useFeedback();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [updatingDealId, setUpdatingDealId] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState('all');
@@ -71,17 +72,19 @@ export default function Sales() {
   };
 
   const handleStageChange = async (id, newStage) => {
-    if (newStage === 'Closing/Won') {
-      const shouldCreateDeployment = await confirm({
-        title: 'Mark deal as won?',
-        message: 'This immediately creates a provisioning deployment for the customer.',
-        confirmLabel: 'Mark as won',
-        tone: 'primary'
-      });
-      if (!shouldCreateDeployment) return;
-    }
-    setErrorMessage('');
+    if (updatingDealId) return;
+    setUpdatingDealId(id);
     try {
+      if (newStage === 'Closing/Won') {
+        const shouldCreateDeployment = await confirm({
+          title: 'Mark deal as won?',
+          message: 'This immediately creates a provisioning deployment for the customer.',
+          confirmLabel: 'Mark as won',
+          tone: 'primary'
+        });
+        if (!shouldCreateDeployment) return;
+      }
+      setErrorMessage('');
       const response = await authFetch(`/api/sales/pipeline/${encodeURIComponent(id)}/stage`, { method: 'PATCH', body: JSON.stringify({ stage: newStage }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || 'The deal stage could not be changed.');
@@ -89,6 +92,8 @@ export default function Sales() {
       notify(newStage === 'Closing/Won' ? 'Deal marked won and deployment created.' : 'Deal stage updated.', { type: 'success' });
     } catch (error) {
       setErrorMessage(error.message || 'The deal stage could not be changed.');
+    } finally {
+      setUpdatingDealId('');
     }
   };
 
@@ -189,7 +194,8 @@ export default function Sales() {
                   <select
                     aria-label={`Change stage for ${sale.customer_name || sale.id}`}
                     value={sale.stage} 
-                    disabled={sale.stage === 'Closing/Won' || sale.stage === 'Lost'}
+                    disabled={Boolean(updatingDealId) || sale.stage === 'Closing/Won' || sale.stage === 'Lost'}
+                    aria-busy={updatingDealId === sale.id}
                     onChange={(e) => handleStageChange(sale.id, e.target.value)} 
                     className="w-full border border-slate-300 p-1.5 sm:p-1 rounded text-xs font-bold bg-white text-slate-900 cursor-pointer disabled:bg-slate-100 disabled:text-slate-500"
                   >

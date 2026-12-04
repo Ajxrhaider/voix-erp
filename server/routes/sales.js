@@ -168,7 +168,8 @@ router.post('/pipeline', authenticateToken, requireRoles(['Sales', 'Management',
 });
 
 router.patch('/pipeline/:id/stage', authenticateToken, requireRoles(['Sales', 'Management', 'GM', 'Dev']), (req, res) => {
-  const { stage } = req.body;
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  const { stage } = body;
   if (!SALES_STAGES.includes(stage)) {
     return res.status(400).json({ message: 'Select a valid sales stage.' });
   }
