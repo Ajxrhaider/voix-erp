@@ -228,6 +228,71 @@ test('company-wide ledger access is finance-role gated while sales receives only
   assert.equal(deniedSummary.status, 403);
 });
 
+test('manual ledger posting validates accounting inputs and rejects duplicate invoice references', async () => {
+  const entry = {
+    entry_date: '2026-07-14',
+    inv_no: 'LEDGER-VALIDATION-001',
+    customer_name: 'Synthetic Manual Ledger Customer',
+    customer_type: 'FTTH',
+    type: 'Income',
+    category: 'Monthly Bandwidth Subscription',
+    description: 'Synthetic monthly subscription',
+    gross_amount: 107.5,
+    is_vat_exempt: 0,
+    vat_rate: 7.5,
+    vat_amount: 7.5,
+    net_amount: 100,
+    payment_mode: 'Bank Transfer',
+    duration_months: 1,
+    next_due_date: '2026-08-14',
+    received_by: 'Synthetic Finance Operator'
+  };
+  const invalidEntries = [
+    { entry_date: '2026-02-30' },
+    { gross_amount: -1 },
+    { gross_amount: '90071992547410' },
+    { vat_amount: -0.01 },
+    { net_amount: 'Infinity' },
+    { net_amount: 99 },
+    { is_vat_exempt: 'false' },
+    { duration_months: 121 },
+    { next_due_date: '2026-02-30' },
+    { customer_name: '' },
+    { description: '' }
+  ];
+
+  for (const invalidFields of invalidEntries) {
+    const response = await api('/api/accounting/ledger', {
+      method: 'POST',
+      authToken: managerToken,
+      body: { ...entry, ...invalidFields }
+    });
+    assert.equal(response.status, 400, `invalid fields rejected: ${JSON.stringify(invalidFields)}`);
+  }
+  const invalidBody = await api('/api/accounting/ledger', {
+    method: 'POST', authToken: managerToken, body: null
+  });
+  assert.equal(invalidBody.status, 400);
+
+  const posted = await api('/api/accounting/ledger', {
+    method: 'POST', authToken: managerToken, body: entry
+  });
+  assert.equal(posted.status, 201);
+  const { id } = await posted.json();
+  const stored = db.prepare('SELECT gross_amount, vat_amount, net_amount, inv_no FROM accounting_ledger WHERE id = ?').get(id);
+  assert.deepEqual(stored, {
+    gross_amount: 107.5,
+    vat_amount: 7.5,
+    net_amount: 100,
+    inv_no: 'LEDGER-VALIDATION-001'
+  });
+
+  const duplicate = await api('/api/accounting/ledger', {
+    method: 'POST', authToken: managerToken, body: entry
+  });
+  assert.equal(duplicate.status, 409);
+});
+
 test('NIN collection requires consent, encrypts the value, and exposes only a masked status', async () => {
   const syntheticNin = `9${randomInt(0, 1_000_000_000).toString().padStart(10, '0')}`;
   const maskedNin = `*******${syntheticNin.slice(-4)}`;
