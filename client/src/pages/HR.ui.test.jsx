@@ -34,6 +34,8 @@ describe('HR role assignment safeguards', () => {
     expect(screen.queryByLabelText('Dev')).toBeNull();
     expect(screen.queryByLabelText('Admin')).toBeNull();
     expect(screen.getByLabelText('Fiber')).toBeTruthy();
+    expect(screen.getByLabelText('Password').minLength).toBe(12);
+    expect(screen.getByLabelText('Password').autocomplete).toBe('new-password');
 
     cleanup();
     renderHr(['Management']);

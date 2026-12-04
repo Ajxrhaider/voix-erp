@@ -7,6 +7,7 @@ import Login from './Login.jsx';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function renderLogin(login = vi.fn()) {
@@ -79,5 +80,19 @@ describe('sign-in flow', () => {
 
     expect((await screen.findByRole('alert')).textContent)
       .toContain('Unable to reach the Voix ERP API.');
+  });
+
+  it('reports a stalled API request as a timeout instead of leaving sign-in pending', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn((_url, init) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+    })));
+    renderLogin();
+    fillCredentials();
+    fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form'));
+
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(screen.getByRole('alert').textContent).toContain('API request timed out.');
+    expect(screen.getByRole('button', { name: 'Sign In' }).disabled).toBe(false);
   });
 });

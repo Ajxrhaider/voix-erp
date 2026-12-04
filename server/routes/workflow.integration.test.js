@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import express from 'express';
+import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -120,6 +121,88 @@ test('auth sessions renew on activity and expire or revoke after ten minutes of 
   assert.ok(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(secondSessionId).revoked_at);
 });
 
+test('password changes validate bcrypt-safe inputs, keep the current session, revoke others, and audit without secrets', async () => {
+  const userId = 'EMP-PASSWORD-CHANGE-001';
+  const username = 'password-change-fixture';
+  const currentPassword = 'Old.password-123';
+  const nextPassword = 'New.password-456';
+  const storedHash = await bcrypt.hash(currentPassword, 10);
+  db.prepare(`
+    INSERT INTO users (id, username, password, fullname, roles, department, is_active)
+    VALUES (?, ?, ?, ?, ?, ?, 1)
+  `).run(userId, username, storedHash, 'Synthetic Password Change User', JSON.stringify(['HR']), 'Human Resources');
+
+  const currentToken = createTestToken({ id: userId, username, roles: ['HR'], fullname: 'Synthetic Password Change User' });
+  const otherToken = createTestToken({ id: userId, username, roles: ['HR'], fullname: 'Synthetic Password Change User' });
+  const currentSessionId = jwt.verify(currentToken, process.env.JWT_SECRET).sid;
+  const otherSessionId = jwt.verify(otherToken, process.env.JWT_SECRET).sid;
+
+  for (const candidate of ['short', '😀'.repeat(19), currentPassword]) {
+    const invalidPasswordChange = await api('/api/auth/change-password', {
+      method: 'POST', authToken: currentToken,
+      body: { currentPassword, newPassword: candidate }
+    });
+    assert.equal(invalidPasswordChange.status, 400);
+  }
+  const invalidCurrentPassword = await api('/api/auth/change-password', {
+    method: 'POST', authToken: currentToken,
+    body: { currentPassword: 'incorrect-current-password', newPassword: nextPassword }
+  });
+  assert.equal(invalidCurrentPassword.status, 403);
+  assert.equal(db.prepare('SELECT password FROM users WHERE id = ?').get(userId).password, storedHash);
+  assert.equal(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(currentSessionId).revoked_at, null);
+  assert.equal(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(otherSessionId).revoked_at, null);
+
+  const passwordChange = await api('/api/auth/change-password', {
+    method: 'POST', authToken: currentToken,
+    body: { currentPassword, newPassword: nextPassword }
+  });
+  assert.equal(passwordChange.status, 200);
+  assert.equal((await passwordChange.json()).otherSessionsRevoked, 1);
+
+  const changedHash = db.prepare('SELECT password FROM users WHERE id = ?').get(userId).password;
+  assert.notEqual(changedHash, storedHash);
+  assert.equal(await bcrypt.compare(nextPassword, changedHash), true);
+  assert.equal(await bcrypt.compare(currentPassword, changedHash), false);
+  assert.equal(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(currentSessionId).revoked_at, null);
+  assert.ok(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(otherSessionId).revoked_at);
+  assert.equal((await api('/api/auth/activity', { method: 'POST', authToken: currentToken })).status, 200);
+  assert.equal((await api('/api/auth/activity', { method: 'POST', authToken: otherToken })).status, 401);
+
+  const audit = db.prepare(`
+    SELECT action, old_value_json, new_value_json
+    FROM audit_logs WHERE entity_type = 'user_security' AND entity_id = ?
+    ORDER BY id DESC LIMIT 1
+  `).get(userId);
+  assert.equal(audit.action, 'password_changed');
+  assert.deepEqual(JSON.parse(audit.new_value_json), { otherSessionsRevoked: 1 });
+  assert.doesNotMatch(JSON.stringify(audit), /Old\\.password|New\\.password/);
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const rejectedPasswordChange = await api('/api/auth/change-password', {
+      method: 'POST', authToken: currentToken,
+      body: { currentPassword: 'incorrect-current-password', newPassword: 'Another.password-789' }
+    });
+    assert.equal(rejectedPasswordChange.status, 403);
+  }
+  const limitedPasswordChange = await api('/api/auth/change-password', {
+    method: 'POST', authToken: currentToken,
+    body: { currentPassword: 'incorrect-current-password', newPassword: 'Another.password-789' }
+  });
+  assert.equal(limitedPasswordChange.status, 429);
+  assert.equal((await limitedPasswordChange.json()).message, 'Too many password-change attempts. Try again shortly.');
+  assert.ok(Number(limitedPasswordChange.headers.get('retry-after')) > 0);
+
+  const oldPasswordLogin = await api('/api/auth/login', {
+    method: 'POST', authToken: '', body: { username, password: currentPassword }
+  });
+  assert.equal(oldPasswordLogin.status, 401);
+  const newPasswordLogin = await api('/api/auth/login', {
+    method: 'POST', authToken: '', body: { username, password: nextPassword }
+  });
+  assert.equal(newPasswordLogin.status, 200);
+});
+
 test('staff directory exposes private contact fields only to HR and management roles', async () => {
   const staffId = 'EMP-STAFF-LOOKUP-001';
   db.prepare(`
@@ -186,6 +269,13 @@ test('changing staff roles revokes active sessions and refreshes role-scoped cli
   });
   assert.equal(emptyRoleUpdate.status, 400);
   assert.deepEqual(JSON.parse(db.prepare('SELECT roles FROM users WHERE id = ?').get(staffId).roles), ['Customer Service']);
+  const weakPasswordStaffCreate = await api('/api/auth/staff', {
+    method: 'POST',
+    body: { username: 'weak-password-staff', password: 'too-short', fullname: 'Synthetic Weak Password', roles: ['Sales'] }
+  });
+  assert.equal(weakPasswordStaffCreate.status, 400);
+  assert.equal(db.prepare('SELECT id FROM users WHERE username = ?').get('weak-password-staff'), undefined);
+
   const invalidStaffCreate = await api('/api/auth/staff', {
     method: 'POST',
     body: { username: 'invalid-role-staff', password: 'synthetic-password', fullname: 'Synthetic Invalid Role', roles: ['Unrecognized Role'] }

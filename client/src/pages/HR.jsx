@@ -165,7 +165,24 @@ export default function HR() {
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Full Name</label><input type="text" required placeholder="Full Name" onChange={e => setFormData({...formData, fullname: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Username</label><input type="text" required placeholder="Username" onChange={e => setFormData({...formData, username: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Email Address</label><input type="email" placeholder="Email Address" onChange={e => setFormData({...formData, email: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Password</label><input type="password" required placeholder="Password" onChange={e => setFormData({...formData, password: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div>
+                <label htmlFor="hr-new-staff-password" className="text-[10px] font-bold block mb-1 text-slate-900">Password</label>
+                <input
+                  id="hr-new-staff-password"
+                  name="password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  required
+                  placeholder="Password"
+                  aria-describedby="hr-new-staff-password-help"
+                  onChange={e => setFormData({ ...formData, password: e.target.value })}
+                  className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400"
+                />
+                <p id="hr-new-staff-password-help" className="mt-1 text-xs leading-5 text-slate-600">
+                  Use at least 12 characters; the password must fit bcrypt’s 72-byte limit.
+                </p>
+              </div>
               
               <div className="pt-2">
                 <label className="text-[11px] sm:text-xs font-bold text-slate-900 block mb-2">Assign Operational Roles</label>

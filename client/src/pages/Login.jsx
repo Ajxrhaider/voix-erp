@@ -2,6 +2,7 @@ import React, { useEffect, useState, useContext } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { AppContext } from '../context/AppContext';
 import { apiUrl } from '../utils/api';
+import { fetchWithTimeout } from '../utils/fetchWithTimeout.js';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -28,12 +29,13 @@ export default function Login() {
     try {
       let response;
       try {
-        response = await fetch(apiUrl('/api/auth/login'), {
+        response = await fetchWithTimeout(apiUrl('/api/auth/login'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username, password })
         });
-      } catch {
+      } catch (requestError) {
+        if (requestError?.name === 'TimeoutError') throw requestError;
         throw new Error('Unable to reach the Voix ERP API. Check your connection and try again.');
       }
       const data = await response.json().catch(() => ({}));

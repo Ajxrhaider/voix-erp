@@ -1,6 +1,7 @@
 import React, { createContext, useState, useEffect, useCallback, useRef } from 'react';
 import { io } from 'socket.io-client';
 import { SOCKET_ENDPOINT, apiUrl } from '../utils/api';
+import { fetchWithTimeout } from '../utils/fetchWithTimeout.js';
 import {
   getSessionTimeRemaining,
   isSessionIdle,
@@ -180,7 +181,8 @@ export function AppProvider({ children }) {
       headers.set('Content-Type', 'application/json');
     }
 
-    const response = await fetch(apiUrl(route), { ...config, headers });
+    const { timeoutMs, ...requestConfig } = config || {};
+    const response = await fetchWithTimeout(apiUrl(route), { ...requestConfig, headers }, timeoutMs);
     if (response.status === 401 && requestToken && tokenRef.current === requestToken) logout();
     return response;
   }, [logout]);
@@ -343,7 +345,7 @@ export function AppProvider({ children }) {
       if (!activityToken) return;
 
       activitySyncInFlightRef.current = true;
-      void fetch(apiUrl('/api/auth/activity'), {
+      void fetchWithTimeout(apiUrl('/api/auth/activity'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${activityToken}` }
       }).then((response) => {
