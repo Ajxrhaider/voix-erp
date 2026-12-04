@@ -8,6 +8,7 @@ import { writeAuditLog } from '../services/auditLog.js';
 import { createLoginRateLimiter, loginRateLimiter } from '../middleware/loginRateLimit.js';
 import { emitSessionRevoked } from '../middleware/socketAuthentication.js';
 import { validateNewPassword } from '../utils/passwordPolicy.js';
+import { parseJsonStringArray } from '../../shared/safeJson.js';
 
 const router = express.Router();
 const SESSION_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -22,13 +23,7 @@ const PRIVILEGED_STAFF_ROLES = new Set(['GM', 'Management', 'Dev', 'Admin']);
 const STAFF_ROLE_ADMINISTRATORS = new Set(['GM', 'Management', 'Dev']);
 
 function rolesForUser(user) {
-  if (Array.isArray(user?.roles)) return user.roles;
-  try {
-    const roles = JSON.parse(user?.roles || '[]');
-    return Array.isArray(roles) ? roles : [];
-  } catch {
-    return [];
-  }
+  return parseJsonStringArray(user?.roles);
 }
 
 function canManagePrivilegedStaffRoles(user) {
@@ -115,20 +110,16 @@ export const authenticateToken = (req, res, next) => {
 
 export const requireRoles = (allowedRoles = []) => {
   return (req, res, next) => {
-    try {
-      const userRoles = Array.isArray(req.user.roles) ? req.user.roles : JSON.parse(req.user.roles || '[]');
-      
-      // GM, Management, AND Dev have master override access
-      const hasAccess = userRoles.some(role => allowedRoles.includes(role)) 
-                        || userRoles.includes('Management') 
-                        || userRoles.includes('GM')
-                        || userRoles.includes('Dev');
-                        
-      if (!hasAccess) return res.status(403).json({ message: 'Access denied. Insufficient administrative privileges.' });
-      next();
-    } catch (err) {
-      return res.status(403).json({ message: 'Role authorization failure.' });
-    }
+    const userRoles = parseJsonStringArray(req.user?.roles);
+
+    // GM, Management, AND Dev have master override access
+    const hasAccess = userRoles.some(role => allowedRoles.includes(role))
+      || userRoles.includes('Management')
+      || userRoles.includes('GM')
+      || userRoles.includes('Dev');
+
+    if (!hasAccess) return res.status(403).json({ message: 'Access denied. Insufficient administrative privileges.' });
+    next();
   };
 };
 
@@ -150,7 +141,10 @@ router.post('/login', loginRateLimiter.middleware, async (req, res, next) => {
     if (!user || !passwordMatches) return res.status(401).json({ message: 'Invalid credentials' });
     if (!user.is_active) return res.status(403).json({ message: 'Profile is deactivated. Contact HR.' });
 
-    const rolesArray = JSON.parse(user.roles || '[]');
+    const rolesArray = parseJsonStringArray(user.roles);
+    if (rolesArray.length === 0) {
+      return res.status(403).json({ message: 'Profile roles are not configured correctly. Contact an administrator.' });
+    }
     const sessionId = generateId('auth_session', 'SES');
     const now = Date.now();
     db.prepare('DELETE FROM user_sessions WHERE revoked_at IS NOT NULL OR last_activity_ms < ?')
@@ -194,7 +188,7 @@ router.post('/logout', authenticateToken, (req, res) => {
 });
 
 router.get('/staff', authenticateToken, requireRoles(CAN_LOOKUP_STAFF), (req, res) => {
-  const userRoles = Array.isArray(req.user.roles) ? req.user.roles : JSON.parse(req.user.roles || '[]');
+  const userRoles = parseJsonStringArray(req.user.roles);
   const canViewPrivateDirectoryFields = userRoles.some((role) => CAN_VIEW_STAFF_DIRECTORY.includes(role));
   const staff = canViewPrivateDirectoryFields
     ? db.prepare(`
@@ -206,7 +200,7 @@ router.get('/staff', authenticateToken, requireRoles(CAN_LOOKUP_STAFF), (req, re
       FROM users ORDER BY id ASC
     `).all();
   res.setHeader('Cache-Control', 'private, no-store');
-  res.json(staff.map((person) => ({ ...person, roles: JSON.parse(person.roles || '[]') })));
+  res.json(staff.map((person) => ({ ...person, roles: parseJsonStringArray(person.roles) })));
 });
 
 router.post('/staff', authenticateToken, requireRoles(['GM', 'HR', 'Management']), async (req, res, next) => {
@@ -251,16 +245,9 @@ router.patch('/staff/:id/role', authenticateToken, requireRoles(['GM', 'HR', 'Ma
     const target = db.prepare('SELECT id, roles FROM users WHERE id = ?').get(req.params.id);
     if (!target) return { notFound: true };
 
-    let currentRoles = [];
-    try {
-      const parsed = JSON.parse(target.roles || '[]');
-      if (Array.isArray(parsed)) currentRoles = parsed
-        .filter((role) => typeof role === 'string')
-        .map((role) => role.trim())
-        .filter(Boolean);
-    } catch {
-      currentRoles = [];
-    }
+    const currentRoles = parseJsonStringArray(target.roles)
+      .map((role) => role.trim())
+      .filter(Boolean);
     if (!mayManagePrivilegedRoles
       && [...currentRoles, ...nextRoles].some((role) => PRIVILEGED_STAFF_ROLES.has(role))) {
       return { forbidden: true };

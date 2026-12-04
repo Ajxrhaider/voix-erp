@@ -7,9 +7,13 @@ import CustomerService from './CustomerService.jsx';
 
 afterEach(() => cleanup());
 
-function renderCustomerService(roles, tickets = []) {
+function renderCustomerService(roles, tickets = [], reports = []) {
   const roleSet = roles;
-  const authFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => [] }));
+  const authFetch = vi.fn(async (pathname) => ({
+    ok: true,
+    status: 200,
+    json: async () => pathname === '/api/tickets/cc-reports' ? reports : []
+  }));
   const contextValue = {
     tickets,
     customers: [],
@@ -47,6 +51,29 @@ describe('Customer Care report archive access', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Report Archives' }));
     await waitFor(() => expect(authFetch).toHaveBeenCalledWith('/api/tickets/cc-reports'));
     expect(authFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the archived report list and opens malformed legacy JSON with safe defaults', async () => {
+    renderCustomerService(['Customer Service'], [], [{
+      id: 'CC-UI-MALFORMED',
+      report_date: '2026-11-13',
+      fullname: 'Synthetic Support User',
+      channels_json: '{broken',
+      interaction_log: '{broken',
+      ticketing_json: '{"new":{"value":3},"resolved":"not-a-number"}',
+      financial_json: '{"received":[],"value":"not-a-number"}',
+      social_json: '{"posts":{},"platforms":{"unexpected":"object"}}',
+      summary_json: '{}'
+    }]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Report Archives' }));
+    fireEvent.click(await screen.findByRole('button', {
+      name: 'View report for Synthetic Support User on 2026-11-13'
+    }));
+
+    expect(screen.getByText('No individual interactions logged.')).toBeTruthy();
+    expect(screen.getByText('New Tickets Raised:').parentElement.textContent).toContain('0');
+    expect(screen.getByText('Total Payments Received:').parentElement.textContent).toContain('0');
   });
 
   it('keeps ticket closure at Closed for Customer Service while management can resolve tickets', () => {

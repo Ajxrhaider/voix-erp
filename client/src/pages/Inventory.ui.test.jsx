@@ -7,10 +7,10 @@ import Inventory from './Inventory.jsx';
 
 afterEach(() => cleanup());
 
-function renderInventory(roles, item) {
+function renderInventory(roles, item, requisitions = []) {
   const contextValue = {
     inventory: [item],
-    requisitions: [],
+    requisitions,
     authFetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
     refreshSystemData: async () => {},
     hasRole: (allowedRoles = []) => roles.some((role) => [
@@ -52,5 +52,19 @@ describe('inventory field projection rendering', () => {
     expect(screen.getByText('Passive Fiber')).toBeTruthy();
     expect(screen.getByText('₦5,400')).toBeTruthy();
     expect(screen.getByText('HEALTHY')).toBeTruthy();
+  });
+
+  it('keeps the pending-issuance card usable when legacy material JSON is malformed', () => {
+    renderInventory(['Inventory'], { id: 'INV-UI-001', item_name: 'Synthetic Drop Cable', qty: 12 }, [{
+      id: 'REQ-UI-MALFORMED',
+      type: 'Materials',
+      approval_stage: 'Pending Inventory',
+      purpose: 'Malformed legacy allocation',
+      materials_list: '{broken'
+    }]);
+
+    expect(screen.getByText('Pending Material Issuances')).toBeTruthy();
+    expect(screen.getByText('Malformed legacy allocation')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Issue Materials' })).toBeTruthy();
   });
 });

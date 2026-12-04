@@ -3,6 +3,7 @@ import { AppContext } from '../context/AppContext';
 import { getLocalIsoDate } from '../utils/billingDates.js';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { Users, FileText, UserPlus, SplitSquareHorizontal } from 'lucide-react';
+import { parseJsonObjectArray, parseJsonStringArray } from '../../../shared/safeJson.js';
 
 const FIBER_REPORT_VIEW_ROLES = ['NOC', 'Fiber', 'HOD Fiber'];
 
@@ -29,12 +30,11 @@ export default function Fiber() {
   const fiberStaff = staff.filter(s => (s.roles || []).includes('Fiber') || (s.roles || []).includes('HOD Fiber'));
   const canViewFiberReports = hasRole(FIBER_REPORT_VIEW_ROLES);
   const selectedReportWorkOrder = workOrders.find(order => order.id === reportData.work_order_id);
-  let assignedMaterialIds = new Set();
-  try {
-    assignedMaterialIds = new Set(JSON.parse(selectedReportWorkOrder?.assigned_materials || '[]').map(item => item.itemId).filter(Boolean));
-  } catch {
-    assignedMaterialIds = new Set();
-  }
+  const assignedMaterialIds = new Set(
+    parseJsonObjectArray(selectedReportWorkOrder?.assigned_materials)
+      .map(item => item.itemId)
+      .filter(Boolean)
+  );
   const issuedInventoryItems = inventory.filter(item => assignedMaterialIds.has(item.id));
 
   useEffect(() => {
@@ -107,15 +107,14 @@ export default function Fiber() {
     }
 
     const assignedMaterials = workOrders.find(order => order.id === reportData.work_order_id)?.assigned_materials || '[]';
-    let issuedQuantity = 0;
-    try {
-      issuedQuantity = JSON.parse(assignedMaterials)
-        .filter(item => item.itemId === inventoryItem.id)
-        .reduce((total, item) => total + Number(item.qty || 0), 0);
-    } catch {
+    const parsedAssignedMaterials = parseJsonObjectArray(assignedMaterials, null);
+    if (!parsedAssignedMaterials) {
       setErrorMessage('The linked work order has invalid issued-material data.');
       return;
     }
+    const issuedQuantity = parsedAssignedMaterials
+      .filter(item => item.itemId === inventoryItem.id)
+      .reduce((total, item) => total + Number(item.qty || 0), 0);
     const alreadyListed = reportData.leftover_materials
       .filter(item => item.itemId === inventoryItem.id)
       .reduce((total, item) => total + Number(item.qty || 0), 0);
@@ -196,7 +195,7 @@ export default function Fiber() {
                   <p className="text-[10px] sm:text-xs font-bold text-slate-600 uppercase mb-2">Team Roster</p>
                   <p className="text-sm font-bold text-blue-700">⭐ {staff.find(s => s.id === t.leader_id)?.fullname || t.leader_id} (Lead)</p>
                   <div className="erp-readable-list text-xs sm:text-sm text-slate-700 mt-2 space-y-1">
-                    {JSON.parse(t.member_ids || '[]').map(mId => <p key={mId}>• {staff.find(s => s.id === mId)?.fullname || mId}</p>)}
+                    {parseJsonStringArray(t.member_ids).map(mId => <p key={mId}>• {staff.find(s => s.id === mId)?.fullname || mId}</p>)}
                   </div>
                 </div>
               </div>
@@ -287,7 +286,7 @@ export default function Fiber() {
                <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Members to Detach</label>
                <p className="text-[9px] text-slate-500 mb-1 leading-tight">Hold Ctrl (Windows) or Cmd (Mac) to select multiple members.</p>
                <select multiple required onChange={e => setTeamData({...teamData, member_ids: Array.from(e.target.selectedOptions, option => option.value)})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 h-24">
-                 {JSON.parse(splittingTeam.member_ids || '[]').map(mId => (
+                 {parseJsonStringArray(splittingTeam.member_ids).map(mId => (
                    <option key={mId} value={mId}>{staff.find(s => s.id === mId)?.fullname || mId}</option>
                  ))}
                </select>

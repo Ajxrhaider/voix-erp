@@ -1,4 +1,5 @@
 import db from '../db.js';
+import { parseJson } from '../../shared/safeJson.js';
 
 export function writeAuditLog({ actorUserId = null, actorLabel = 'System', entityType, entityId, action, oldValue = null, newValue = null }) {
   if (!entityType || entityId === null || entityId === undefined || !action) {
@@ -34,7 +35,7 @@ export function listAuditLogs({ entityType = null, entityId = null, limit = 100 
     ORDER BY id DESC LIMIT ?
   `).all(...values, count).map((entry) => ({
     ...entry,
-    old_value: entry.old_value_json ? JSON.parse(entry.old_value_json) : null,
-    new_value: entry.new_value_json ? JSON.parse(entry.new_value_json) : null
+    old_value: parseJson(entry.old_value_json, null),
+    new_value: parseJson(entry.new_value_json, null)
   }));
 }

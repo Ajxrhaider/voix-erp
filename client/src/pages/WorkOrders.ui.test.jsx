@@ -7,7 +7,7 @@ import WorkOrders from './WorkOrders.jsx';
 
 afterEach(() => cleanup());
 
-function renderWorkOrders(roles) {
+function renderWorkOrders(roles, assignedMaterials = '[]') {
   const contextValue = {
     workOrders: [{
       id: 'WO-UI-001',
@@ -15,7 +15,7 @@ function renderWorkOrders(roles) {
       team_id: 'TEAM-UI-001',
       objective: 'Synthetic fiber repair',
       location: 'Ikeja, Lagos',
-      assigned_materials: '[]',
+      assigned_materials: assignedMaterials,
       status: 'Assigned'
     }],
     inventory: [],
@@ -47,6 +47,13 @@ describe('work-order completion controls', () => {
   it('shows completion controls to field operations roles', () => {
     renderWorkOrders(['Fiber']);
 
+    expect(screen.getByRole('button', { name: /Mark Fulfilled/ })).toBeTruthy();
+  });
+
+  it('renders work orders with malformed legacy allocations without crashing', () => {
+    renderWorkOrders(['Fiber'], '{broken');
+
+    expect(screen.getByText('Synthetic fiber repair')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Mark Fulfilled/ })).toBeTruthy();
   });
 });
