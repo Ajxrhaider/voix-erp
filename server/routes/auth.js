@@ -365,17 +365,38 @@ router.get('/notifications/history', authenticateToken, (req, res) => {
 });
 
 router.patch('/notifications/:id/read', authenticateToken, (req, res) => {
+  const financialNotificationFilter = canViewCustomerPaymentNotifications(req.user.roles)
+    ? ''
+    : "AND lower(type) NOT IN ('payment', 'payment due')";
   const result = db.prepare(`
     UPDATE notifications SET is_read = 1
-    WHERE id = ? AND user_id = ?
+    WHERE id = ? AND user_id = ? ${financialNotificationFilter}
   `).run(req.params.id, req.user.id);
   if (result.changes === 0) return res.status(404).json({ message: 'Notification not found.' });
   res.json({ message: 'Notification marked as read.' });
 });
 
 router.patch('/notifications/read-all', authenticateToken, (req, res) => {
-  db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0').run(req.user.id);
-  res.json({ message: 'Notifications marked as read.' });
+  const rawQuery = req.query.q === undefined ? '' : req.query.q;
+  if (typeof rawQuery !== 'string' || rawQuery.length > 100) {
+    return res.status(400).json({ message: 'Notification search must be a text value of at most 100 characters.' });
+  }
+
+  const filters = ['user_id = ?', 'is_read = 0'];
+  const values = [req.user.id];
+  if (!canViewCustomerPaymentNotifications(req.user.roles)) {
+    filters.push("lower(type) NOT IN ('payment', 'payment due')");
+  }
+  const search = rawQuery.trim();
+  if (search) {
+    filters.push("instr(lower(coalesce(title, '') || ' ' || coalesce(message, '')), lower(?)) > 0");
+    values.push(search);
+  }
+  const result = db.prepare(`
+    UPDATE notifications SET is_read = 1
+    WHERE ${filters.join(' AND ')}
+  `).run(...values);
+  res.json({ message: 'Notifications marked as read.', updated_count: result.changes });
 });
 
 router.patch('/profile', authenticateToken, (req, res, next) => {

@@ -501,6 +501,7 @@ test('notification history is searchable, paginated, private, and role-projected
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const ownIds = [];
+  const salesNotificationIds = {};
   try {
     ownIds.push(Number(insertNotification.run(
       'EMP-000', 'history-own-old-unread', 'PRIVATE-REF-OLD-UNREAD', 'Old unread system update', 'Older private text.', 'System', 0, '2026-11-10 10:00:00'
@@ -512,9 +513,18 @@ test('notification history is searchable, paginated, private, and role-projected
       'EMP-000', 'history-own-new-unread', 'PRIVATE-REF-NEW', 'Newest system update', 'Latest private text.', 'System', 0, '2026-11-12 10:00:00'
     ).lastInsertRowid));
     insertNotification.run(otherId, 'history-other', 'OTHER-PRIVATE-REF', 'Other account update', 'Must remain private.', 'System', 0, '2026-11-13 10:00:00');
-    insertNotification.run(salesId, 'history-sales-system', 'SALES-REF-SYSTEM', 'Sales system update', 'Visible sales alert.', 'System', 0, '2026-11-13 10:01:00');
-    insertNotification.run(salesId, 'history-sales-payment', 'SALES-REF-PAYMENT', 'Hidden payment alert', 'Sensitive finance notice.', 'Payment', 0, '2026-11-13 10:02:00');
-    insertNotification.run(salesId, 'history-sales-due', 'SALES-REF-DUE', 'Hidden due alert', 'Sensitive due notice.', 'Payment Due', 0, '2026-11-13 10:03:00');
+    salesNotificationIds.visible = Number(insertNotification.run(
+      salesId, 'history-sales-system', 'SALES-REF-SYSTEM', 'Sales system update', 'Visible sales alert.', 'System', 0, '2026-11-13 10:01:00'
+    ).lastInsertRowid);
+    salesNotificationIds.other = Number(insertNotification.run(
+      salesId, 'history-sales-other', 'SALES-REF-OTHER', 'Another system alert', 'Different visible notice.', 'System', 0, '2026-11-13 10:01:30'
+    ).lastInsertRowid);
+    salesNotificationIds.payment = Number(insertNotification.run(
+      salesId, 'history-sales-payment', 'SALES-REF-PAYMENT', 'Hidden payment alert', 'Sensitive finance notice.', 'Payment', 0, '2026-11-13 10:02:00'
+    ).lastInsertRowid);
+    salesNotificationIds.due = Number(insertNotification.run(
+      salesId, 'history-sales-due', 'SALES-REF-DUE', 'Hidden due alert', 'Sensitive due notice.', 'Payment Due', 0, '2026-11-13 10:03:00'
+    ).lastInsertRowid);
 
     const firstResponse = await api('/api/auth/notifications/history?view=all&limit=2');
     assert.equal(firstResponse.status, 200);
@@ -546,7 +556,34 @@ test('notification history is searchable, paginated, private, and role-projected
 
     const salesResponse = await api('/api/auth/notifications/history?view=all&limit=10', { authToken: salesToken });
     const salesHistory = await salesResponse.json();
-    assert.deepEqual(salesHistory.entries.map(({ title }) => title), ['Sales system update']);
+    assert.deepEqual(salesHistory.entries.map(({ title }) => title), ['Another system alert', 'Sales system update']);
+
+    const filteredReadResponse = await api('/api/auth/notifications/read-all?q=sales', { method: 'PATCH', authToken: salesToken });
+    assert.equal(filteredReadResponse.status, 200);
+    assert.equal((await filteredReadResponse.json()).updated_count, 1);
+    assert.equal(db.prepare('SELECT is_read FROM notifications WHERE id = ?').get(salesNotificationIds.visible).is_read, 1,
+      'the matching visible alert is marked read');
+    assert.equal(db.prepare('SELECT is_read FROM notifications WHERE id = ?').get(salesNotificationIds.other).is_read, 0,
+      'a nonmatching visible alert remains unread');
+
+    const hiddenReadResponse = await api(`/api/auth/notifications/${salesNotificationIds.payment}/read`, {
+      method: 'PATCH', authToken: salesToken
+    });
+    assert.equal(hiddenReadResponse.status, 404, 'roles without financial access cannot mutate hidden payment alerts');
+    assert.equal(db.prepare('SELECT is_read FROM notifications WHERE id = ?').get(salesNotificationIds.payment).is_read, 0);
+
+    const allVisibleReadResponse = await api('/api/auth/notifications/read-all', { method: 'PATCH', authToken: salesToken });
+    assert.equal((await allVisibleReadResponse.json()).updated_count, 1);
+    assert.equal(db.prepare('SELECT is_read FROM notifications WHERE id = ?').get(salesNotificationIds.other).is_read, 1);
+    assert.equal(db.prepare('SELECT is_read FROM notifications WHERE id = ?').get(salesNotificationIds.due).is_read, 0,
+      'bulk read preserves payment-due alerts hidden from the current role');
+    assert.equal(db.prepare('SELECT is_read FROM notifications WHERE id = ?').get(salesNotificationIds.payment).is_read, 0,
+      'bulk read also preserves payment alerts hidden from the current role');
+
+    const invalidBulkRead = await api(`/api/auth/notifications/read-all?q=${'x'.repeat(101)}`, {
+      method: 'PATCH', authToken: salesToken
+    });
+    assert.equal(invalidBulkRead.status, 400, 'bulk search validation matches history search validation');
 
     for (const invalidQuery of [
       'view=archived', 'limit=0', 'limit=101', 'cursor=0', 'cursor=not-a-number', `q=${'x'.repeat(101)}`

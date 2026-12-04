@@ -144,7 +144,10 @@ export default function Notifications() {
     cancelHistoryRequest();
     setMarkingAll(true);
     try {
-      const response = await authFetch('/api/auth/notifications/read-all', { method: 'PATCH' });
+      const params = new URLSearchParams();
+      if (query) params.set('q', query);
+      const queryString = params.toString();
+      const response = await authFetch(`/api/auth/notifications/read-all${queryString ? `?${queryString}` : ''}`, { method: 'PATCH' });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || 'Notifications could not be cleared.');
       setEntries([]);
@@ -185,7 +188,7 @@ export default function Notifications() {
               className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-voix-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <CheckCheck aria-hidden="true" className="h-4 w-4" />
-              {markingAll ? 'Marking read…' : 'Mark all unread as read'}
+              {markingAll ? 'Marking read…' : query ? 'Mark matching unread as read' : 'Mark all unread as read'}
             </button>
           )}
           <button
