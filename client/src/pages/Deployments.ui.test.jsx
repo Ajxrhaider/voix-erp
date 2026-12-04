@@ -49,6 +49,21 @@ function renderDeploymentsForRole(role, { customers = [], authFetch = vi.fn(asyn
 }
 
 describe('deployment customer linking', () => {
+  it('keeps deployment completion open and blocks another completion while saving', async () => {
+    let resolveRequest;
+    const authFetch = vi.fn(() => new Promise((resolve) => { resolveRequest = resolve; }));
+    renderDeploymentsForRole('NOC', { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: 'Complete & activate' }));
+    const submitButton = screen.getByRole('button', { name: 'Complete & activate profile' });
+    fireEvent.submit(submitButton.closest('form'));
+
+    expect(authFetch).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Cancel' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Complete & activate' }).disabled).toBe(true);
+    resolveRequest({ ok: true, json: async () => ({ message: 'Deployment completed.' }) });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Complete & activate profile' })).toBeNull());
+  });
+
   it('lets authorized deployment staff link a manual deployment to the exact existing profile', async () => {
     const customer = {
       id: 'CUST-UI-LINKED',

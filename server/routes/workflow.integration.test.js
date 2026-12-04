@@ -765,6 +765,15 @@ test('deployment creation and completion do not guess between duplicate customer
   const uniqueDeployment = await uniqueCreation.json();
   assert.equal(db.prepare('SELECT customer_id FROM deployments WHERE id = ?').get(uniqueDeployment.id).customer_id, uniqueCustomerId,
     'a unique legacy name still links to its existing customer');
+  const malformedCompletion = await api(`/api/deployments/${uniqueDeployment.id}/resolve`, {
+    method: 'PATCH',
+    body: []
+  });
+  assert.equal(malformedCompletion.status, 400);
+  assert.equal((await malformedCompletion.json()).message, 'Deployment completion data must be a JSON object.');
+  assert.equal(db.prepare('SELECT status FROM deployments WHERE id = ?').get(uniqueDeployment.id).status, 'Awaiting Splicing');
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM accounting_ledger WHERE reference_id = ?').get(uniqueDeployment.id).count, 0);
+
   const uniqueCompletion = await api(`/api/deployments/${uniqueDeployment.id}/resolve`, {
     method: 'PATCH',
     body: { fat_box: 'FAT-TEST-02' }

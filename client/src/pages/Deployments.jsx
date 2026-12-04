@@ -200,8 +200,9 @@ export default function Deployments() {
                 <td className="p-3 text-right">
                   {canResolve && deployment.status !== 'Completed' && (
                     <button
+                      disabled={isSaving}
                       onClick={() => { setErrorMessage(''); setResolutionData(blankResolution()); setResolvingDeployment(deployment); }}
-                      className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-500"
+                      className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" /> Complete & activate
                     </button>
@@ -247,7 +248,7 @@ export default function Deployments() {
               <label className="text-[10px] font-bold text-slate-900">Sales made by<input type="text" required value={formData.sales_made_by} onChange={(event) => setFormData({ ...formData, sales_made_by: event.target.value })} placeholder="Staff name" className={`${inputClass} mt-1`} /></label>
               <label className="text-[10px] font-bold text-slate-900">Notes / Observations<input type="text" value={formData.notes} onChange={(event) => setFormData({ ...formData, notes: event.target.value })} placeholder="Optional notes" className={`${inputClass} mt-1`} /></label>
               <div className="md:col-span-2 flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 rounded-lg text-sm w-full sm:w-auto">Cancel</button>
+                <button type="button" disabled={isSaving} onClick={() => setIsModalOpen(false)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 rounded-lg text-sm w-full sm:w-auto disabled:cursor-wait disabled:opacity-60">Cancel</button>
                 <button type="submit" disabled={isSaving} className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto">{isSaving ? 'Saving…' : 'Initialize Deployment'}</button>
               </div>
             </form>
@@ -267,7 +268,7 @@ export default function Deployments() {
               <label className="text-[10px] font-bold text-slate-900">ONU MAC Address<input value={resolutionData.onu_mac} onChange={(event) => setResolutionData({ ...resolutionData, onu_mac: event.target.value })} placeholder="ONU MAC" className={`${inputClass} mt-1`} /></label>
               <label className="text-[10px] font-bold text-slate-900">Assigned IP Address<input value={resolutionData.assigned_ip} onChange={(event) => setResolutionData({ ...resolutionData, assigned_ip: event.target.value })} placeholder="IP address" className={`${inputClass} mt-1`} /></label>
               <div className="sm:col-span-2 flex flex-col sm:flex-row justify-end gap-2 border-t border-slate-200 pt-4">
-                <button type="button" onClick={() => setResolvingDeployment(null)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 rounded-lg text-sm w-full sm:w-auto">Cancel</button>
+                <button type="button" disabled={isSaving} onClick={() => setResolvingDeployment(null)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 rounded-lg text-sm w-full sm:w-auto disabled:cursor-wait disabled:opacity-60">Cancel</button>
                 <button type="submit" disabled={isSaving} className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto">{isSaving ? 'Completing…' : 'Complete & activate profile'}</button>
               </div>
             </form>

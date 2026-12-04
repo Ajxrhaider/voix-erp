@@ -141,6 +141,8 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_DEPLOYMENT), (req, r
 
 router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOYMENT), (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+  if (!body) return res.status(400).json({ message: 'Deployment completion data must be a JSON object.' });
   const invoiceNumber = `INV-DEP-${req.params.id}`;
   const entryDateNow = new Date().toISOString().slice(0, 10);
 
@@ -174,9 +176,9 @@ router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOY
           dep.email || '',
           dep.phone || '',
           dep.location || '',
-          String(req.body.onu_mac || '').trim(),
+          String(body.onu_mac || '').trim(),
           dep.plan || '',
-          String(req.body.assigned_ip || '').trim() || 'Unassigned'
+          String(body.assigned_ip || '').trim() || 'Unassigned'
         );
         customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(customerId);
       } else if (dep.email && !String(customer.email || '').trim()) {
@@ -191,10 +193,10 @@ router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOY
         WHERE id = ?
       `).run(
         customer.id,
-        String(req.body.fat_box || dep.fat_box || 'FAT-01').trim(),
-        String(req.body.splitter_port || dep.splitter_port || 'Port 4').trim(),
-        String(req.body.onu_mac || dep.onu_mac || '').trim(),
-        String(req.body.assigned_ip || dep.assigned_ip || '').trim(),
+        String(body.fat_box || dep.fat_box || 'FAT-01').trim(),
+        String(body.splitter_port || dep.splitter_port || 'Port 4').trim(),
+        String(body.onu_mac || dep.onu_mac || '').trim(),
+        String(body.assigned_ip || dep.assigned_ip || '').trim(),
         dep.id
       );
 
