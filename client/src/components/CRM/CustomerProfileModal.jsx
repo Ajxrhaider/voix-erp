@@ -16,6 +16,8 @@ import {
   X
 } from 'lucide-react';
 
+const RECEIPT_OBJECT_URL_RELEASE_DELAY_MS = 1_000;
+
 const emptyValue = (value) => value === null || value === undefined || String(value).trim() === '' ? '—' : value;
 
 const formatMoney = (value) => `₦${Number(value || 0).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
@@ -249,7 +251,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(objectUrl);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), RECEIPT_OBJECT_URL_RELEASE_DELAY_MS);
     } catch (error) {
       setReceiptError(error.message || 'Receipt could not be downloaded.');
     } finally {

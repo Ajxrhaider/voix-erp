@@ -836,6 +836,9 @@ test('deployment creation and completion do not guess between duplicate customer
   assert.equal(duplicateIds.includes(completion.customer.id), false,
     'completion must not attach this deployment to either same-name account arbitrarily');
   assert.equal(db.prepare('SELECT customer_id FROM deployments WHERE id = ?').get(deployment.id).customer_id, completion.customer.id);
+  const generatedVoixNumber = db.prepare('SELECT voix_no FROM customers WHERE id = ?').get(completion.customer.id).voix_no;
+  assert.match(generatedVoixNumber, /^VX-\d{6}$/);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM customers WHERE voix_no = ?').get(generatedVoixNumber).count, 1);
   assert.equal(db.prepare('SELECT customer_id FROM accounting_ledger WHERE reference_id = ?').get(deployment.id).customer_id, completion.customer.id,
     'the initial payment follows the safely resolved customer profile');
 });
