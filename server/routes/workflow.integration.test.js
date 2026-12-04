@@ -59,6 +59,23 @@ function createTestToken(claims) {
 }
 const token = createTestToken({ id: 'EMP-000', username: 'admin', roles: ['Dev'], fullname: 'Workflow Test Admin' });
 const nocToken = createTestToken({ id: 'EMP-000', username: 'noc.operator', roles: ['NOC'], fullname: 'NOC Operator' });
+db.prepare(`
+  INSERT INTO users (id, username, password, fullname, email, phone, roles, department, is_active)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+`).run(
+  'EMP-PROFILE-EDITOR', 'profile.editor', 'synthetic-profile-hash', 'Synthetic Profile Editor',
+  'profile-editor@example.test', '+234 800 000 0000', JSON.stringify(['Sales']), 'Sales'
+);
+db.prepare(`
+  INSERT INTO users (id, username, password, fullname, email, roles, department, is_active)
+  VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+`).run(
+  'EMP-PROFILE-OTHER', 'profile.other', 'synthetic-profile-hash', 'Synthetic Profile Owner',
+  'Taken-Email@example.test', JSON.stringify(['HR']), 'Human Resources'
+);
+const profileToken = createTestToken({
+  id: 'EMP-PROFILE-EDITOR', username: 'profile.editor', roles: ['Sales'], fullname: 'Synthetic Profile Editor'
+});
 
 async function api(pathname, { method = 'GET', body, authToken = token } = {}) {
   return fetch(`${baseUrl}${pathname}`, {
@@ -89,6 +106,75 @@ test('database startup creates focused indexes for the ERP feed queries', () => 
   ]) {
     assert.ok(indexes.has(indexName), `expected database migration to add ${indexName}`);
   }
+});
+
+test('profile updates validate and normalize personal details without allowing self-service role changes', async () => {
+  const path = '/api/auth/profile';
+  const original = db.prepare('SELECT fullname, email, phone, roles, department FROM users WHERE id = ?')
+    .get('EMP-PROFILE-EDITOR');
+
+  for (const body of [
+    [],
+    { fullname: '   ' },
+    { fullname: 'x'.repeat(121) },
+    { email: 'not-an-email' },
+    { phone: 'x'.repeat(41) }
+  ]) {
+    const invalidResponse = await api(path, { method: 'PATCH', authToken: profileToken, body });
+    assert.equal(invalidResponse.status, 400);
+    assert.equal((await invalidResponse.json()).message.length > 0, true);
+  }
+  assert.deepEqual(
+    db.prepare('SELECT fullname, email, phone, roles, department FROM users WHERE id = ?')
+      .get('EMP-PROFILE-EDITOR'),
+    original
+  );
+
+  const response = await api(path, {
+    method: 'PATCH',
+    authToken: profileToken,
+    body: {
+      fullname: '  Updated Profile Editor  ',
+      email: ' UPDATED@EXAMPLE.TEST ',
+      phone: ' +234 801 000 0000 ',
+      roles: JSON.stringify(['Management']),
+      department: 'Management',
+      is_active: 0
+    }
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await response.json(), {
+    message: 'Profile updated.',
+    user: {
+      fullname: 'Updated Profile Editor',
+      email: 'updated@example.test',
+      phone: '+234 801 000 0000'
+    }
+  });
+  assert.deepEqual(
+    db.prepare('SELECT fullname, email, phone, roles, department, is_active FROM users WHERE id = ?')
+      .get('EMP-PROFILE-EDITOR'),
+    {
+      fullname: 'Updated Profile Editor',
+      email: 'updated@example.test',
+      phone: '+234 801 000 0000',
+      roles: JSON.stringify(['Sales']),
+      department: 'Sales',
+      is_active: 1
+    }
+  );
+
+  const duplicateEmail = await api(path, {
+    method: 'PATCH', authToken: profileToken,
+    body: { email: 'TAKEN-EMAIL@EXAMPLE.TEST' }
+  });
+  assert.equal(duplicateEmail.status, 409);
+  assert.match((await duplicateEmail.json()).message, /already associated/i);
+  assert.equal(
+    db.prepare('SELECT email FROM users WHERE id = ?').get('EMP-PROFILE-EDITOR').email,
+    'updated@example.test'
+  );
 });
 
 test('auth sessions renew on activity and expire or revoke after ten minutes of inactivity', async () => {
