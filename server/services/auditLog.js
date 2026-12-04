@@ -39,3 +39,47 @@ export function listAuditLogs({ entityType = null, entityId = null, limit = 100 
     new_value: parseJson(entry.new_value_json, null)
   }));
 }
+
+export function listAuditEventPage({ query = '', from = null, to = null, beforeId = null, limit = 50 } = {}) {
+  const pageSize = Math.min(Math.max(Number.isSafeInteger(Number(limit)) ? Number(limit) : 50, 1), 100);
+  const filters = [];
+  const values = [];
+  const search = String(query || '').trim().slice(0, 120);
+  if (search) {
+    filters.push(`(
+      instr(lower(coalesce(actor_label, '')), lower(?)) > 0
+      OR instr(lower(coalesce(entity_type, '')), lower(?)) > 0
+      OR instr(lower(coalesce(entity_id, '')), lower(?)) > 0
+      OR instr(lower(coalesce(action, '')), lower(?)) > 0
+    )`);
+    values.push(search, search, search, search);
+  }
+  if (from) {
+    filters.push('created_at >= ?');
+    values.push(`${from} 00:00:00`);
+  }
+  if (to) {
+    filters.push("created_at < datetime(?, '+1 day')");
+    values.push(to);
+  }
+  if (Number.isSafeInteger(Number(beforeId)) && Number(beforeId) > 0) {
+    filters.push('id < ?');
+    values.push(Number(beforeId));
+  }
+
+  const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+  const rows = db.prepare(`
+    SELECT id, actor_label, entity_type, entity_id, action, created_at
+    FROM audit_logs
+    ${where}
+    ORDER BY id DESC
+    LIMIT ?
+  `).all(...values, pageSize + 1);
+  const hasMore = rows.length > pageSize;
+  const entries = rows.slice(0, pageSize);
+  return {
+    entries,
+    has_more: hasMore,
+    next_cursor: hasMore && entries.length ? entries[entries.length - 1].id : null
+  };
+}

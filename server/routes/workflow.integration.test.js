@@ -102,7 +102,8 @@ test('database startup creates focused indexes for the ERP feed queries', () => 
     'idx_sales_pipeline_created_at_id',
     'idx_deployments_created_at_id',
     'idx_accounting_ledger_entry_date_id',
-    'idx_notifications_user_unread_created'
+    'idx_notifications_user_unread_created',
+    'idx_audit_logs_created_at_id'
   ]) {
     assert.ok(indexes.has(indexName), `expected database migration to add ${indexName}`);
   }
