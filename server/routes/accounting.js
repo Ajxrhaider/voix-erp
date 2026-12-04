@@ -20,6 +20,19 @@ function validIsoDate(value) {
   return parsed.toISOString().slice(0, 10) === value ? value : null;
 }
 
+function ledgerNumber(value) {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim() !== '') return Number(value);
+  return Number.NaN;
+}
+
+function isLedgerMoney(value) {
+  const amount = ledgerNumber(value);
+  return Number.isFinite(amount)
+    && amount >= 0
+    && Number.isSafeInteger(Math.round(amount * 100));
+}
+
 function positiveIntegerQuery(value, maximum) {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
   const parsed = Number(value);
@@ -106,20 +119,52 @@ router.get('/ledger', authenticateToken, requireRoles(CAN_VIEW_LEDGER), (req, re
 });
 
 router.post('/ledger', authenticateToken, requireRoles(['Accounting', 'Management', 'GM', 'Dev']), (req, res) => {
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    return res.status(400).json({ message: 'A ledger entry object is required.' });
+  }
   const {
     customer_id, entry_date, inv_no, customer_name, customer_type, type, category,
     description, gross_amount, is_vat_exempt, vat_rate, vat_amount, net_amount,
     payment_mode, duration_months, next_due_date, received_by, approved_by, reference_id
   } = req.body;
-  const amount = Number(gross_amount);
+  const amount = ledgerNumber(gross_amount);
   const normalizedType = type || 'Income';
   const normalizedDate = validIsoDate(entry_date);
-  if (!normalizedDate || !Number.isFinite(amount) || amount < 0 || !['Income', 'Expense'].includes(normalizedType)) {
-    return res.status(400).json({ message: 'A valid date, transaction type, and non-negative amount are required.' });
+  const cleanText = (value) => typeof value === 'string' ? value.trim() : '';
+  const customerName = cleanText(customer_name);
+  const entryDescription = cleanText(description);
+  const entryCategory = cleanText(category) || 'General';
+  const normalizedCustomerId = customer_id == null || customer_id === ''
+    ? null
+    : typeof customer_id === 'string' ? customer_id.trim() : null;
+  const normalizedInvoiceNumber = cleanText(inv_no);
+  const normalizedVatExempt = is_vat_exempt === true || is_vat_exempt === 1;
+  const normalizedVatRate = vat_rate == null || vat_rate === '' ? 7.5 : ledgerNumber(vat_rate);
+  const normalizedVatAmount = vat_amount == null || vat_amount === '' ? 0 : ledgerNumber(vat_amount);
+  const normalizedNetAmount = net_amount == null || net_amount === '' ? amount : ledgerNumber(net_amount);
+  const normalizedPaymentMode = cleanText(payment_mode) || 'Bank Transfer';
+  const normalizedMonths = duration_months == null || duration_months === '' ? 0 : ledgerNumber(duration_months);
+  const normalizedNextDueDate = next_due_date == null || next_due_date === '' ? null : validIsoDate(next_due_date);
+
+  if (!normalizedDate || !Number.isFinite(amount) || amount <= 0 || !isLedgerMoney(amount)
+    || !['Income', 'Expense'].includes(normalizedType)
+    || !customerName || customerName.length > 200
+    || !entryDescription || entryDescription.length > 1000
+    || entryCategory.length > 120 || normalizedPaymentMode.length > 120
+    || normalizedInvoiceNumber.length > 100
+    || !Number.isFinite(normalizedVatRate) || normalizedVatRate < 0 || normalizedVatRate > 100
+    || !isLedgerMoney(normalizedVatAmount) || !isLedgerMoney(normalizedNetAmount)
+    || Math.abs(amount - normalizedVatAmount - normalizedNetAmount) > 0.0100001
+    || !Number.isSafeInteger(normalizedMonths) || normalizedMonths < 0 || normalizedMonths > 120
+    || (next_due_date != null && next_due_date !== '' && !normalizedNextDueDate)
+    || ![true, false, 1, 0, undefined, null].includes(is_vat_exempt)
+    || (customer_id != null && customer_id !== '' && !normalizedCustomerId)) {
+    return res.status(400).json({ message: 'Enter a valid date, transaction type, customer, description, and supported financial amounts.' });
   }
-  const validCustomer = customer_id ? db.prepare('SELECT id FROM customers WHERE id = ?').get(customer_id) : null;
-  if (customer_id && !validCustomer) return res.status(400).json({ message: 'The selected customer profile was not found.' });
-  const normalizedMonths = Math.max(0, Math.min(120, Number.parseInt(duration_months, 10) || 0));
+  const validCustomer = normalizedCustomerId
+    ? db.prepare('SELECT id FROM customers WHERE id = ?').get(normalizedCustomerId)
+    : null;
+  if (normalizedCustomerId && !validCustomer) return res.status(400).json({ message: 'The selected customer profile was not found.' });
 
   try {
     const result = db.prepare(`
@@ -130,25 +175,25 @@ router.post('/ledger', authenticateToken, requireRoles(['Accounting', 'Managemen
         received_by, approved_by, reference_id, created_by_user_id, created_by_label
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      customer_id || null,
+      normalizedCustomerId,
       normalizedDate,
-      String(inv_no || '').trim() || null,
-      String(customer_name || '').trim(),
-      customer_type || 'FTTH',
+      normalizedInvoiceNumber || null,
+      customerName,
+      typeof customer_type === 'string' && customer_type.trim() ? customer_type.trim().slice(0, 80) : 'FTTH',
       normalizedType,
-      String(category || 'General').trim(),
-      String(description || 'Manual ledger entry').trim(),
+      entryCategory,
+      entryDescription,
       amount,
-      is_vat_exempt ? 1 : 0,
-      Number.isFinite(Number(vat_rate)) ? Number(vat_rate) : 7.5,
-      Number.isFinite(Number(vat_amount)) ? Number(vat_amount) : 0,
-      Number.isFinite(Number(net_amount)) ? Number(net_amount) : amount,
-      String(payment_mode || 'Bank Transfer').trim(),
+      normalizedVatExempt ? 1 : 0,
+      normalizedVatRate,
+      normalizedVatAmount,
+      normalizedNetAmount,
+      normalizedPaymentMode,
       normalizedMonths,
-      validIsoDate(next_due_date),
-      String(received_by || req.user.fullname || 'Finance Desk'),
-      String(approved_by || '') || null,
-      String(reference_id || customer_id || '') || null,
+      normalizedNextDueDate,
+      cleanText(received_by).slice(0, 200) || req.user.fullname || 'Finance Desk',
+      cleanText(approved_by).slice(0, 200) || null,
+      cleanText(reference_id).slice(0, 200) || normalizedCustomerId || null,
       req.user.id,
       req.user.fullname || req.user.username || 'Accounting'
     );

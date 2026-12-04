@@ -1,4 +1,4 @@
-import React, { useState, useContext, useMemo, useEffect } from 'react';
+import React, { useState, useContext, useMemo, useEffect, useRef } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import InvoiceGenerator from '../components/Accounting/InvoiceGenerator';
@@ -38,6 +38,8 @@ export default function Accounting() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSavingIncome, setIsSavingIncome] = useState(false);
+  const incomeSubmissionInFlight = useRef(false);
   const [agingReport, setAgingReport] = useState(null);
   const [agingLoading, setAgingLoading] = useState(false);
   const [agingError, setAgingError] = useState('');
@@ -125,8 +127,10 @@ export default function Accounting() {
 
   const handleAddIncome = async (e) => {
     e.preventDefault();
-    const rawAmount = parseFloat(formData.grossAmount);
-    if (!rawAmount || isNaN(rawAmount) || rawAmount <= 0) {
+    if (incomeSubmissionInFlight.current) return;
+
+    const rawAmount = Number(formData.grossAmount);
+    if (!Number.isFinite(rawAmount) || rawAmount <= 0) {
       notify('Enter a valid income amount greater than zero.', { type: 'error' });
       return;
     }
@@ -161,6 +165,8 @@ export default function Accounting() {
       received_by: formData.receivedBy
     };
 
+    incomeSubmissionInFlight.current = true;
+    setIsSavingIncome(true);
     try {
       const response = await authFetch('/api/accounting/ledger', {
         method: 'POST',
@@ -170,10 +176,18 @@ export default function Accounting() {
       if (!response.ok) throw new Error(result.message || 'Income entry could not be saved.');
 
       setIsModalOpen(false);
-      await refreshSystemData();
-      notify('Income entry saved to the ledger.', { type: 'success' });
+      try {
+        await refreshSystemData();
+        notify('Income entry saved to the ledger.', { type: 'success' });
+      } catch (error) {
+        const detail = error?.message ? ` ${error.message}` : '';
+        notify(`Income entry was saved, but the ledger could not be refreshed.${detail} Refresh the page to confirm it appears.`, { type: 'error' });
+      }
     } catch (error) {
       notify(error.message || 'Income entry could not be saved.', { type: 'error' });
+    } finally {
+      incomeSubmissionInFlight.current = false;
+      setIsSavingIncome(false);
     }
   };
 
@@ -629,7 +643,7 @@ export default function Accounting() {
               <div className="bg-amber-50 border border-amber-200 p-3.5 rounded-xl space-y-3">
                 <div className="flex justify-between items-center"><span className="text-xs font-bold text-amber-900">💰 7.5% Auto-VAT Calculation Engine</span><label className="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-slate-800"><input type="checkbox" checked={formData.isVatExempt} onChange={e => setFormData({...formData, isVatExempt: e.target.checked})} className="w-4 h-4 rounded text-emerald-600 border-slate-400" /><span>VAT Exempt</span></label></div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Gross Amount (₦)</label><input type="number" required placeholder="0.00" value={formData.grossAmount} onChange={e => setFormData({...formData, grossAmount: e.target.value})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono font-bold bg-white text-slate-900 placeholder:text-slate-400" /></div>
+                  <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Gross Amount (₦)</label><input type="number" required min="0.01" step="0.01" placeholder="0.00" value={formData.grossAmount} onChange={e => setFormData({...formData, grossAmount: e.target.value})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono font-bold bg-white text-slate-900 placeholder:text-slate-400" /></div>
                   <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Calculation Type</label><select disabled={formData.isVatExempt} value={formData.vatCalculationType} onChange={e => setFormData({...formData, vatCalculationType: e.target.value})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white disabled:bg-slate-100 text-slate-900 font-bold"><option value="INCLUSIVE">Inclusive (7.5% Inside Total)</option><option value="EXCLUSIVE">Exclusive (+7.5% Added)</option></select></div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-amber-200 font-mono text-xs">
@@ -655,8 +669,8 @@ export default function Accounting() {
               </div>
 
               <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
-                <button type="submit" className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition">Post Income & VAT</button>
+                <button type="button" disabled={isSavingIncome} onClick={() => setIsModalOpen(false)} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 disabled:opacity-60 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
+                <button type="submit" disabled={isSavingIncome} className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-70 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition">{isSavingIncome ? 'Saving…' : 'Post Income & VAT'}</button>
               </div>
             </form>
           </div>
