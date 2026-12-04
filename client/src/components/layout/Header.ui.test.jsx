@@ -190,6 +190,21 @@ describe('application header', () => {
     expect(screen.getByRole('dialog', { name: 'Search pages and records' })).toBeTruthy();
   });
 
+  it('links the unread notification panel to the complete history page', async () => {
+    renderHeader({ notificationRows: [{
+      id: 16,
+      title: 'History link alert',
+      message: 'Open the complete notification center.',
+      type: 'System',
+      created_at: '2026-11-13 09:30:00'
+    }] });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }));
+    fireEvent.click(screen.getByRole('link', { name: 'View notification history' }));
+    await waitFor(() => expect(screen.getByTestId('current-path').textContent).toBe('/notifications'));
+    expect(screen.queryByRole('dialog', { name: 'Notifications' })).toBeNull();
+  });
+
   it('opens the notification dialog, marks an item read, and closes with Escape', async () => {
     const notificationRows = [{
       id: 12,

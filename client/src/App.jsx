@@ -10,6 +10,7 @@ import { FeedbackProvider } from './components/feedback/FeedbackProvider.jsx';
 // Load each module only when its route is opened to keep the initial bundle small.
 const Login = lazy(() => import('./pages/Login.jsx'));
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const Notifications = lazy(() => import('./pages/Notifications.jsx'));
 const Sales = lazy(() => import('./pages/Sales.jsx'));
 const Deployments = lazy(() => import('./pages/Deployments.jsx'));
 const Customers = lazy(() => import('./pages/Customers.jsx'));
@@ -63,6 +64,7 @@ export default function App() {
 
                 <Route path="/" element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
                   <Route index element={<Dashboard />} />
+                  <Route path="notifications" element={<RoleProtectedRoute modulePath="/notifications"><Notifications /></RoleProtectedRoute>} />
                   <Route path="roles/:slug" element={<RoleWorkspaceRoute><RoleWorkspace /></RoleWorkspaceRoute>} />
                   <Route path="sales" element={<RoleProtectedRoute modulePath="/sales"><Sales /></RoleProtectedRoute>} />
                   <Route path="deployments" element={<RoleProtectedRoute modulePath="/deployments"><Deployments /></RoleProtectedRoute>} />

@@ -283,6 +283,10 @@ async function main() {
     await page.waitForURL(`${clientOrigin}/`, { timeout: 30000 });
     await primaryNavigation.getByRole('link', { name: 'Accounting', exact: true }).waitFor({ state: 'visible', timeout: 30000 });
 
+    await primaryNavigation.getByRole('link', { name: 'Notifications', exact: true }).click();
+    await page.getByRole('heading', { name: 'Notifications', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'No notifications found' }).waitFor();
+
     await primaryNavigation.getByRole('link', { name: 'CRM Profiles', exact: true }).click();
     await page.getByRole('heading', { name: 'Customer Profiles' }).waitFor();
     await page.getByRole('button', { name: 'Add customer', exact: true }).click();
@@ -1049,7 +1053,7 @@ async function main() {
 
     await context.close();
     testPassed = true;
-    console.log('Browser smoke passed: synthetic CRM, legacy CSV import and location-group assignment, accounting, Customer Service resolution and audited group-outage due-date credits with CRM history verification, NOC-to-Fiber operations, Sales-to-provisioning activation, and HR staff/role management.');
+    console.log('Browser smoke passed: notification history navigation, synthetic CRM, legacy CSV import and location-group assignment, accounting, Customer Service resolution and audited group-outage due-date credits with CRM history verification, NOC-to-Fiber operations, Sales-to-provisioning activation, and HR staff/role management.');
   } catch (error) {
     console.error(error);
     if (apiProcess) console.error(`\n${apiProcess.label} logs:\n${apiProcess.logs}`);

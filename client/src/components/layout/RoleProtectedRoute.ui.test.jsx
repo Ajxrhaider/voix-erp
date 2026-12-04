@@ -64,6 +64,13 @@ describe('direct module route access', () => {
     await waitFor(() => expect(fetchFeatureData).toHaveBeenCalledOnce());
   });
 
+  it('allows signed-in staff to use the role-filtered notification history', async () => {
+    const notificationHistoryFetch = renderRoleRoute({ roles: ['Sales'], modulePath: '/notifications' });
+
+    expect(await screen.findByRole('heading', { name: 'Restricted feature loaded' })).toBeTruthy();
+    await waitFor(() => expect(notificationHistoryFetch).toHaveBeenCalledOnce());
+  });
+
   it('keeps work orders and requisitions aligned with their server-side role gates', async () => {
     const nocWorkOrdersFetch = renderRoleRoute({ roles: ['HOD NOC'], modulePath: '/work-orders' });
 
