@@ -5,6 +5,7 @@ import ModuleLayout from '../components/layout/ModuleLayout';
 import CustomerProfileModal from '../components/CRM/CustomerProfileModal';
 import { addMonthsClamped, getLocalIsoDate } from '../utils/billingDates.js';
 
+const ARCHIVED_SOURCE_URL_RELEASE_DELAY_MS = 1_000;
 const todayIso = getLocalIsoDate;
 
 const blankCustomer = () => ({
@@ -277,7 +278,7 @@ export default function Customers() {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), ARCHIVED_SOURCE_URL_RELEASE_DELAY_MS);
     } catch (error) {
       setMessage({ type: 'error', text: error.message || 'Archived source file could not be downloaded.' });
     }

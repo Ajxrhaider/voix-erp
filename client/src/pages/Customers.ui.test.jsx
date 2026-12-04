@@ -7,6 +7,7 @@ import Customers from './Customers.jsx';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const customer = {
@@ -22,7 +23,7 @@ const customer = {
 function renderCustomers(authFetch, customerRows = [customer]) {
   const refreshSystemData = vi.fn(async () => {});
   const hasRole = vi.fn((roles) => roles.includes('Customer Service'));
-  render(
+  const rendered = render(
     <AppContext.Provider value={{
       customers: customerRows,
       authFetch,
@@ -33,7 +34,7 @@ function renderCustomers(authFetch, customerRows = [customer]) {
       <Customers />
     </AppContext.Provider>
   );
-  return { refreshSystemData };
+  return { refreshSystemData, container: rendered.container };
 }
 
 function createAuthFetch(paymentRequest) {
@@ -154,5 +155,69 @@ describe('customer subscription payment form', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Enter a valid payment date.');
     expect(screen.getByPlaceholderText('0.00').value).toBe('25.00');
     expect(screen.getByRole('button', { name: 'Post payment' }).disabled).toBe(false);
+  });
+});
+
+describe('archived customer import downloads', () => {
+  it('keeps the original-upload URL active until the browser can start downloading it', async () => {
+    const archiveId = 'ARCHIVE-UI-001';
+    const objectUrl = 'blob:synthetic-archive';
+    const createObjectURL = vi.fn(() => objectUrl);
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const nativeSetTimeout = window.setTimeout.bind(window);
+    const delayedCallbacks = [];
+    const setTimeoutSpy = vi.spyOn(window, 'setTimeout').mockImplementation((callback, delay = 0, ...args) => {
+      if (delay === 1_000) {
+        delayedCallbacks.push(() => callback(...args));
+        return delayedCallbacks.length;
+      }
+      return nativeSetTimeout(callback, delay, ...args);
+    });
+    const authFetch = vi.fn((route) => {
+      if (route === '/api/crm/customers/customer-groups') {
+        return Promise.resolve({ ok: true, json: async () => [] });
+      }
+      if (route === '/api/crm/customers/payment-due') {
+        return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
+      }
+      if (route === '/api/crm/customers/import') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            totals: {},
+            summaries: [{
+              source: 'original.xlsx',
+              type: 'Original file archived',
+              archiveId,
+              originalName: 'original.xlsx',
+              fileBytes: 4,
+              sheetsArchived: 1,
+              sourceRowsPreserved: 1
+            }]
+          })
+        });
+      }
+      if (route.endsWith(`/import-archives/${archiveId}/download`)) {
+        return Promise.resolve({ ok: true, blob: async () => new Blob(['xlsx']) });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    });
+    const { container } = renderCustomers(authFetch);
+
+    fireEvent.change(container.querySelector('input[type="file"]'), {
+      target: { files: [new File(['xlsx'], 'original.xlsx')] }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Download original' }));
+
+    await waitFor(() => expect(linkClick).toHaveBeenCalledTimes(1));
+    expect(authFetch).toHaveBeenCalledWith(`/api/crm/customers/import-archives/${archiveId}/download`);
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 1_000);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    expect(delayedCallbacks.length).toBeGreaterThan(0);
+    delayedCallbacks.at(-1)();
+    expect(revokeObjectURL).toHaveBeenCalledWith(objectUrl);
   });
 });
