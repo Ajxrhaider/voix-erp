@@ -18,6 +18,7 @@ export default function Fiber() {
   const [activeTab, setActiveTab] = useState('teams');
   const [isTeamModal, setIsTeamModal] = useState(false);
   const [isReportModal, setIsReportModal] = useState(false);
+  const [isReportSubmitting, setIsReportSubmitting] = useState(false);
   const [splittingTeam, setSplittingTeam] = useState(null);
   const [fiberReports, setFiberReports] = useState([]);
   const [errorMessage, setErrorMessage] = useState('');
@@ -101,7 +102,7 @@ export default function Fiber() {
   const addReportLeftover = () => {
     const inventoryItem = inventory.find(item => item.id === selectedLeftoverItem);
     const quantity = Number(selectedLeftoverQty);
-    if (!inventoryItem || !Number.isInteger(quantity) || quantity < 1) {
+    if (!inventoryItem || !Number.isSafeInteger(quantity) || quantity < 1) {
       setErrorMessage('Select an issued inventory item and enter a positive whole-number quantity.');
       return;
     }
@@ -118,7 +119,13 @@ export default function Fiber() {
     const alreadyListed = reportData.leftover_materials
       .filter(item => item.itemId === inventoryItem.id)
       .reduce((total, item) => total + Number(item.qty || 0), 0);
-    if (quantity + alreadyListed > issuedQuantity) {
+    const combinedQuantity = quantity + alreadyListed;
+    if (!Number.isSafeInteger(issuedQuantity) || !Number.isSafeInteger(alreadyListed)
+      || !Number.isSafeInteger(combinedQuantity)) {
+      setErrorMessage('The issued or leftover quantity exceeds the supported inventory limit.');
+      return;
+    }
+    if (combinedQuantity > issuedQuantity) {
       setErrorMessage(`Only ${Math.max(0, issuedQuantity - alreadyListed)} ${inventoryItem.item_name} unit(s) were issued to this work order.`);
       return;
     }
@@ -138,7 +145,9 @@ export default function Fiber() {
 
   const handleSubmitReport = async (e) => {
     e.preventDefault();
+    if (isReportSubmitting) return;
     setErrorMessage('');
+    setIsReportSubmitting(true);
     try {
       const response = await authFetch('/api/teams/fiber-report', {
         method: 'POST',
@@ -149,14 +158,21 @@ export default function Fiber() {
       setReportData(blankReportData());
       setSelectedLeftoverItem('');
       setSelectedLeftoverQty('');
-      await refreshSystemData();
-      if (activeTab === 'reports') {
-        const reportsResponse = await authFetch('/api/teams/fiber-reports');
-        const reportsBody = await readResponse(reportsResponse, 'The report was submitted, but the archive could not be refreshed.');
-        setFiberReports(Array.isArray(reportsBody) ? reportsBody : []);
+      setIsReportSubmitting(false);
+      try {
+        await refreshSystemData();
+        if (activeTab === 'reports') {
+          const reportsResponse = await authFetch('/api/teams/fiber-reports');
+          const reportsBody = await readResponse(reportsResponse, 'The report was saved, but the archive could not be refreshed.');
+          setFiberReports(Array.isArray(reportsBody) ? reportsBody : []);
+        }
+      } catch (error) {
+        setErrorMessage(error.message || 'The report was saved, but the work-order list could not be refreshed.');
       }
     } catch (error) {
       setErrorMessage(error.message || 'The fiber report could not be submitted.');
+    } finally {
+      setIsReportSubmitting(false);
     }
   };
 
@@ -178,7 +194,7 @@ export default function Fiber() {
         </div>
       )}
     >
-      {errorMessage && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
+      {errorMessage && !isTeamModal && !splittingTeam && !isReportModal && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
       {activeTab === 'teams' || !canViewFiberReports ? (
         <div className="erp-readable-list grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 w-full">
           {teams.map(t => (
@@ -312,14 +328,14 @@ export default function Fiber() {
       {/* OFFICIAL FIBER REPORT MODAL */}
       {isReportModal && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
-            <h3 className="font-bold text-lg sm:text-xl border-b border-slate-200 pb-3 mb-4 sm:mb-5 text-slate-900">Daily Fiber Restoration & Splicing Report</h3>
+          <div role="dialog" aria-modal="true" aria-labelledby="fiber-report-modal-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
+            <h3 id="fiber-report-modal-title" className="font-bold text-lg sm:text-xl border-b border-slate-200 pb-3 mb-4 sm:mb-5 text-slate-900">Daily Fiber Restoration & Splicing Report</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
-            <form onSubmit={handleSubmitReport} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+            <form onSubmit={handleSubmitReport} aria-busy={isReportSubmitting} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
               
               <div className="sm:col-span-2">
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Associated Work Order</label>
-                <select required value={reportData.work_order_id} onChange={e => {
+                <select required disabled={isReportSubmitting} value={reportData.work_order_id} onChange={e => {
                   const wo = workOrders.find(w => w.id === e.target.value);
                   setReportData({ ...reportData, work_order_id: e.target.value, ticket_no: wo?.ticket_id || '', leftover_materials: [] });
                   setSelectedLeftoverItem('');
@@ -333,7 +349,7 @@ export default function Fiber() {
 
               <div>
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Report Date</label>
-                <input type="date" required value={reportData.report_date} onChange={e => setReportData({...reportData, report_date: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900" />
+                <input type="date" required disabled={isReportSubmitting} value={reportData.report_date} onChange={e => setReportData({...reportData, report_date: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 disabled:cursor-wait disabled:opacity-60" />
               </div>
               <div>
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Team Lead</label>
@@ -342,61 +358,61 @@ export default function Fiber() {
               
               <div>
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Assigned Vehicle/Route</label>
-                <input type="text" required placeholder="e.g. Route A / Hilux 2" onChange={e => setReportData({...reportData, vehicle_route: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
+                <input type="text" required disabled={isReportSubmitting} placeholder="e.g. Route A / Hilux 2" onChange={e => setReportData({...reportData, vehicle_route: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
               <div>
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Restoration Ticket No.</label>
-                <input type="text" required placeholder="Ticket No" value={reportData.ticket_no} onChange={e => setReportData({...reportData, ticket_no: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold placeholder-slate-500" />
+                <input type="text" required disabled={isReportSubmitting} placeholder="Ticket No" value={reportData.ticket_no} onChange={e => setReportData({...reportData, ticket_no: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
               
               <div>
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Time Arrived</label>
-                <input type="text" required placeholder="e.g. 08:45 AM" onChange={e => setReportData({...reportData, time_arrived: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
+                <input type="text" required disabled={isReportSubmitting} placeholder="e.g. 08:45 AM" onChange={e => setReportData({...reportData, time_arrived: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
               <div>
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Splicer Responsible</label>
-                <input type="text" required placeholder="Exact Technician Name" onChange={e => setReportData({...reportData, splicer_name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
+                <input type="text" required disabled={isReportSubmitting} placeholder="Exact Technician Name" onChange={e => setReportData({...reportData, splicer_name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
 
               <div className="sm:col-span-2">
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Closure Location & GPS / Identifier</label>
-                <input type="text" required placeholder="e.g. Manhole 12, Wuse Zone 5" onChange={e => setReportData({...reportData, closure_location_gps: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
+                <input type="text" required disabled={isReportSubmitting} placeholder="e.g. Manhole 12, Wuse Zone 5" onChange={e => setReportData({...reportData, closure_location_gps: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
               <div className="sm:col-span-2">
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Failure Point Description</label>
-                <input type="text" required placeholder="e.g. Total fiber cut / High loss on Core 4" onChange={e => setReportData({...reportData, failure_point_desc: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
+                <input type="text" required disabled={isReportSubmitting} placeholder="e.g. Total fiber cut / High loss on Core 4" onChange={e => setReportData({...reportData, failure_point_desc: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
               <div className="sm:col-span-2">
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Manipulations & Changes Made</label>
-                <textarea required placeholder="e.g. Spliced cores 1-12; replaced damaged tray..." onChange={e => setReportData({...reportData, manipulations_made: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 h-20 placeholder-slate-500" />
+                <textarea required disabled={isReportSubmitting} placeholder="e.g. Spliced cores 1-12; replaced damaged tray..." onChange={e => setReportData({...reportData, manipulations_made: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 h-20 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
 
               <div>
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Route Segment</label>
-                <input type="text" required placeholder="e.g. Node A to Wuse Hub" onChange={e => setReportData({...reportData, route_segment: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
+                <input type="text" required disabled={isReportSubmitting} placeholder="e.g. Node A to Wuse Hub" onChange={e => setReportData({...reportData, route_segment: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
               <div>
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">OTDR Distance to Cut (m)</label>
-                <input type="number" required placeholder="1452" onChange={e => setReportData({...reportData, otdr_distance_meters: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-mono placeholder-slate-500" />
+                <input type="number" required min="0.01" step="0.01" disabled={isReportSubmitting} placeholder="1452" onChange={e => setReportData({...reportData, otdr_distance_meters: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-mono placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
 
               <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Leftover issued materials (optional)</label>
                 <p className="mb-2 text-[11px] text-slate-600">Choose materials issued to this work order so returned quantities can be reconciled against inventory.</p>
                 <div className="flex flex-col sm:flex-row gap-2">
-                  <select value={selectedLeftoverItem} onChange={e => setSelectedLeftoverItem(e.target.value)} className="min-w-0 flex-1 border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900">
+                  <select disabled={isReportSubmitting} value={selectedLeftoverItem} onChange={e => setSelectedLeftoverItem(e.target.value)} className="min-w-0 flex-1 border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 disabled:cursor-wait disabled:opacity-60">
                     <option value="">Select an issued item...</option>
                     {issuedInventoryItems.map(item => <option key={item.id} value={item.id}>{item.item_name}</option>)}
                   </select>
-                  <input type="number" min="1" step="1" value={selectedLeftoverQty} onChange={e => setSelectedLeftoverQty(e.target.value)} placeholder="Qty" className="w-full sm:w-24 border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900" />
+                  <input type="number" min="1" step="1" disabled={isReportSubmitting} aria-label="Leftover quantity" value={selectedLeftoverQty} onChange={e => setSelectedLeftoverQty(e.target.value)} placeholder="Qty" className="w-full sm:w-24 border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 disabled:cursor-wait disabled:opacity-60" />
                 </div>
-                <button type="button" onClick={addReportLeftover} disabled={!selectedReportWorkOrder} className="mt-2 w-full rounded-lg bg-blue-600 py-2 text-xs font-bold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">Add leftover</button>
+                <button type="button" onClick={addReportLeftover} disabled={!selectedReportWorkOrder || isReportSubmitting} className="mt-2 w-full rounded-lg bg-blue-600 py-2 text-xs font-bold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">Add leftover</button>
                 {reportData.leftover_materials.length > 0 && (
                   <ul className="erp-readable-list mt-3 space-y-1 rounded-lg border border-slate-200 bg-white p-2">
                     {reportData.leftover_materials.map((item, index) => (
                       <li key={`${item.itemId}-${index}`} className="flex items-center justify-between gap-2 py-1 text-xs">
                         <span className="font-semibold text-slate-800">{item.itemName} <span className="font-mono text-blue-800">×{item.qty}</span></span>
-                        <button type="button" aria-label={`Remove ${item.itemName}`} onClick={() => setReportData(current => ({ ...current, leftover_materials: current.leftover_materials.filter((_, itemIndex) => itemIndex !== index) }))} className="rounded bg-rose-50 px-2 py-1 font-bold text-rose-700 hover:bg-rose-100">Remove</button>
+                        <button type="button" disabled={isReportSubmitting} aria-label={`Remove ${item.itemName}`} onClick={() => setReportData(current => ({ ...current, leftover_materials: current.leftover_materials.filter((_, itemIndex) => itemIndex !== index) }))} className="rounded bg-rose-50 px-2 py-1 font-bold text-rose-700 hover:bg-rose-100 disabled:cursor-wait disabled:opacity-60">Remove</button>
                       </li>
                     ))}
                   </ul>
@@ -405,8 +421,8 @@ export default function Fiber() {
               </div>
               
               <div className="sm:col-span-2 flex flex-col sm:flex-row justify-end gap-2 sm:gap-3 pt-4 sm:pt-5 border-t border-slate-200 mt-2">
-                <button type="button" onClick={() => setIsReportModal(false)} className="px-5 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
-                <button type="submit" className="px-5 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg shadow-sm w-full sm:w-auto transition">Submit Official Document</button>
+                <button type="button" disabled={isReportSubmitting} onClick={() => setIsReportModal(false)} className="px-5 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm disabled:cursor-wait disabled:opacity-60">Cancel</button>
+                <button type="submit" disabled={isReportSubmitting} className="px-5 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg shadow-sm w-full sm:w-auto transition disabled:cursor-wait disabled:opacity-60">{isReportSubmitting ? 'Submitting report…' : 'Submit Official Document'}</button>
               </div>
             </form>
           </div>

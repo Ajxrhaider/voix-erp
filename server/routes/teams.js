@@ -4,6 +4,11 @@ import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
 import { parseJsonArray, parseJsonStringArray } from '../../shared/safeJson.js';
+import {
+  canonicalizeLeftoverMaterials,
+  normalizeLeftoverMaterials,
+  reconcileWorkOrderMaterials
+} from '../services/workOrderMaterials.js';
 
 const router = express.Router();
 const CAN_VIEW_DAILY_TEAMS = ['NOC', 'HOD NOC', 'Fiber', 'HOD Fiber'];
@@ -196,8 +201,17 @@ router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), 
   const cleanLocation = String(closure_location_gps || '').trim();
   const cleanManipulations = String(manipulations_made || '').trim();
   const cleanFailure = String(failure_point_desc || '').trim();
-  const leftovers = Array.isArray(leftover_materials) ? leftover_materials : [];
-  const returnToInventory = req.body.return_to_inventory === true || req.body.return_to_inventory === 1;
+  const normalizedLeftovers = normalizeLeftoverMaterials(
+    leftover_materials === undefined ? [] : leftover_materials
+  );
+  if (!normalizedLeftovers.ok) {
+    return res.status(normalizedLeftovers.status).json({ message: normalizedLeftovers.message });
+  }
+  const rawReturnToInventory = req.body.return_to_inventory;
+  if (rawReturnToInventory !== undefined && ![true, false, 0, 1].includes(rawReturnToInventory)) {
+    return res.status(400).json({ message: 'Choose whether leftover materials should be returned to inventory.' });
+  }
+  const returnToInventory = rawReturnToInventory === true || rawReturnToInventory === 1;
 
   if (!reportDate) return res.status(400).json({ message: 'Enter a valid report date.' });
   if (!cleanSplicer || !cleanLocation || !cleanManipulations || !cleanFailure || !Number.isFinite(distance) || distance <= 0) {
@@ -214,41 +228,20 @@ router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), 
       const existingReport = workOrder
         ? db.prepare('SELECT id FROM fiber_splicing_reports WHERE work_order_id = ? ORDER BY created_at ASC LIMIT 1').get(workOrder.id)
         : null;
-      const inventoryReturns = new Map();
-
-      for (const item of leftovers) {
-        const quantity = Number(item?.qty ?? 0);
-        if (!Number.isInteger(quantity) || quantity < 0) return { invalidLeftovers: true };
-      }
-
-      if (workOrder && workOrder.status !== 'Fulfilled' && returnToInventory) {
-        for (const item of leftovers) {
-          const itemId = String(item?.itemId || '').trim();
-          const quantity = Number(item?.qty ?? 0);
-          if (quantity > 0 && !itemId) return { missingInventoryItem: true };
-          if (itemId && quantity > 0) inventoryReturns.set(itemId, (inventoryReturns.get(itemId) || 0) + quantity);
-        }
-
-        let assignedMaterials;
-        try { assignedMaterials = JSON.parse(workOrder.assigned_materials || '[]'); } catch { return { invalidAllocation: true }; }
-        if (!Array.isArray(assignedMaterials)) return { invalidAllocation: true };
-        const issuedTotals = new Map();
-        for (const material of assignedMaterials) {
-          const itemId = String(material?.itemId || '').trim();
-          const quantity = Number(material?.qty);
-          if (!itemId || !Number.isInteger(quantity) || quantity < 0) return { invalidAllocation: true };
-          issuedTotals.set(itemId, (issuedTotals.get(itemId) || 0) + quantity);
-        }
-
-        for (const [itemId, quantity] of inventoryReturns) {
-          const issuedQuantity = issuedTotals.get(itemId) || 0;
-          if (quantity > issuedQuantity) {
-            return { excessReturn: true, itemId, issuedQuantity, requested: quantity };
-          }
-          if (!db.prepare('SELECT id FROM inventory WHERE id = ?').get(itemId)) {
-            return { invalidItem: itemId };
-          }
-        }
+      let savedLeftovers = normalizedLeftovers.items;
+      if (workOrder) {
+        const reconciliation = reconcileWorkOrderMaterials(
+          db,
+          workOrder,
+          normalizedLeftovers.items,
+          returnToInventory && workOrder.status !== 'Fulfilled'
+        );
+        if (!reconciliation.ok) return { materialError: reconciliation };
+        savedLeftovers = reconciliation.items;
+      } else {
+        const canonical = canonicalizeLeftoverMaterials(db, normalizedLeftovers.items);
+        if (!canonical.ok) return { materialError: canonical };
+        savedLeftovers = canonical.items;
       }
 
       const reportId = existingReport?.id || generateId('report', 'RPT');
@@ -273,17 +266,13 @@ router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), 
           cleanManipulations,
           String(route_segment || '').trim() || 'Main Trunk',
           distance,
-          JSON.stringify(leftovers)
+          JSON.stringify(savedLeftovers)
         );
       }
 
       if (workOrder && workOrder.status !== 'Fulfilled') {
-        for (const [itemId, quantity] of inventoryReturns) {
-          db.prepare('UPDATE inventory SET qty = qty + ?, last_updated = CURRENT_TIMESTAMP WHERE id = ?')
-            .run(quantity, itemId);
-        }
         db.prepare("UPDATE work_orders SET status = 'Fulfilled', leftover_materials = ? WHERE id = ?")
-          .run(JSON.stringify(leftovers), workOrder.id);
+          .run(JSON.stringify(savedLeftovers), workOrder.id);
         if (workOrder.ticket_id) {
           db.prepare("UPDATE tickets SET status = 'Resolved' WHERE id = ?").run(workOrder.ticket_id);
         }
@@ -299,11 +288,9 @@ router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), 
     return res.status(500).json({ message: 'The fiber report could not be saved.' });
   }
 
-  if (result.invalidLeftovers) return res.status(400).json({ message: 'Leftover material quantities must be whole numbers greater than or equal to zero.' });
-  if (result.missingInventoryItem) return res.status(400).json({ message: 'Select an inventory item for every leftover quantity being returned.' });
-  if (result.invalidAllocation) return res.status(409).json({ message: 'The work order has invalid issued-material records. Verify its inventory allocations before returning stock.' });
-  if (result.excessReturn) return res.status(409).json({ message: `Cannot return ${result.requested} unit(s) of ${result.itemId}; only ${result.issuedQuantity} were issued to this work order.` });
-  if (result.invalidItem) return res.status(400).json({ message: `Inventory item ${result.invalidItem} was not found.` });
+  if (result.materialError) {
+    return res.status(result.materialError.status).json({ message: result.materialError.message });
+  }
   if (result.workOrder?.ticket_id && result.workOrder.status !== 'Fulfilled') {
     const recipients = db.prepare(`
       SELECT email FROM users

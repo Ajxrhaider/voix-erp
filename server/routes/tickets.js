@@ -5,6 +5,7 @@ import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
 import { parseJsonStringArray } from '../../shared/safeJson.js';
 import { syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
+import { normalizeLeftoverMaterials, reconcileWorkOrderMaterials } from '../services/workOrderMaterials.js';
 import {
   getCustomerGroupPath,
   getCustomerIdsInGroup,
@@ -293,17 +294,18 @@ router.get('/work-orders/list', authenticateToken, requireRoles(CAN_VIEW_WORK_OR
 });
 
 router.patch('/work-orders/:id/complete', authenticateToken, requireRoles(CAN_COMPLETE_WORK_ORDERS), (req, res) => {
-  const leftoverMaterials = Array.isArray(req.body.leftover_materials) ? req.body.leftover_materials : [];
-  const returnToInventory = req.body.return_to_inventory === true || req.body.return_to_inventory === 1;
-  const itemsToReturn = [];
-  for (const item of leftoverMaterials) {
-    const quantity = Number(item?.qty || 0);
-    const itemId = String(item?.itemId || '').trim();
-    if (!Number.isInteger(quantity) || quantity < 0) {
-      return res.status(400).json({ message: 'Leftover material quantities must be whole numbers greater than or equal to zero.' });
-    }
-    if (returnToInventory && quantity > 0) itemsToReturn.push({ itemId, quantity });
+  const submittedLeftovers = req.body.leftover_materials;
+  const normalizedLeftovers = normalizeLeftoverMaterials(
+    submittedLeftovers === undefined ? [] : submittedLeftovers
+  );
+  if (!normalizedLeftovers.ok) {
+    return res.status(normalizedLeftovers.status).json({ message: normalizedLeftovers.message });
   }
+  const rawReturnToInventory = req.body.return_to_inventory;
+  if (rawReturnToInventory !== undefined && ![true, false, 0, 1].includes(rawReturnToInventory)) {
+    return res.status(400).json({ message: 'Choose whether leftover materials should be returned to inventory.' });
+  }
+  const returnToInventory = rawReturnToInventory === true || rawReturnToInventory === 1;
 
   let result;
   try {
@@ -312,37 +314,13 @@ router.patch('/work-orders/:id/complete', authenticateToken, requireRoles(CAN_CO
       if (!workOrder) return { notFound: true };
       if (workOrder.status === 'Fulfilled') return { alreadyCompleted: true };
 
-      const returnTotals = new Map();
-      for (const item of itemsToReturn) {
-        if (!item.itemId) return { missingItemId: true };
-        returnTotals.set(item.itemId, (returnTotals.get(item.itemId) || 0) + item.quantity);
-      }
-
-      let assignedMaterials;
-      try { assignedMaterials = JSON.parse(workOrder.assigned_materials || '[]'); } catch { return { invalidAllocation: true }; }
-      if (!Array.isArray(assignedMaterials)) return { invalidAllocation: true };
-      const issuedTotals = new Map();
-      for (const material of assignedMaterials) {
-        const itemId = String(material?.itemId || '').trim();
-        const quantity = Number(material?.qty);
-        if (!itemId || !Number.isInteger(quantity) || quantity < 0) return { invalidAllocation: true };
-        issuedTotals.set(itemId, (issuedTotals.get(itemId) || 0) + quantity);
-      }
-
-      for (const [itemId, quantity] of returnTotals) {
-        const issuedQuantity = issuedTotals.get(itemId) || 0;
-        if (quantity > issuedQuantity) return { excessReturn: true, itemId, issuedQuantity, requested: quantity };
-        if (!db.prepare('SELECT id FROM inventory WHERE id = ?').get(itemId)) {
-          return { invalidItem: true, itemId };
-        }
-      }
-      for (const [itemId, quantity] of returnTotals) {
-        db.prepare('UPDATE inventory SET qty = qty + ?, last_updated = CURRENT_TIMESTAMP WHERE id = ?')
-          .run(quantity, itemId);
-      }
+      const reconciliation = reconcileWorkOrderMaterials(
+        db, workOrder, normalizedLeftovers.items, returnToInventory
+      );
+      if (!reconciliation.ok) return { materialError: reconciliation };
 
       db.prepare("UPDATE work_orders SET status = 'Fulfilled', leftover_materials = ? WHERE id = ?")
-        .run(JSON.stringify(leftoverMaterials), workOrder.id);
+        .run(JSON.stringify(reconciliation.items), workOrder.id);
       if (workOrder.ticket_id) {
         db.prepare("UPDATE tickets SET status = 'Resolved' WHERE id = ?").run(workOrder.ticket_id);
       }
@@ -355,10 +333,9 @@ router.patch('/work-orders/:id/complete', authenticateToken, requireRoles(CAN_CO
   }
 
   if (result.notFound) return res.status(404).json({ message: 'Work order not found.' });
-  if (result.invalidItem) return res.status(400).json({ message: `Inventory item ${result.itemId} was not found.` });
-  if (result.missingItemId) return res.status(400).json({ message: 'Select an inventory item for every leftover quantity being returned.' });
-  if (result.invalidAllocation) return res.status(409).json({ message: 'The work order has invalid issued-material records. Verify its inventory allocations before returning stock.' });
-  if (result.excessReturn) return res.status(409).json({ message: `Cannot return ${result.requested} unit(s) of ${result.itemId}; only ${result.issuedQuantity} were issued to this work order.` });
+  if (result.materialError) {
+    return res.status(result.materialError.status).json({ message: result.materialError.message });
+  }
   if (result.alreadyCompleted) return res.json({ message: 'Work order was already fulfilled.' });
 
   const workOrder = result.workOrder;
