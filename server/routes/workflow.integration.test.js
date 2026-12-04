@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { getBusinessDateIso } from '../utils/businessDate.js';
 
 const tempDirectory = mkdtempSync(path.join(tmpdir(), 'voix-workflow-'));
 process.env.DB_PATH = path.join(tempDirectory, 'workflow-test.db');
@@ -1584,11 +1585,12 @@ test('inventory procurement records an exact kobo-based total in the expense led
   const { id } = await response.json();
   const stock = db.prepare('SELECT qty, unit_cost FROM inventory WHERE id = ?').get(id);
   const expense = db.prepare(`
-    SELECT gross_amount, net_amount, category
+    SELECT entry_date, gross_amount, net_amount, category
     FROM accounting_ledger WHERE reference_id = ?
   `).get(id);
   assert.equal(stock.qty, 3);
   assert.equal(stock.unit_cost, 12.34);
+  assert.equal(expense.entry_date, getBusinessDateIso());
   assert.equal(expense.gross_amount, 37.02);
   assert.equal(expense.net_amount, 37.02);
   assert.equal(expense.category, 'Inventory Stock Procurement');
