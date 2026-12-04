@@ -2,13 +2,23 @@ import React, { useState, useContext, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
-import { PackageSearch, Plus, ArrowRightSquare, Search, X } from 'lucide-react';
+import { PackageSearch, Plus, ArrowRightSquare, Search, X, ClipboardCheck } from 'lucide-react';
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
+
+function isLowStock(item) {
+  if (item?.is_low_stock !== undefined && item?.is_low_stock !== null) {
+    return item.is_low_stock === true || Number(item.is_low_stock) === 1;
+  }
+  return Number(item?.qty || 0) <= Number(item?.min_alert_qty || 0);
+}
 
 export default function Inventory() {
   const { inventory, requisitions, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
   const { notify } = useFeedback();
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [adjustingItem, setAdjustingItem] = useState(null);
+  const [adjustmentData, setAdjustmentData] = useState({ counted_qty: '', reason: '' });
+  const [isAdjusting, setIsAdjusting] = useState(false);
   const [formData, setFormData] = useState({ item_name: '', category: 'Active Equipment', qty: '', unit_cost: '', min_alert_qty: 5 });
   const [errorMessage, setErrorMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -17,11 +27,11 @@ export default function Inventory() {
 
   const pendingIssuances = requisitions.filter(r => r.approval_stage === 'Pending Inventory' && r.type === 'Materials');
   const canViewFinancialInventory = hasRole(['Accounting', 'Admin', 'Inventory', 'Management', 'GM', 'Dev']);
+  const canAdjustInventory = hasRole(['Inventory', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']);
   const filteredInventory = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase();
     return inventoryRows.filter((item) => {
-      const isLow = Number(item.qty || 0) <= Number(item.min_alert_qty || 0);
-      const matchesStock = stockFilter === 'all' || (stockFilter === 'low' ? isLow : !isLow);
+      const matchesStock = stockFilter === 'all' || (stockFilter === 'low' ? isLowStock(item) : !isLowStock(item));
       const matchesSearch = !query || [item.id, item.item_name, canViewFinancialInventory ? item.category : '']
         .some((value) => String(value || '').toLocaleLowerCase().includes(query));
       return matchesStock && matchesSearch;
@@ -38,7 +48,7 @@ export default function Inventory() {
       { label: 'Minimum alert quantity', key: 'min_alert_qty' }
     ] : []),
     { label: 'Stock quantity', key: 'qty' },
-    { label: 'Stock status', value: (item) => Number(item.qty || 0) <= Number(item.min_alert_qty || 0) ? 'LOW STOCK' : 'HEALTHY' }
+    { label: 'Stock status', value: (item) => isLowStock(item) ? 'LOW STOCK' : 'HEALTHY' }
   ];
 
   const readResponse = async (response, fallback) => {
@@ -72,6 +82,34 @@ export default function Inventory() {
     } catch (error) {
       setErrorMessage(error.message || 'Materials could not be issued.');
     }
+  };
+
+  const handleAdjustStock = async (event) => {
+    event.preventDefault();
+    if (!adjustingItem) return;
+    setErrorMessage('');
+    setIsAdjusting(true);
+    try {
+      const response = await authFetch(`/api/inventory/${encodeURIComponent(adjustingItem.id)}/adjust`, {
+        method: 'PATCH',
+        body: JSON.stringify({ ...adjustmentData, expected_qty: Number(adjustingItem.qty) })
+      });
+      const body = await readResponse(response, 'The stock count could not be saved.');
+      setAdjustingItem(null);
+      setAdjustmentData({ counted_qty: '', reason: '' });
+      await refreshSystemData();
+      notify(body.message || 'Stock count reconciled and audit logged.', { type: 'success' });
+    } catch (error) {
+      setErrorMessage(error.message || 'The stock count could not be saved.');
+    } finally {
+      setIsAdjusting(false);
+    }
+  };
+
+  const openStockCount = (item) => {
+    setErrorMessage('');
+    setAdjustmentData({ counted_qty: String(item.qty ?? ''), reason: '' });
+    setAdjustingItem(item);
   };
 
   return (
@@ -139,6 +177,7 @@ export default function Inventory() {
                 <th className="p-3 text-right text-slate-900 font-bold">Unit Cost</th>
                 <th className="p-3 text-center text-slate-900 font-bold">Status</th>
               </>}
+              {canAdjustInventory && <th className="p-3 text-right text-slate-900 font-bold">Actions</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -151,15 +190,39 @@ export default function Inventory() {
                 {canViewFinancialInventory && <>
                   <td className="p-3 text-right font-mono text-slate-700 whitespace-nowrap">₦{Number(item.unit_cost || 0).toLocaleString()}</td>
                   <td className="p-3 text-center whitespace-nowrap">
-                    {item.qty <= item.min_alert_qty ? <span className="px-2 py-1 bg-red-100 text-red-900 rounded text-[10px] font-bold">LOW STOCK</span> : <span className="px-2 py-1 bg-emerald-100 text-emerald-900 rounded text-[10px] font-bold">HEALTHY</span>}
+                    {isLowStock(item) ? <span className="px-2 py-1 bg-red-100 text-red-900 rounded text-[10px] font-bold">LOW STOCK</span> : <span className="px-2 py-1 bg-emerald-100 text-emerald-900 rounded text-[10px] font-bold">HEALTHY</span>}
                   </td>
                 </>}
+                {canAdjustInventory && <td className="p-3 text-right whitespace-nowrap"><button type="button" aria-label={`Count stock: ${item.item_name}`} onClick={() => openStockCount(item)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-voix-200 bg-voix-50 px-3 py-2 text-xs font-bold text-voix-800 hover:bg-voix-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-voix-600"><ClipboardCheck aria-hidden="true" className="h-4 w-4" /> Count</button></td>}
               </tr>
             ))}
-            {filteredInventory.length === 0 && <tr><td colSpan={canViewFinancialInventory ? 6 : 3} className="p-8 text-center text-slate-600 font-medium">{inventoryRows.length === 0 ? 'No items in inventory.' : 'No items match these filters.'}</td></tr>}
+            {filteredInventory.length === 0 && <tr><td colSpan={(canViewFinancialInventory ? 6 : 3) + (canAdjustInventory ? 1 : 0)} className="p-8 text-center text-slate-600 font-medium">{inventoryRows.length === 0 ? 'No items in inventory.' : 'No items match these filters.'}</td></tr>}
           </tbody>
         </table>
       </div>
+
+      {adjustingItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="inventory-count-title" className="max-h-[90vh] w-[95%] max-w-md overflow-y-auto rounded-xl bg-white p-4 shadow-2xl sm:p-6">
+            <h3 id="inventory-count-title" className="mb-1 border-b border-slate-200 pb-2 text-lg font-bold text-slate-950">Reconcile stock count</h3>
+            <p className="mb-4 text-sm text-slate-600">{adjustingItem.item_name} · system quantity: <strong>{adjustingItem.qty}</strong></p>
+            {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
+            <form onSubmit={handleAdjustStock} className="space-y-4">
+              <label htmlFor="inventory-counted-quantity" className="block text-xs font-bold text-slate-800">Physically counted quantity
+                <input id="inventory-counted-quantity" aria-label="Physically counted quantity" type="number" min="0" step="1" required value={adjustmentData.counted_qty} onChange={(event) => setAdjustmentData((current) => ({ ...current, counted_qty: event.target.value }))} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-voix-600" />
+              </label>
+              {adjustmentData.counted_qty !== '' && Number.isSafeInteger(Number(adjustmentData.counted_qty)) && <p aria-live="polite" className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">Adjustment: <strong className={Number(adjustmentData.counted_qty) - Number(adjustingItem.qty) < 0 ? 'text-rose-700' : 'text-emerald-700'}>{Number(adjustmentData.counted_qty) - Number(adjustingItem.qty) > 0 ? '+' : ''}{Number(adjustmentData.counted_qty) - Number(adjustingItem.qty)}</strong> units</p>}
+              <label htmlFor="inventory-count-reason" className="block text-xs font-bold text-slate-800">Reason for adjustment
+                <textarea id="inventory-count-reason" aria-label="Reason for adjustment" required maxLength={500} value={adjustmentData.reason} onChange={(event) => setAdjustmentData((current) => ({ ...current, reason: event.target.value }))} rows={3} placeholder="e.g. Physical stocktake found damaged or missing units" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-950 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-voix-600" />
+              </label>
+              <div className="flex flex-col justify-end gap-2 border-t border-slate-200 pt-3 sm:flex-row">
+                <button type="button" disabled={isAdjusting} onClick={() => { setAdjustingItem(null); setErrorMessage(''); }} className="min-h-11 rounded-lg bg-slate-200 px-4 py-2 text-sm font-bold text-slate-900 hover:bg-slate-300 disabled:opacity-60">Cancel</button>
+                <button type="submit" disabled={isAdjusting} className="min-h-11 rounded-lg bg-voix-700 px-4 py-2 text-sm font-bold text-white hover:bg-voix-800 disabled:cursor-wait disabled:opacity-60">{isAdjusting ? 'Saving count…' : 'Save stock count'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">

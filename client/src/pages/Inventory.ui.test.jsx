@@ -1,21 +1,22 @@
 import React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
 import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import Inventory from './Inventory.jsx';
 
 afterEach(() => cleanup());
 
-function renderInventory(roles, item, requisitions = []) {
+function renderInventory(roles, item, requisitions = [], inventoryRows = [item], contextOverrides = {}) {
   const contextValue = {
-    inventory: [item],
+    inventory: inventoryRows,
     requisitions,
     authFetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
     refreshSystemData: async () => {},
     hasRole: (allowedRoles = []) => roles.some((role) => [
       ...allowedRoles, 'Management', 'GM', 'Dev'
-    ].includes(role))
+    ].includes(role)),
+    ...contextOverrides
   };
 
   render(
@@ -28,6 +29,35 @@ function renderInventory(roles, item, requisitions = []) {
 }
 
 describe('inventory field projection rendering', () => {
+  it('uses the safe API low-stock signal for operational users without exposing thresholds', () => {
+    const lowStock = { id: 'INV-UI-LOW', item_name: 'Synthetic Low Stock Splitter', qty: 1, is_low_stock: 1 };
+    const healthy = { id: 'INV-UI-HEALTHY', item_name: 'Synthetic Healthy Router', qty: 8, is_low_stock: 0 };
+    renderInventory(['Sales'], lowStock, [], [lowStock, healthy]);
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter inventory by stock status' }), { target: { value: 'low' } });
+    expect(screen.getByText(lowStock.item_name)).toBeTruthy();
+    expect(screen.queryByText(healthy.item_name)).toBeNull();
+    expect(screen.getByText('Showing 1 of 2 items')).toBeTruthy();
+  });
+
+  it('allows inventory staff to submit a reasoned physical stock count', async () => {
+    const item = { id: 'INV-UI-COUNT', item_name: 'Synthetic Stocktake Cable', qty: 12, is_low_stock: 0 };
+    const authFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: 'Stock count reconciled.' }) }));
+    const refreshSystemData = vi.fn(async () => {});
+    renderInventory(['Inventory'], item, [], [item], { authFetch, refreshSystemData });
+
+    fireEvent.click(screen.getByRole('button', { name: `Count stock: ${item.item_name}` }));
+    fireEvent.change(screen.getByLabelText('Physically counted quantity'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Reason for adjustment'), { target: { value: 'Quarterly physical count' } });
+    expect(screen.getByText(/Adjustment:/).textContent).toContain('-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Save stock count' }));
+
+    await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
+    expect(authFetch.mock.calls[0][0]).toBe('/api/inventory/INV-UI-COUNT/adjust');
+    expect(JSON.parse(authFetch.mock.calls[0][1].body)).toEqual({ counted_qty: '10', reason: 'Quarterly physical count', expected_qty: 12 });
+    expect(refreshSystemData).toHaveBeenCalledTimes(1);
+  });
+
   it('renders only stock fields when the caller receives the operational projection', () => {
     renderInventory(['Sales'], { id: 'INV-UI-001', item_name: 'Synthetic Drop Cable', qty: 12 });
 
