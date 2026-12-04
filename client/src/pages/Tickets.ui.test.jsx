@@ -45,7 +45,44 @@ function renderTickets(roles, tickets) {
   );
 }
 
-describe('ticket closure controls', () => {
+describe('ticket inbox and closure controls', () => {
+  it('searches tickets and filters by status with a clear empty state', () => {
+    const openTicket = { ...ticketFixture('Open'), id: 'TKT-UI-SEARCH-OPEN', external_ref: 'VNQ-SEARCH-001', query_type: 'Fiber connectivity failure' };
+    const resolvedTicket = { ...ticketFixture('Resolved'), id: 'TKT-UI-SEARCH-RESOLVED', external_ref: 'VNQ-SEARCH-002', query_type: 'Power restored' };
+    renderTickets(['NOC'], [openTicket, resolvedTicket]);
+
+    const search = screen.getByRole('searchbox', { name: 'Search tickets' });
+    fireEvent.change(search, { target: { value: 'ikeja' } });
+    expect(screen.getByText(openTicket.external_ref)).toBeTruthy();
+    expect(screen.getByText(resolvedTicket.external_ref)).toBeTruthy();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter tickets by status' }), { target: { value: 'resolved' } });
+    expect(screen.queryByText(openTicket.external_ref)).toBeNull();
+    expect(screen.getByText(resolvedTicket.external_ref)).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: 'no matching ticket' } });
+    expect(screen.getByText('No tickets match these filters.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear ticket search' }));
+    expect(screen.getByText(resolvedTicket.external_ref)).toBeTruthy();
+  });
+
+  it('prepopulates previously recorded resolution details when reopening a resolved ticket', () => {
+    const resolvedTicket = {
+      ...ticketFixture('Resolved'),
+      mttr: '3 hours',
+      resolution_by: 'Synthetic Fiber Technician',
+      customer_feedback: 'Service is working again.',
+      closure_notes: 'Replaced damaged drop cable.'
+    };
+    renderTickets(['NOC'], [resolvedTicket]);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    expect(screen.getByLabelText('Mean Time to Resolve (MTTR)').value).toBe('3 hours');
+    expect(screen.getByLabelText('Resolved By (Tech Name)').value).toBe('Synthetic Fiber Technician');
+    expect(screen.getByLabelText('Customer Feedback').value).toBe('Service is working again.');
+    expect(screen.getByLabelText('Official Closure Notes').value).toBe('Replaced damaged drop cable.');
+  });
+
   it('does not offer NOC a way to resolve an open ticket, and only allows closing a resolved one', () => {
     renderTickets(['NOC'], [ticketFixture('Open')]);
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
