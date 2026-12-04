@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
 import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import Tickets from './Tickets.jsx';
@@ -24,12 +24,12 @@ function ticketFixture(status) {
   };
 }
 
-function renderTickets(roles, tickets) {
+function renderTickets(roles, tickets, { authFetch = vi.fn(), refreshSystemData = vi.fn() } = {}) {
   const contextValue = {
     tickets,
     teams: [],
-    authFetch: vi.fn(),
-    refreshSystemData: vi.fn(),
+    authFetch,
+    refreshSystemData,
     user: { id: 'EMP-UI-TICKETS', fullname: 'Synthetic Ticket Operator', roles },
     hasRole: (allowedRoles = []) => roles.some((role) => [
       ...allowedRoles, 'Management', 'GM', 'Dev'
@@ -43,9 +43,25 @@ function renderTickets(roles, tickets) {
       </AppContext.Provider>
     </FeedbackProvider>
   );
+  return { authFetch, refreshSystemData };
 }
 
 describe('ticket inbox and closure controls', () => {
+  it('keeps ticket closure visible and blocks changing records while a save is pending', async () => {
+    let resolveRequest;
+    const authFetch = vi.fn(() => new Promise((resolve) => { resolveRequest = resolve; }));
+    renderTickets(['Management'], [ticketFixture('Open')], { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    fireEvent.submit(screen.getByRole('button', { name: 'Save Ticket Status' }).closest('form'));
+
+    expect(authFetch).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Cancel' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Close' }).disabled).toBe(true);
+    resolveRequest({ ok: true, json: async () => ({}) });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Ticket Status' })).toBeNull());
+  });
+
   it('searches tickets and filters by status with a clear empty state', () => {
     const openTicket = { ...ticketFixture('Open'), id: 'TKT-UI-SEARCH-OPEN', external_ref: 'VNQ-SEARCH-001', query_type: 'Fiber connectivity failure' };
     const resolvedTicket = { ...ticketFixture('Resolved'), id: 'TKT-UI-SEARCH-RESOLVED', external_ref: 'VNQ-SEARCH-002', query_type: 'Power restored' };

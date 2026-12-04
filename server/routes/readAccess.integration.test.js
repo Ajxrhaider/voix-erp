@@ -288,6 +288,15 @@ test('ticket and work-order mutations require the right operational role and tic
   assert.equal(createdTicketResponse.status, 201);
   const createdTicket = await createdTicketResponse.json();
 
+  const malformedClose = await api(`/api/tickets/${createdTicket.id}/close`, {
+    authToken: tokens.management,
+    method: 'PATCH',
+    body: []
+  });
+  assert.equal(malformedClose.status, 400);
+  assert.equal((await malformedClose.json()).message, 'Ticket update must be a JSON object.');
+  assert.equal(db.prepare('SELECT status FROM tickets WHERE id = ?').get(createdTicket.id).status, 'Open');
+
   const deniedDispatch = await api(`/api/tickets/${createdTicket.id}/convert-to-work-order`, {
     authToken: tokens.sales,
     method: 'POST',

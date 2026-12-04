@@ -480,9 +480,11 @@ router.patch('/work-orders/:id/complete', authenticateToken, requireRoles(CAN_CO
 });
 
 router.patch('/:id/close', authenticateToken, requireRoles(CAN_CLOSE_TICKETS), (req, res) => {
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+  if (!body) return res.status(400).json({ message: 'Ticket update must be a JSON object.' });
   const ticket = db.prepare('SELECT * FROM tickets WHERE id = ?').get(req.params.id);
   if (!ticket) return res.status(404).json({ message: 'Ticket not found.' });
-  const requestedStatus = req.body.status || 'Closed';
+  const requestedStatus = body.status || 'Closed';
   if (!['Closed', 'Resolved'].includes(requestedStatus)) {
     return res.status(400).json({ message: 'Ticket status must be Closed or Resolved.' });
   }
@@ -495,15 +497,15 @@ router.patch('/:id/close', authenticateToken, requireRoles(CAN_CLOSE_TICKETS), (
     return res.status(403).json({ message: 'Customer Service and NOC can close resolved tickets; management is required to resolve an open ticket.' });
   }
 
-  const isFullOutage = req.body.is_full_outage === undefined
+  const isFullOutage = body.is_full_outage === undefined
     ? Boolean(ticket.is_full_outage)
-    : (req.body.is_full_outage === true || req.body.is_full_outage === 1
-      || ['1', 'true'].includes(String(req.body.is_full_outage || '').toLowerCase()));
+    : (body.is_full_outage === true || body.is_full_outage === 1
+      || ['1', 'true'].includes(String(body.is_full_outage || '').toLowerCase()));
   const outageStartAt = isFullOutage
-    ? normalizeIsoDateTime(Object.hasOwn(req.body, 'outage_start_at') ? req.body.outage_start_at : ticket.outage_start_at)
+    ? normalizeIsoDateTime(Object.hasOwn(body, 'outage_start_at') ? body.outage_start_at : ticket.outage_start_at)
     : null;
   const outageRestoredAt = isFullOutage
-    ? normalizeIsoDateTime(Object.hasOwn(req.body, 'outage_restored_at') ? req.body.outage_restored_at : ticket.outage_restored_at)
+    ? normalizeIsoDateTime(Object.hasOwn(body, 'outage_restored_at') ? body.outage_restored_at : ticket.outage_restored_at)
     : null;
   if (isFullOutage && !outageStartAt) {
     return res.status(400).json({ message: 'Enter the actual date and time the full outage began.' });
@@ -526,7 +528,7 @@ router.patch('/:id/close', authenticateToken, requireRoles(CAN_CLOSE_TICKETS), (
     return res.status(409).json({ message: 'Downtime credits have already been applied; the outage interval can no longer be changed.' });
   }
 
-  const { resolution_datetime, mttr, customer_feedback, closure_notes, resolution_by } = req.body;
+  const { resolution_datetime, mttr, customer_feedback, closure_notes, resolution_by } = body;
   try {
     const closeTicket = db.transaction(() => {
       db.prepare(`
