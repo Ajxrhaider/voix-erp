@@ -10,6 +10,11 @@ function findIdsByName(name) {
   `).all(value).map(({ id }) => id);
 }
 
+export function findUniqueCustomerByName(name) {
+  const matches = findIdsByName(name);
+  return matches.length === 1 ? { id: matches[0] } : null;
+}
+
 function findIdsByIpAddress(ipAddress) {
   const value = String(ipAddress || '').trim();
   if (!value) return [];

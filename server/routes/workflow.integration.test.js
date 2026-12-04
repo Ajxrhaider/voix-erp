@@ -752,6 +752,94 @@ test('sales and deployment reads enforce role-scoped projections and summary acc
   assert.equal(deploymentSummaryAfter.pending_count, deploymentSummaryBefore.pending_count + 1);
 });
 
+test('deployment creation and completion do not guess between duplicate customer names', async () => {
+  const uniqueCustomerId = 'CUST-DEP-UNIQUE-001';
+  const uniqueCustomerName = 'Synthetic Unique Deployment Customer';
+  db.prepare('INSERT INTO customers (id, voix_no, name) VALUES (?, ?, ?)')
+    .run(uniqueCustomerId, 'VN-DEP-UNIQUE-001', uniqueCustomerName);
+  const uniqueCreation = await api('/api/deployments', {
+    method: 'POST',
+    body: { customer_name: uniqueCustomerName, location: 'Yaba, Lagos', plan: 'Synthetic 30Mbps', amount: 8000 }
+  });
+  assert.equal(uniqueCreation.status, 201);
+  const uniqueDeployment = await uniqueCreation.json();
+  assert.equal(db.prepare('SELECT customer_id FROM deployments WHERE id = ?').get(uniqueDeployment.id).customer_id, uniqueCustomerId,
+    'a unique legacy name still links to its existing customer');
+  const uniqueCompletion = await api(`/api/deployments/${uniqueDeployment.id}/resolve`, {
+    method: 'PATCH',
+    body: { fat_box: 'FAT-TEST-02' }
+  });
+  assert.equal(uniqueCompletion.status, 200);
+  assert.equal((await uniqueCompletion.json()).customer.id, uniqueCustomerId);
+
+  const explicitLink = await api('/api/deployments', {
+    method: 'POST',
+    body: {
+      customer_id: uniqueCustomerId,
+      customer_name: 'Mismatched Untrusted Label',
+      customer_type: 'FTTH',
+      location: 'Yaba, Lagos',
+      plan: 'Synthetic 30Mbps',
+      amount: 4000
+    }
+  });
+  assert.equal(explicitLink.status, 201);
+  const explicitDeployment = await explicitLink.json();
+  assert.equal(db.prepare('SELECT customer_id, customer_name, customer_type FROM deployments WHERE id = ?').get(explicitDeployment.id).customer_id, uniqueCustomerId);
+  assert.deepEqual(db.prepare('SELECT customer_id, customer_name, customer_type FROM deployments WHERE id = ?').get(explicitDeployment.id), {
+    customer_id: uniqueCustomerId,
+    customer_name: uniqueCustomerName,
+    customer_type: 'FTTH'
+  });
+
+  const duplicateName = 'Synthetic Duplicate Deployment Account';
+  const duplicateIds = ['CUST-DEP-DUP-001', 'CUST-DEP-DUP-002'];
+  for (const [index, id] of duplicateIds.entries()) {
+    db.prepare('INSERT INTO customers (id, voix_no, name) VALUES (?, ?, ?)')
+      .run(id, `VN-DEP-DUP-${index + 1}`, duplicateName);
+  }
+
+  const invalidExplicitCustomer = await api('/api/deployments', {
+    method: 'POST',
+    body: {
+      customer_id: 'CUST-DEP-MISSING',
+      customer_name: duplicateName,
+      location: 'Ikeja, Lagos',
+      plan: 'Synthetic 50Mbps',
+      amount: 10000
+    }
+  });
+  assert.equal(invalidExplicitCustomer.status, 400, 'an explicitly selected missing customer must not silently become an unlinked deployment');
+
+  const creation = await api('/api/deployments', {
+    method: 'POST',
+    body: {
+      customer_name: duplicateName,
+      location: 'Ikeja, Lagos',
+      plan: 'Synthetic 50Mbps',
+      amount: 10000,
+      date_of_payment: '2026-11-13'
+    }
+  });
+  assert.equal(creation.status, 201);
+  const deployment = await creation.json();
+  assert.equal(db.prepare('SELECT customer_id FROM deployments WHERE id = ?').get(deployment.id).customer_id, null,
+    'duplicate names do not link the deployment to either existing customer');
+
+  const completionResponse = await api(`/api/deployments/${deployment.id}/resolve`, {
+    method: 'PATCH',
+    body: { fat_box: 'FAT-TEST-01', splitter_port: 'Port 1' }
+  });
+  assert.equal(completionResponse.status, 200);
+  const completion = await completionResponse.json();
+  assert.ok(completion.customer.id);
+  assert.equal(duplicateIds.includes(completion.customer.id), false,
+    'completion must not attach this deployment to either same-name account arbitrarily');
+  assert.equal(db.prepare('SELECT customer_id FROM deployments WHERE id = ?').get(deployment.id).customer_id, completion.customer.id);
+  assert.equal(db.prepare('SELECT customer_id FROM accounting_ledger WHERE reference_id = ?').get(deployment.id).customer_id, completion.customer.id,
+    'the initial payment follows the safely resolved customer profile');
+});
+
 test('deployment completion keeps CRM fields private from operational roles', async () => {
   db.prepare(`
     INSERT INTO deployments (

@@ -3,6 +3,7 @@ import express from 'express';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { parseJsonStringArray } from '../../shared/safeJson.js';
+import { findUniqueCustomerByName } from '../services/customerMatching.js';
 
 const router = express.Router();
 const CAN_VIEW_DEPLOYMENTS = ['Sales', 'NOC', 'HOD NOC', 'Fiber', 'HOD Fiber', 'Management', 'GM', 'Dev'];
@@ -81,12 +82,21 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_DEPLOYMENT), (req, r
   if ((req.body.date_of_payment && !paymentDate) || (req.body.start_date && !startDate) || (req.body.end_date && !endDate)) {
     return res.status(400).json({ message: 'Enter valid deployment dates.' });
   }
+  const requestedCustomerId = String(req.body.customer_id || '').trim();
+  const selectedCustomer = requestedCustomerId
+    ? db.prepare('SELECT id, name, customer_type FROM customers WHERE id = ?').get(requestedCustomerId)
+    : null;
+  if (requestedCustomerId && !selectedCustomer) {
+    return res.status(400).json({ message: 'The selected customer profile was not found.' });
+  }
 
   try {
     const createDeployment = db.transaction(() => {
-      const existingCustomer = req.body.customer_id
-        ? db.prepare('SELECT id FROM customers WHERE id = ?').get(req.body.customer_id)
-        : db.prepare('SELECT id FROM customers WHERE lower(trim(name)) = lower(trim(?)) LIMIT 1').get(customerName);
+      const matchedCustomer = selectedCustomer || findUniqueCustomerByName(customerName);
+      const existingCustomer = matchedCustomer
+        ? db.prepare('SELECT id, name, customer_type FROM customers WHERE id = ?').get(matchedCustomer.id)
+        : null;
+      if (requestedCustomerId && !existingCustomer) return { invalidCustomer: true };
       const depId = generateId('deployment', 'DEP');
       db.prepare(`
         INSERT INTO deployments (
@@ -97,8 +107,8 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_DEPLOYMENT), (req, r
       `).run(
         depId,
         existingCustomer?.id || null,
-        customerName,
-        String(req.body.customer_type || 'FTTH').trim(),
+        existingCustomer?.name || customerName,
+        existingCustomer?.customer_type || String(req.body.customer_type || 'FTTH').trim(),
         email,
         String(req.body.phone || '').trim(),
         location,
@@ -112,12 +122,13 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_DEPLOYMENT), (req, r
         String(req.body.sales_made_by || '').trim(),
         String(req.body.notes || '').trim()
       );
-      return depId;
+      return { id: depId };
     });
 
-    const id = createDeployment();
+    const result = createDeployment();
+    if (result.invalidCustomer) return res.status(400).json({ message: 'The selected customer profile was not found.' });
     emitChange(req);
-    res.status(201).json({ id });
+    res.status(201).json({ id: result.id });
   } catch (error) {
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The deployment could not be saved because a linked record is invalid.' });
@@ -141,10 +152,10 @@ router.patch('/:id/resolve', authenticateToken, requireRoles(CAN_COMPLETE_DEPLOY
       const customerById = dep.customer_id
         ? db.prepare('SELECT * FROM customers WHERE id = ?').get(dep.customer_id)
         : null;
-      const customerByName = customerById || db.prepare(`
-        SELECT * FROM customers WHERE lower(trim(name)) = lower(trim(?)) LIMIT 1
-      `).get(dep.customer_name);
-      let customer = customerByName;
+      const uniqueNameMatch = customerById ? null : findUniqueCustomerByName(dep.customer_name);
+      let customer = customerById || (uniqueNameMatch
+        ? db.prepare('SELECT * FROM customers WHERE id = ?').get(uniqueNameMatch.id)
+        : null);
 
       if (!customer) {
         const customerId = generateId('customer', 'CUST');

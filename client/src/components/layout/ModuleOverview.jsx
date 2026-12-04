@@ -99,6 +99,13 @@ function toCount(value) {
   return Number.isFinite(number) ? number : 0;
 }
 
+function isLowStock(item) {
+  if (item?.is_low_stock !== undefined && item?.is_low_stock !== null) {
+    return item.is_low_stock === true || toCount(item.is_low_stock) === 1;
+  }
+  return toCount(item?.qty) <= toCount(item?.min_alert_qty);
+}
+
 function getPageSignals(pathname, data) {
   const tickets = Array.isArray(data.tickets) ? data.tickets : [];
   const workOrders = Array.isArray(data.workOrders) ? data.workOrders : [];
@@ -109,7 +116,7 @@ function getPageSignals(pathname, data) {
 
   const openTickets = tickets.filter((ticket) => !CLOSED_TICKET_STATUSES.has(String(ticket.status || '').trim().toLowerCase())).length;
   const activeOrders = workOrders.filter((order) => !CLOSED_ORDER_STATUSES.has(String(order.status || '').trim().toLowerCase())).length;
-  const lowStock = inventory.filter((item) => toCount(item.qty) <= toCount(item.min_alert_qty)).length;
+  const lowStock = inventory.filter(isLowStock).length;
   const openRequests = requisitions.filter((request) => /^pending\b/i.test(String(request.approval_stage || '').trim())).length;
   const openSales = sales.filter((sale) => !['closing/won', 'lost'].includes(String(sale.stage || '').trim().toLowerCase()));
   const pendingDeployments = deployments.filter((deployment) => String(deployment.status || '').trim().toLowerCase() !== 'completed').length;
