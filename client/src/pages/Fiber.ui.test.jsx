@@ -1,13 +1,13 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
 import Fiber from './Fiber.jsx';
 
 afterEach(() => cleanup());
 
-function renderFiber(roles, teams = []) {
-  const authFetch = vi.fn(async () => ({
+function renderFiber(roles, teams = [], overrides = {}) {
+  const defaultAuthFetch = vi.fn(async () => ({
     ok: true,
     status: 200,
     json: async () => [{
@@ -27,12 +27,13 @@ function renderFiber(roles, teams = []) {
     staff: [],
     workOrders: [],
     inventory: [],
-    authFetch,
+    authFetch: defaultAuthFetch,
     refreshSystemData: vi.fn(),
     user: { id: 'EMP-UI-FIBER', roles },
     hasRole: (allowedRoles = []) => roles.some((role) => [
       ...allowedRoles, 'Management', 'GM', 'Dev'
-    ].includes(role))
+    ].includes(role)),
+    ...overrides
   };
 
   render(
@@ -40,7 +41,7 @@ function renderFiber(roles, teams = []) {
       <Fiber />
     </AppContext.Provider>
   );
-  return { authFetch };
+  return { authFetch: contextValue.authFetch };
 }
 
 describe('Fiber restoration report access', () => {
@@ -72,5 +73,84 @@ describe('Fiber restoration report access', () => {
 
     expect(screen.getByText('Synthetic Fiber Team')).toBeTruthy();
     expect(screen.getByText(/EMP-UI-LEAD \(Lead\)/)).toBeTruthy();
+  });
+
+  it('rejects unsafe leftover quantities before submitting a fiber report', () => {
+    const authFetch = vi.fn();
+    renderFiber(['HOD Fiber'], [], {
+      workOrders: [{
+        id: 'WO-UI-RETURN-001',
+        ticket_id: 'TKT-UI-RETURN-001',
+        objective: 'Synthetic cable repair',
+        status: 'Assigned',
+        assigned_materials: JSON.stringify([{
+          itemId: 'INV-UI-FIBER-RETURN-001', itemName: 'Synthetic drop cable', qty: Number.MAX_SAFE_INTEGER
+        }])
+      }],
+      inventory: [{ id: 'INV-UI-FIBER-RETURN-001', item_name: 'Synthetic drop cable', qty: 3 }],
+      authFetch
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }));
+    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'WO-UI-RETURN-001' } });
+    fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'INV-UI-FIBER-RETURN-001' } });
+    fireEvent.change(screen.getByLabelText('Leftover quantity'), { target: { value: '9007199254740992' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add leftover' }));
+
+    expect(screen.getByRole('alert').textContent)
+      .toContain('Select an issued inventory item and enter a positive whole-number quantity.');
+    expect(authFetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects a fiber leftover when the linked issued total is unsafe', () => {
+    const inventoryId = 'INV-UI-FIBER-OVERFLOW-001';
+    const authFetch = vi.fn();
+    renderFiber(['HOD Fiber'], [], {
+      workOrders: [{
+        id: 'WO-UI-FIBER-OVERFLOW-001',
+        ticket_id: 'TKT-UI-FIBER-OVERFLOW-001',
+        objective: 'Synthetic cable repair',
+        status: 'Assigned',
+        assigned_materials: JSON.stringify([
+          { itemId: inventoryId, itemName: 'Synthetic drop cable', qty: Number.MAX_SAFE_INTEGER },
+          { itemId: inventoryId, itemName: 'Synthetic drop cable', qty: 1 }
+        ])
+      }],
+      inventory: [{ id: inventoryId, item_name: 'Synthetic drop cable', qty: 3 }],
+      authFetch
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }));
+    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'WO-UI-FIBER-OVERFLOW-001' } });
+    fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: inventoryId } });
+    fireEvent.change(screen.getByLabelText('Leftover quantity'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add leftover' }));
+
+    expect(screen.getByRole('alert').textContent)
+      .toContain('The issued or leftover quantity exceeds the supported inventory limit.');
+    expect(authFetch).not.toHaveBeenCalled();
+  });
+
+  it('locks the fiber report dialog and prevents duplicate submissions while saving', async () => {
+    let resolveReport;
+    const authFetch = vi.fn(() => new Promise((resolve) => { resolveReport = resolve; }));
+    renderFiber(['HOD Fiber'], [], { authFetch });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }));
+    expect(await screen.findByRole('dialog', { name: 'Daily Fiber Restoration & Splicing Report' })).toBeTruthy();
+    const form = screen.getByRole('button', { name: 'Submit Official Document' }).closest('form');
+    fireEvent.submit(form);
+
+    expect(await screen.findByRole('button', { name: 'Submitting report…' })).toBeTruthy();
+    expect(form.getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Cancel' }).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(authFetch.mock.calls.filter(([route]) => route === '/api/teams/fiber-report')).toHaveLength(1);
+
+    await act(async () => {
+      resolveReport({ ok: true, json: async () => ({ message: 'Fiber report saved.' }) });
+    });
+
+    expect(screen.queryByRole('dialog', { name: 'Daily Fiber Restoration & Splicing Report' })).toBeNull();
   });
 });

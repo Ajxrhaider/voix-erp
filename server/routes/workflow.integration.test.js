@@ -1055,11 +1055,44 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
     leftover_materials: [{ itemId: stock.id, itemName: 'Integration Drop Cable', qty: 1 }],
     return_to_inventory: true
   };
-  const invalidReportResponse = await api('/api/teams/fiber-report', {
+  for (const leftover_materials of [
+    [{ itemName: 'Uncoded leftover cable', qty: 1 }],
+    [{ itemId: stock.id, itemName: 'Integration Drop Cable', qty: true }],
+    [{ itemId: stock.id, itemName: 'Integration Drop Cable', qty: 1.5 }],
+    'not-a-list'
+  ]) {
+    const invalidReportResponse = await api('/api/teams/fiber-report', {
+      method: 'POST',
+      body: { ...reportData, leftover_materials }
+    });
+    assert.equal(invalidReportResponse.status, 400);
+  }
+  assert.equal(db.prepare('SELECT count(*) AS count FROM fiber_splicing_reports WHERE work_order_id = ?').get(fiberWorkOrder.id).count, 0);
+  assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 3);
+
+  for (const [field, badValue] of [['return_to_inventory', 'true'], ['return_to_inventory', {}]]) {
+    const invalidFlagResponse = await api('/api/teams/fiber-report', {
+      method: 'POST',
+      body: { ...reportData, [field]: badValue }
+    });
+    assert.equal(invalidFlagResponse.status, 400);
+  }
+  const unissuedMaterialResponse = await api('/api/teams/fiber-report', {
     method: 'POST',
-    body: { ...reportData, leftover_materials: [{ itemName: 'Uncoded leftover cable', qty: 1 }] }
+    body: {
+      ...reportData,
+      leftover_materials: [{ itemId: 'INV-NOT-ISSUED', qty: 0 }]
+    }
   });
-  assert.equal(invalidReportResponse.status, 400);
+  assert.equal(unissuedMaterialResponse.status, 409);
+  const excessiveFiberReturnResponse = await api('/api/teams/fiber-report', {
+    method: 'POST',
+    body: {
+      ...reportData,
+      leftover_materials: [{ itemId: stock.id, qty: 2 }]
+    }
+  });
+  assert.equal(excessiveFiberReturnResponse.status, 409);
   assert.equal(db.prepare('SELECT count(*) AS count FROM fiber_splicing_reports WHERE work_order_id = ?').get(fiberWorkOrder.id).count, 0);
   assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 3);
 
@@ -1137,6 +1170,183 @@ test('payment-due trigger applies the notice window without returning customer d
     if (originalReminderDays === undefined) delete process.env.PAYMENT_DUE_NOTICE_DAYS;
     else process.env.PAYMENT_DUE_NOTICE_DAYS = originalReminderDays;
   }
+});
+
+test('inventory stock creation rejects unsafe quantities and alert thresholds', async () => {
+  const invalidStock = [
+    { qty: true },
+    { qty: Number.MAX_SAFE_INTEGER + 1 },
+    { qty: 1, min_alert_qty: Number.MAX_SAFE_INTEGER + 1 }
+  ];
+  for (let index = 0; index < invalidStock.length; index += 1) {
+    const response = await api('/api/inventory', {
+      method: 'POST',
+      body: {
+        item_name: `Unsafe Stock Quantity ${index}`,
+        category: 'Cable',
+        unit_cost: 80,
+        ...invalidStock[index]
+      }
+    });
+    assert.equal(response.status, 400);
+    assert.ok((await response.json()).message);
+  }
+  assert.equal(db.prepare("SELECT count(*) AS count FROM inventory WHERE item_name LIKE 'Unsafe Stock Quantity %'").get().count, 0);
+});
+
+test('materials requisitions reject unsafe and malformed quantities before saving', async () => {
+  const inventoryId = 'INV-REQUISITION-VALIDATION-001';
+  db.prepare(`
+    INSERT INTO inventory (id, item_name, category, qty, unit_cost)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(inventoryId, 'Synthetic Requisition Cable', 'Cable', 5, 80);
+
+  const invalidMaterials = [
+    [{ itemId: inventoryId, qty: true }],
+    [{ itemId: inventoryId, qty: '' }],
+    [{ itemId: inventoryId, qty: 1.5 }],
+    [{ itemId: inventoryId, qty: Number.MAX_SAFE_INTEGER + 1 }],
+    [
+      { itemId: inventoryId, qty: Number.MAX_SAFE_INTEGER },
+      { itemId: inventoryId, qty: 1 }
+    ]
+  ];
+  for (const materials_list of invalidMaterials) {
+    const response = await api('/api/inventory/requisitions', {
+      method: 'POST',
+      body: { type: 'Materials', purpose: 'Unsafe quantity validation', materials_list }
+    });
+    assert.equal(response.status, 400);
+    assert.ok((await response.json()).message);
+  }
+  assert.equal(db.prepare("SELECT count(*) AS count FROM requisitions WHERE purpose = 'Unsafe quantity validation'").get().count, 0);
+  assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(inventoryId).qty, 5);
+});
+
+test('inventory issuance refuses to overflow a linked work-order allocation', async () => {
+  const workOrderId = 'WO-ALLOCATION-OVERFLOW-001';
+  const inventoryId = 'INV-ALLOCATION-OVERFLOW-001';
+  const issuedMaterials = JSON.stringify([
+    { itemId: inventoryId, itemName: 'Synthetic Drop Cable', qty: Number.MAX_SAFE_INTEGER }
+  ]);
+  db.prepare(`
+    INSERT INTO inventory (id, item_name, category, qty, unit_cost)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(inventoryId, 'Synthetic Drop Cable', 'Cable', 5, 125);
+  db.prepare(`
+    INSERT INTO work_orders (id, objective, location, assigned_materials, status)
+    VALUES (?, ?, ?, ?, 'Assigned')
+  `).run(workOrderId, 'Synthetic allocation overflow', 'Ikeja, Lagos', issuedMaterials);
+
+  const requisitionResponse = await api('/api/inventory/requisitions', {
+    method: 'POST',
+    body: {
+      type: 'Materials',
+      purpose: 'Prevent overflowing issued allocation',
+      work_order_id: workOrderId,
+      materials_list: [{ itemId: inventoryId, itemName: 'Synthetic Drop Cable', qty: 1 }]
+    }
+  });
+  assert.equal(requisitionResponse.status, 201);
+  const requisition = await requisitionResponse.json();
+  for (let step = 0; step < 3; step += 1) {
+    const approval = await api(`/api/inventory/requisitions/${requisition.id}/approve`, { method: 'PATCH' });
+    assert.equal(approval.status, 200);
+  }
+
+  const issueResponse = await api(`/api/inventory/requisitions/${requisition.id}/approve`, { method: 'PATCH' });
+  assert.equal(issueResponse.status, 409);
+  assert.match((await issueResponse.json()).message, /combined issued-material quantity/i);
+  assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(inventoryId).qty, 5);
+  assert.equal(db.prepare('SELECT assigned_materials FROM work_orders WHERE id = ?').get(workOrderId).assigned_materials, issuedMaterials);
+  assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(requisition.id).approval_stage, 'Pending Inventory');
+});
+
+test('work-order completion validates every leftover and records canonical inventory labels', async () => {
+  const workOrderId = 'WO-LEFTOVER-VALIDATION-001';
+  const inventoryId = 'INV-LEFTOVER-VALIDATION-001';
+  db.prepare(`
+    INSERT INTO inventory (id, item_name, category, qty, unit_cost)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(inventoryId, 'Synthetic Fiber Drop Cable', 'Cable', 4, 125);
+  db.prepare(`
+    INSERT INTO work_orders (id, objective, location, assigned_materials, status)
+    VALUES (?, ?, ?, ?, 'Assigned')
+  `).run(
+    workOrderId,
+    'Synthetic cable repair',
+    'Ikeja, Lagos',
+    JSON.stringify([{ itemId: inventoryId, itemName: 'Synthetic Fiber Drop Cable', qty: 3 }])
+  );
+
+  const invalidSubmissions = [
+    { payload: { leftover_materials: 'not-a-list', return_to_inventory: true }, status: 400 },
+    { payload: { leftover_materials: [null], return_to_inventory: true }, status: 400 },
+    { payload: { leftover_materials: [{ itemId: inventoryId, qty: true }], return_to_inventory: true }, status: 400 },
+    { payload: { leftover_materials: [{ itemId: inventoryId, qty: 1.5 }], return_to_inventory: true }, status: 400 },
+    { payload: { leftover_materials: [{ itemId: inventoryId, qty: Number.MAX_SAFE_INTEGER + 1 }], return_to_inventory: true }, status: 400 },
+    { payload: { leftover_materials: [{ itemId: inventoryId, qty: Number.MAX_SAFE_INTEGER }, { itemId: inventoryId, qty: 1 }], return_to_inventory: true }, status: 400 },
+    { payload: { leftover_materials: [{ itemId: inventoryId, qty: 2 }, { itemId: inventoryId, qty: 2 }], return_to_inventory: true }, status: 409 },
+    { payload: { leftover_materials: [{ itemId: 'INV-NOT-ISSUED', qty: 0 }], return_to_inventory: true }, status: 409 },
+    { payload: { leftover_materials: [], return_to_inventory: 'true' }, status: 400 }
+  ];
+  for (const { payload, status } of invalidSubmissions) {
+    const response = await api(`/api/tickets/work-orders/${workOrderId}/complete`, {
+      method: 'PATCH', body: payload
+    });
+    assert.equal(response.status, status);
+    assert.ok((await response.json()).message);
+  }
+  assert.equal(db.prepare('SELECT status FROM work_orders WHERE id = ?').get(workOrderId).status, 'Assigned');
+  assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(inventoryId).qty, 4);
+
+  const validPayload = {
+    leftover_materials: [{ itemId: inventoryId, itemName: 'Untrusted Client Label', qty: 2 }],
+    return_to_inventory: true
+  };
+  const completed = await api(`/api/tickets/work-orders/${workOrderId}/complete`, {
+    method: 'PATCH', body: validPayload
+  });
+  assert.equal(completed.status, 200);
+  assert.equal(db.prepare('SELECT status FROM work_orders WHERE id = ?').get(workOrderId).status, 'Fulfilled');
+  assert.deepEqual(JSON.parse(db.prepare('SELECT leftover_materials FROM work_orders WHERE id = ?').get(workOrderId).leftover_materials), [
+    { itemId: inventoryId, itemName: 'Synthetic Fiber Drop Cable', qty: 2 }
+  ]);
+  assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(inventoryId).qty, 6);
+
+  const retry = await api(`/api/tickets/work-orders/${workOrderId}/complete`, {
+    method: 'PATCH', body: validPayload
+  });
+  assert.equal(retry.status, 200);
+  assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(inventoryId).qty, 6);
+});
+
+test('work-order completion prevents returned stock from overflowing the safe quantity limit', async () => {
+  const workOrderId = 'WO-STOCK-OVERFLOW-001';
+  const inventoryId = 'INV-STOCK-OVERFLOW-001';
+  const issuedMaterials = JSON.stringify([
+    { itemId: inventoryId, itemName: 'Synthetic Fiber Cable', qty: 1 }
+  ]);
+  db.prepare(`
+    INSERT INTO inventory (id, item_name, category, qty, unit_cost)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(inventoryId, 'Synthetic Fiber Cable', 'Cable', Number.MAX_SAFE_INTEGER, 125);
+  db.prepare(`
+    INSERT INTO work_orders (id, objective, location, assigned_materials, status)
+    VALUES (?, ?, ?, ?, 'Assigned')
+  `).run(workOrderId, 'Stock overflow guard', 'Ikeja, Lagos', issuedMaterials);
+
+  const response = await api(`/api/tickets/work-orders/${workOrderId}/complete`, {
+    method: 'PATCH',
+    body: {
+      leftover_materials: [{ itemId: inventoryId, qty: 1 }],
+      return_to_inventory: true
+    }
+  });
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).message, /exceed the supported stock quantity/i);
+  assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(inventoryId).qty, Number.MAX_SAFE_INTEGER);
+  assert.equal(db.prepare('SELECT status FROM work_orders WHERE id = ?').get(workOrderId).status, 'Assigned');
 });
 
 test('sales summary returns safe JSON when its database query fails', async () => {

@@ -36,13 +36,23 @@ function emitChange(req) {
   req.io?.emit('erp-data-changed');
 }
 
+function parseSafeInteger(value) {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim() !== '') return Number(value);
+  return NaN;
+}
+
 function parseMaterials(materials) {
   if (!Array.isArray(materials) || materials.length === 0) return null;
   const normalized = [];
+  const quantityTotals = new Map();
   for (const item of materials) {
     const itemId = String(item?.itemId || '').trim();
-    const quantity = Number(item?.qty);
-    if (!itemId || !Number.isInteger(quantity) || quantity < 1) return null;
+    const quantity = parseSafeInteger(item?.qty);
+    if (!itemId || !Number.isSafeInteger(quantity) || quantity < 1) return null;
+    const total = (quantityTotals.get(itemId) || 0) + quantity;
+    if (!Number.isSafeInteger(total)) return null;
+    quantityTotals.set(itemId, total);
     normalized.push({ itemId, itemName: String(item.itemName || '').trim(), qty: quantity });
   }
   return normalized;
@@ -67,19 +77,19 @@ router.get('/', authenticateToken, requireRoles(CAN_VIEW_INVENTORY), (req, res) 
 router.post('/', authenticateToken, requireRoles(['Accounting', 'Admin']), (req, res) => {
   const itemName = String(req.body.item_name || '').trim();
   const category = String(req.body.category || 'Active Equipment').trim();
-  const quantity = Number(req.body.qty);
+  const quantity = parseSafeInteger(req.body.qty);
   const unitCost = Number(req.body.unit_cost);
   const minAlertQty = req.body.min_alert_qty === undefined || req.body.min_alert_qty === ''
     ? 5
-    : Number(req.body.min_alert_qty);
+    : parseSafeInteger(req.body.min_alert_qty);
 
-  if (!itemName || !category || !Number.isInteger(quantity) || quantity < 1) {
+  if (!itemName || !category || !Number.isSafeInteger(quantity) || quantity < 1) {
     return res.status(400).json({ message: 'Enter an item name, category, and a positive whole-number quantity.' });
   }
   if (!Number.isFinite(unitCost) || unitCost <= 0) {
     return res.status(400).json({ message: 'Unit cost must be greater than zero.' });
   }
-  if (!Number.isInteger(minAlertQty) || minAlertQty < 0) {
+  if (!Number.isSafeInteger(minAlertQty) || minAlertQty < 0) {
     return res.status(400).json({ message: 'Minimum alert quantity must be zero or a positive whole number.' });
   }
 
@@ -293,16 +303,33 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
         const assigned = workOrder
           ? parseJsonArray(workOrder.assigned_materials || '[]', null)
           : null;
-        if (workOrder && (!assigned || (assigned.length > 0 && !parseMaterials(assigned)))) {
+        const normalizedAssigned = workOrder && Array.isArray(assigned)
+          ? (assigned.length === 0 ? [] : parseMaterials(assigned))
+          : null;
+        if (workOrder && (!normalizedAssigned || !Array.isArray(assigned))) {
           return { conflict: true, detail: 'The linked work order has invalid issued-material data.' };
         }
 
         const quantities = new Map();
         for (const material of materials) quantities.set(material.itemId, (quantities.get(material.itemId) || 0) + material.qty);
+        if (workOrder) {
+          const combinedAllocations = new Map();
+          for (const material of [...normalizedAssigned, ...materials]) {
+            const total = (combinedAllocations.get(material.itemId) || 0) + material.qty;
+            if (!Number.isSafeInteger(total)) {
+              return { conflict: true, detail: 'The combined issued-material quantity would exceed the supported limit.' };
+            }
+            combinedAllocations.set(material.itemId, total);
+          }
+        }
+
         const stock = [];
         for (const [itemId, quantity] of quantities) {
           const item = db.prepare('SELECT id, item_name, qty FROM inventory WHERE id = ?').get(itemId);
           if (!item) return { conflict: true, detail: `Inventory item ${itemId} no longer exists.` };
+          if (!Number.isSafeInteger(item.qty) || item.qty < 0) {
+            return { conflict: true, detail: `Inventory item ${item.item_name} has an unsupported stock quantity.` };
+          }
           if (item.qty < quantity) return { insufficientStock: true, itemName: item.item_name, available: item.qty, requested: quantity };
           stock.push({ ...item, quantity });
         }
