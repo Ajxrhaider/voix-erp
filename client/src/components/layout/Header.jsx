@@ -403,6 +403,16 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
                   </button>
                 ))}
               </div>
+              <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2.5">
+                <Link
+                  to="/notifications"
+                  onClick={() => setNotificationsOpen(false)}
+                  className="flex items-center justify-between rounded-lg px-2 py-1.5 text-xs font-bold text-voix-700 transition hover:bg-voix-50 hover:text-voix-900 focus-visible:ring-2 focus-visible:ring-voix-500"
+                >
+                  View notification history
+                  <span aria-hidden="true">→</span>
+                </Link>
+              </div>
           </div>
         </div>
 

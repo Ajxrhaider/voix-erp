@@ -16,13 +16,15 @@ export const MODULE_ACCESS_ROLES = {
   '/hr': ['HR', 'Management', 'GM', 'Dev'],
   '/management': ['Management', 'GM', 'Dev'],
   '/admin': ['Admin', 'Dev', 'Management', 'GM'],
-  '/profile': ['All']
+  '/profile': ['All'],
+  '/notifications': ['All']
 };
 
 export const OVERRIDE_ROLES = new Set(['Management', 'GM', 'Dev']);
 
 export const MODULE_NAV_ITEMS = [
   { name: 'Dashboard', path: '/' },
+  { name: 'Notifications', path: '/notifications' },
   { name: 'Sales Pipeline', path: '/sales' },
   { name: 'Deployments', path: '/deployments' },
   { name: 'CRM Profiles', path: '/customers' },

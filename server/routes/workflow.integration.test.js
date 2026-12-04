@@ -103,6 +103,7 @@ test('database startup creates focused indexes for the ERP feed queries', () => 
     'idx_deployments_created_at_id',
     'idx_accounting_ledger_entry_date_id',
     'idx_notifications_user_unread_created',
+    'idx_notifications_user_id_desc',
     'idx_notifications_unread_payment_due',
     'idx_audit_logs_created_at_id'
   ]) {
@@ -480,6 +481,83 @@ test('notification reads are user-scoped, projected, and non-cacheable', async (
   } finally {
     db.prepare('DELETE FROM notifications WHERE id IN (?, ?)')
       .run(Number(ownNotification.lastInsertRowid), Number(otherNotification.lastInsertRowid));
+  }
+});
+
+test('notification history is searchable, paginated, private, and role-projected', async () => {
+  const salesId = 'EMP-NOTIFICATION-HISTORY-SALES';
+  const otherId = 'EMP-NOTIFICATION-HISTORY-OTHER';
+  const insertUser = db.prepare(`
+    INSERT INTO users (id, username, password, fullname, roles, department, is_active)
+    VALUES (?, ?, 'synthetic-test-hash', ?, ?, 'Synthetic', 1)
+  `);
+  insertUser.run(salesId, 'notification.history.sales', 'Synthetic Sales History Viewer', JSON.stringify(['Sales']));
+  insertUser.run(otherId, 'notification.history.other', 'Synthetic Other History Owner', JSON.stringify(['HR']));
+  const salesToken = createTestToken({
+    id: salesId, username: 'notification.history.sales', roles: ['Sales'], fullname: 'Synthetic Sales History Viewer'
+  });
+  const insertNotification = db.prepare(`
+    INSERT INTO notifications (user_id, dedupe_key, reference_id, title, message, type, is_read, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const ownIds = [];
+  try {
+    ownIds.push(Number(insertNotification.run(
+      'EMP-000', 'history-own-old-unread', 'PRIVATE-REF-OLD-UNREAD', 'Old unread system update', 'Older private text.', 'System', 0, '2026-11-10 10:00:00'
+    ).lastInsertRowid));
+    ownIds.push(Number(insertNotification.run(
+      'EMP-000', 'history-own-read', 'PRIVATE-REF-READ', 'Read system update', 'Previously read message.', 'System', 1, '2026-11-11 10:00:00'
+    ).lastInsertRowid));
+    ownIds.push(Number(insertNotification.run(
+      'EMP-000', 'history-own-new-unread', 'PRIVATE-REF-NEW', 'Newest system update', 'Latest private text.', 'System', 0, '2026-11-12 10:00:00'
+    ).lastInsertRowid));
+    insertNotification.run(otherId, 'history-other', 'OTHER-PRIVATE-REF', 'Other account update', 'Must remain private.', 'System', 0, '2026-11-13 10:00:00');
+    insertNotification.run(salesId, 'history-sales-system', 'SALES-REF-SYSTEM', 'Sales system update', 'Visible sales alert.', 'System', 0, '2026-11-13 10:01:00');
+    insertNotification.run(salesId, 'history-sales-payment', 'SALES-REF-PAYMENT', 'Hidden payment alert', 'Sensitive finance notice.', 'Payment', 0, '2026-11-13 10:02:00');
+    insertNotification.run(salesId, 'history-sales-due', 'SALES-REF-DUE', 'Hidden due alert', 'Sensitive due notice.', 'Payment Due', 0, '2026-11-13 10:03:00');
+
+    const firstResponse = await api('/api/auth/notifications/history?view=all&limit=2');
+    assert.equal(firstResponse.status, 200);
+    assert.equal(firstResponse.headers.get('cache-control'), 'private, no-store');
+    const firstPage = await firstResponse.json();
+    assert.deepEqual(firstPage.entries.map(({ id }) => id), ownIds.slice().reverse().slice(0, 2));
+    assert.equal(firstPage.has_more, true);
+    assert.equal(firstPage.next_cursor, ownIds[1]);
+    assert.deepEqual(Object.keys(firstPage.entries[0]).sort(), ['id', 'title', 'message', 'type', 'is_read', 'created_at'].sort());
+    for (const privateField of ['user_id', 'dedupe_key', 'reference_id']) {
+      assert.equal(Object.hasOwn(firstPage.entries[0], privateField), false);
+    }
+
+    const secondResponse = await api(`/api/auth/notifications/history?view=all&limit=2&cursor=${firstPage.next_cursor}`);
+    const secondPage = await secondResponse.json();
+    assert.deepEqual(secondPage.entries.map(({ id }) => id), [ownIds[0]]);
+    assert.equal(secondPage.has_more, false);
+    assert.equal(secondPage.next_cursor, null);
+
+    const unreadResponse = await api('/api/auth/notifications/history?view=unread&limit=10');
+    const unreadPage = await unreadResponse.json();
+    assert.deepEqual(unreadPage.entries.map(({ id }) => id), [ownIds[2], ownIds[0]]);
+    assert.ok(unreadPage.entries.every(({ is_read }) => is_read === 0));
+    const readResponse = await api('/api/auth/notifications/history?view=read&limit=10');
+    assert.deepEqual((await readResponse.json()).entries.map(({ id }) => id), [ownIds[1]]);
+
+    const searchResponse = await api('/api/auth/notifications/history?view=all&limit=10&q=old%20unread');
+    assert.deepEqual((await searchResponse.json()).entries.map(({ id }) => id), [ownIds[0]]);
+
+    const salesResponse = await api('/api/auth/notifications/history?view=all&limit=10', { authToken: salesToken });
+    const salesHistory = await salesResponse.json();
+    assert.deepEqual(salesHistory.entries.map(({ title }) => title), ['Sales system update']);
+
+    for (const invalidQuery of [
+      'view=archived', 'limit=0', 'limit=101', 'cursor=0', 'cursor=not-a-number', `q=${'x'.repeat(101)}`
+    ]) {
+      const invalidResponse = await api(`/api/auth/notifications/history?${invalidQuery}`);
+      assert.equal(invalidResponse.status, 400, `expected invalid query ${invalidQuery} to be rejected`);
+    }
+  } finally {
+    db.prepare('DELETE FROM notifications WHERE dedupe_key LIKE ?').run('history-%');
+    db.prepare('DELETE FROM user_sessions WHERE user_id = ?').run(salesId);
+    db.prepare('DELETE FROM users WHERE id IN (?, ?)').run(salesId, otherId);
   }
 });
 

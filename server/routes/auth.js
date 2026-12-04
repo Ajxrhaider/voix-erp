@@ -8,6 +8,7 @@ import { writeAuditLog } from '../services/auditLog.js';
 import { createLoginRateLimiter, loginRateLimiter } from '../middleware/loginRateLimit.js';
 import { emitSessionRevoked } from '../middleware/socketAuthentication.js';
 import { validateNewPassword } from '../utils/passwordPolicy.js';
+import { logServerError } from '../utils/safeLogger.js';
 import { parseJsonStringArray } from '../../shared/safeJson.js';
 
 const router = express.Router();
@@ -29,6 +30,13 @@ function rolesForUser(user) {
 function canManagePrivilegedStaffRoles(user) {
   return rolesForUser(user).some((role) => STAFF_ROLE_ADMINISTRATORS.has(role));
 }
+
+function positiveIntegerQuery(value, maximum) {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= maximum ? parsed : null;
+}
+
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'voix_erp_dev_secret_key_2026');
 if (!JWT_SECRET) throw new Error('JWT_SECRET must be set before starting the API in production.');
 
@@ -294,6 +302,66 @@ router.get('/notifications', authenticateToken, (req, res) => {
   `).all(req.user.id);
   res.setHeader('Cache-Control', 'private, no-store');
   res.json(notifs);
+});
+
+router.get('/notifications/history', authenticateToken, (req, res) => {
+  const view = req.query.view === undefined ? 'all' : req.query.view;
+  const rawQuery = req.query.q === undefined ? '' : req.query.q;
+  if (typeof view !== 'string' || !['all', 'read', 'unread'].includes(view)) {
+    return res.status(400).json({ message: 'Choose all, read, or unread notifications.' });
+  }
+  if (typeof rawQuery !== 'string' || rawQuery.length > 100) {
+    return res.status(400).json({ message: 'Notification search must be a text value of at most 100 characters.' });
+  }
+
+  const limit = req.query.limit === undefined ? 30 : positiveIntegerQuery(req.query.limit, 100);
+  const cursor = req.query.cursor === undefined
+    ? null
+    : positiveIntegerQuery(req.query.cursor, Number.MAX_SAFE_INTEGER);
+  if (!limit || (req.query.cursor !== undefined && !cursor)) {
+    return res.status(400).json({ message: 'Notification page limit must be 1–100 and cursor must be a positive integer.' });
+  }
+
+  try {
+    // The history page can be opened directly on a sleeping free-tier instance,
+    // so refresh the same due-payment feed that the header uses before reading it.
+    syncUpcomingPaymentNotifications(req.io);
+    const filters = ['user_id = ?'];
+    const values = [req.user.id];
+    if (view === 'read') filters.push('is_read = 1');
+    if (view === 'unread') filters.push('is_read = 0');
+    if (!canViewCustomerPaymentNotifications(req.user.roles)) {
+      filters.push("lower(type) NOT IN ('payment', 'payment due')");
+    }
+    const search = rawQuery.trim();
+    if (search) {
+      filters.push("instr(lower(coalesce(title, '') || ' ' || coalesce(message, '')), lower(?)) > 0");
+      values.push(search);
+    }
+    if (cursor) {
+      filters.push('id < ?');
+      values.push(cursor);
+    }
+
+    const rows = db.prepare(`
+      SELECT id, title, message, type, is_read, created_at
+      FROM notifications
+      WHERE ${filters.join(' AND ')}
+      ORDER BY id DESC
+      LIMIT ?
+    `).all(...values, limit + 1);
+    const hasMore = rows.length > limit;
+    const entries = rows.slice(0, limit);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.json({
+      entries,
+      has_more: hasMore,
+      next_cursor: hasMore && entries.length ? entries.at(-1).id : null
+    });
+  } catch (error) {
+    logServerError('notifications_history_could_not_be_loaded', error, req);
+    return res.status(500).json({ message: 'Notification history could not be loaded.' });
+  }
 });
 
 router.patch('/notifications/:id/read', authenticateToken, (req, res) => {

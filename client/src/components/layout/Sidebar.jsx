@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   Activity,
   BarChart3,
+  Bell,
   FileSignature,
   Headset,
   PackageSearch,
@@ -18,6 +19,7 @@ import { MODULE_NAV_ITEMS, hasModuleAccess } from '../../utils/moduleAccess.js';
 
 const NAV_ICONS = {
   '/': BarChart3,
+  '/notifications': Bell,
   '/sales': TrendingUp,
   '/deployments': Server,
   '/customers': Users,
