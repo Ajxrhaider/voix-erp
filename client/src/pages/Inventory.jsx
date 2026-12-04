@@ -84,12 +84,14 @@ export default function Inventory() {
     }
   };
 
-  const handleIssueMaterials = async (id) => {
+  const handleIssueMaterials = async (id, expectedStage) => {
     if (issuingRequisitionIds.has(id)) return;
     setIssuingRequisitionIds((current) => new Set(current).add(id));
     setErrorMessage('');
     try {
-      const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/approve`, { method: 'PATCH' });
+      const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/approve`, {
+        method: 'PATCH', body: JSON.stringify({ expected_stage: expectedStage })
+      });
       const body = await readResponse(response, 'Materials could not be issued.');
       notify(body.message || 'Materials issued and inventory stock updated.', { type: 'success' });
       try {
@@ -182,7 +184,7 @@ export default function Inventory() {
                   </ul>
                 </div>
                 <div className="flex items-end shrink-0 border-t sm:border-t-0 pt-3 sm:pt-0 mt-1 sm:mt-0">
-                  <button type="button" onClick={() => handleIssueMaterials(req.id)} disabled={issuingRequisitionIds.has(req.id)} aria-busy={issuingRequisitionIds.has(req.id)} className="bg-slate-900 hover:bg-blue-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition w-full sm:w-auto shadow-sm disabled:cursor-wait disabled:opacity-60">{issuingRequisitionIds.has(req.id) ? 'Issuing…' : 'Issue Materials'}</button>
+                  <button type="button" onClick={() => handleIssueMaterials(req.id, req.approval_stage)} disabled={issuingRequisitionIds.has(req.id)} aria-busy={issuingRequisitionIds.has(req.id)} className="bg-slate-900 hover:bg-blue-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition w-full sm:w-auto shadow-sm disabled:cursor-wait disabled:opacity-60">{issuingRequisitionIds.has(req.id) ? 'Issuing…' : 'Issue Materials'}</button>
                 </div>
               </div>
             ))}

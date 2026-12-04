@@ -77,6 +77,7 @@ describe('inventory field projection rendering', () => {
     expect(issuingButton.disabled).toBe(true);
     fireEvent.click(issuingButton);
     expect(authFetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(authFetch.mock.calls[0][1].body)).toEqual({ expected_stage: 'Pending Inventory' });
 
     resolveIssue({ ok: true, status: 200, json: async () => ({ message: 'Materials issued.' }) });
     await waitFor(() => expect(refreshSystemData).toHaveBeenCalledTimes(1));

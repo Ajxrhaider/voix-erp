@@ -311,8 +311,12 @@ router.patch('/requisitions/:id/reject', authenticateToken, (req, res) => {
     const rejectRequest = db.transaction(() => {
       const requisition = db.prepare('SELECT * FROM requisitions WHERE id = ?').get(req.params.id);
       if (!requisition) return { notFound: true };
-      if (!APPROVAL_ROLES[requisition.approval_stage]) return { conflict: true };
-      if (!canApproveStage(req.user, requisition.approval_stage)) return { forbidden: true };
+      const currentStage = requisition.approval_stage;
+      if (!APPROVAL_ROLES[currentStage]) return { conflict: true };
+      if (!canApproveStage(req.user, currentStage)) return { forbidden: true };
+      const expectedStage = req.body?.expected_stage;
+      if (typeof expectedStage !== 'string' || !APPROVAL_ROLES[expectedStage]) return { invalidExpectedStage: true };
+      if (expectedStage !== currentStage) return { stale: true };
       db.prepare("UPDATE requisitions SET approval_stage = 'Rejected' WHERE id = ?").run(requisition.id);
       return { requisition };
     });
@@ -324,7 +328,8 @@ router.patch('/requisitions/:id/reject', authenticateToken, (req, res) => {
 
   if (result.notFound) return res.status(404).json({ message: 'Requisition not found.' });
   if (result.forbidden) return res.status(403).json({ message: 'You are not authorized to reject this approval stage.' });
-  if (result.conflict) return res.status(409).json({ message: 'This requisition is no longer awaiting approval.' });
+  if (result.invalidExpectedStage) return res.status(400).json({ message: 'The approval stage is required to reject this requisition.' });
+  if (result.stale || result.conflict) return res.status(409).json({ message: 'This requisition changed. Refresh it and review the current approval stage before acting.' });
 
   const requester = db.prepare('SELECT email FROM users WHERE id = ?').get(result.requisition.requested_by);
   if (requester?.email) {
@@ -341,12 +346,17 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
       const requisition = db.prepare('SELECT * FROM requisitions WHERE id = ?').get(req.params.id);
       if (!requisition) return { notFound: true };
       const currentStage = requisition.approval_stage;
+      const expectedStage = req.body?.expected_stage;
       if (currentStage === 'Completed' && requisition.type === 'Materials') {
         if (!canApproveStage(req.user, 'Pending Inventory')) return { forbidden: true };
+        if (typeof expectedStage !== 'string' || !APPROVAL_ROLES[expectedStage]) return { invalidExpectedStage: true };
+        if (expectedStage !== 'Pending Inventory') return { stale: true };
         return { alreadyCompleted: true };
       }
       if (!APPROVAL_ROLES[currentStage]) return { conflict: true };
       if (!canApproveStage(req.user, currentStage)) return { forbidden: true };
+      if (typeof expectedStage !== 'string' || !APPROVAL_ROLES[expectedStage]) return { invalidExpectedStage: true };
+      if (expectedStage !== currentStage) return { stale: true };
 
       const requester = db.prepare('SELECT email FROM users WHERE id = ?').get(requisition.requested_by);
       let nextStage;
@@ -470,6 +480,8 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
 
   if (result.notFound) return res.status(404).json({ message: 'Requisition not found.' });
   if (result.forbidden) return res.status(403).json({ message: 'You are not authorized to approve this stage.' });
+  if (result.invalidExpectedStage) return res.status(400).json({ message: 'The approval stage is required to approve this requisition.' });
+  if (result.stale) return res.status(409).json({ message: 'This requisition changed. Refresh it and review the current approval stage before acting.' });
   if (result.alreadyCompleted) {
     return res.json({ already_completed: true, message: 'Materials were already issued; inventory was not changed again.' });
   }

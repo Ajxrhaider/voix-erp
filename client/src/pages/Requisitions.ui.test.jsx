@@ -1,6 +1,6 @@
 import React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
 import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import Requisitions from './Requisitions.jsx';
@@ -74,6 +74,26 @@ describe('requisition amount projection', () => {
 
     expect(screen.getByText(/Low stock: only 2 currently available/)).toBeTruthy();
     expect(screen.getByText(/approval will recheck live stock/)).toBeTruthy();
+  });
+
+  it('locks both approval actions while saving and submits the stage the reviewer saw', async () => {
+    let resolveAction;
+    const authFetch = vi.fn(() => new Promise((resolve) => { resolveAction = resolve; }));
+    const refreshSystemData = vi.fn(async () => {});
+    renderRequisitions(['Management'], 1234, '[]', 'Cash', { authFetch, refreshSystemData });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign & Approve' }));
+    const approvingButton = screen.getByRole('button', { name: 'Approving…' });
+    const rejectingButton = screen.getByRole('button', { name: 'Reject' });
+    expect(approvingButton.disabled).toBe(true);
+    expect(rejectingButton.disabled).toBe(true);
+    fireEvent.click(approvingButton);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(authFetch.mock.calls[0][1].body)).toEqual({ expected_stage: 'Pending Accounting' });
+
+    resolveAction({ ok: true, status: 200, json: async () => ({}) });
+    await waitFor(() => expect(refreshSystemData).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sign & Approve' }).disabled).toBe(false));
   });
 
   it('filters pending requests by approval stage and keeps the export scoped to the filtered list', () => {
