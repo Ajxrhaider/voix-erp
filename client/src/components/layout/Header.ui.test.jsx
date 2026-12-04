@@ -1,7 +1,7 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { AppContext } from '../../context/AppContext.jsx';
 import Header from './Header.jsx';
 
@@ -10,10 +10,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderHeader({ pathname = '/', notificationRows = [] } = {}) {
+function CurrentPath() {
+  const location = useLocation();
+  return <output data-testid="current-path">{location.pathname}</output>;
+}
+
+function renderHeader({ pathname = '/', notificationRows = [], notificationsOk = true, searchResults = [], searchOk = true } = {}) {
   const authFetch = vi.fn(async (route) => route === '/api/auth/notifications'
-    ? { ok: true, json: async () => notificationRows }
-    : { ok: true, json: async () => ({}) });
+    ? { ok: notificationsOk, json: async () => notificationRows }
+    : route.startsWith('/api/search?')
+      ? { ok: searchOk, json: async () => searchOk ? ({ results: searchResults }) : ({ message: 'Synthetic search error.' }) }
+      : { ok: true, json: async () => ({}) });
   const logout = vi.fn();
   vi.stubGlobal('fetch', vi.fn(async () => ({
     ok: true,
@@ -28,6 +35,7 @@ function renderHeader({ pathname = '/', notificationRows = [] } = {}) {
         logout
       }}>
         <Header setIsMobileMenuOpen={vi.fn()} />
+        <CurrentPath />
       </AppContext.Provider>
     </MemoryRouter>
   );
@@ -45,6 +53,64 @@ describe('application header', () => {
   it('labels a role-specific overview in the application header', () => {
     renderHeader({ pathname: '/roles/sales' });
     expect(screen.getByText('Sales overview')).toBeTruthy();
+  });
+
+  it('surfaces failed notification reads instead of silently retaining a healthy state', async () => {
+    renderHeader({ notificationsOk: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
+    const notificationError = await screen.findByText('Notifications are temporarily unavailable.');
+    expect(notificationError.getAttribute('role')).toBe('status');
+  });
+
+  it('offers only role-accessible page commands and opens them without querying records', async () => {
+    const { authFetch } = renderHeader();
+    fireEvent.click(screen.getByRole('button', { name: 'Search pages and records' }));
+    const searchInput = screen.getByRole('combobox', { name: 'Search pages and records' });
+    fireEvent.change(searchInput, { target: { value: 's' } });
+
+    const salesPage = await screen.findByRole('option', { name: /Sales Pipeline/ });
+    expect(screen.queryByRole('option', { name: /Accounting/ })).toBeNull();
+    expect(authFetch.mock.calls.some(([route]) => route.startsWith('/api/search?'))).toBe(false);
+
+    fireEvent.click(salesPage);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search pages and records' })).toBeNull());
+    expect(screen.getByTestId('current-path').textContent).toBe('/sales');
+  });
+
+  it('opens the command palette with Ctrl-K, searches records, and navigates by keyboard', async () => {
+    const { authFetch } = renderHeader({ searchResults: [{
+      id: 'WO-UI-SEARCH-001',
+      type: 'Work order',
+      title: 'Synthetic Work Order',
+      subtitle: 'Repair fiber · Ikeja · Assigned',
+      path: '/work-orders'
+    }] });
+
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Search pages and records' });
+    const searchInput = screen.getByRole('combobox', { name: 'Search pages and records' });
+    expect(document.activeElement).toBe(searchInput);
+    expect(dialog).toBeTruthy();
+
+    fireEvent.change(searchInput, { target: { value: 'synthetic' } });
+    expect(await screen.findByText('Synthetic Work Order')).toBeTruthy();
+    await waitFor(() => expect(authFetch.mock.calls.some(([route]) => route === '/api/search?q=synthetic')).toBe(true));
+
+    fireEvent.keyDown(searchInput, { key: 'ArrowDown' });
+    fireEvent.keyDown(searchInput, { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search pages and records' })).toBeNull());
+    expect(screen.getByTestId('current-path').textContent).toBe('/work-orders');
+  });
+
+  it('announces backend search failures and keeps the command palette usable', async () => {
+    const { authFetch } = renderHeader({ searchOk: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Search pages and records' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search pages and records' }), { target: { value: 'missing' } });
+
+    const error = await screen.findByRole('alert');
+    expect(error.textContent).toContain('Synthetic search error.');
+    expect(authFetch.mock.calls.some(([route]) => route === '/api/search?q=missing')).toBe(true);
+    expect(screen.getByRole('dialog', { name: 'Search pages and records' })).toBeTruthy();
   });
 
   it('opens the notification dialog, marks an item read, and closes with Escape', async () => {

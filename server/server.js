@@ -30,6 +30,7 @@ import accountingRoutes from './routes/accounting.js';
 import paymentWebhookRoutes from './routes/paymentWebhooks.js';
 import testDataResetRoutes from './routes/testDataReset.js';
 import workspaceRoutes from './routes/workspaces.js';
+import searchRoutes from './routes/search.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -88,6 +89,7 @@ io.on('connection', (socket) => {
 // Mount Modular Endpoints
 app.use('/api/auth', authRoutes);
 app.use('/api/workspace', workspaceRoutes);
+app.use('/api/search', searchRoutes);
 // Keep the original CRM root available while matching the customer URLs used
 // by the current frontend and the legacy Sales dashboard.
 app.use('/api/crm', customerRoutes);
