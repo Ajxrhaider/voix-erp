@@ -1,8 +1,8 @@
-import React, { useState, useContext, useEffect } from 'react';
+import React, { useState, useContext, useEffect, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import { getLocalIsoDate } from '../utils/billingDates.js';
 import ModuleLayout from '../components/layout/ModuleLayout';
-import { Users, FileText, UserPlus, SplitSquareHorizontal } from 'lucide-react';
+import { Users, FileText, UserPlus, SplitSquareHorizontal, Search, X } from 'lucide-react';
 import { parseJsonObjectArray, parseJsonStringArray } from '../../../shared/safeJson.js';
 
 const FIBER_REPORT_VIEW_ROLES = ['NOC', 'Fiber', 'HOD Fiber'];
@@ -21,6 +21,7 @@ export default function Fiber() {
   const [isReportSubmitting, setIsReportSubmitting] = useState(false);
   const [splittingTeam, setSplittingTeam] = useState(null);
   const [fiberReports, setFiberReports] = useState([]);
+  const [reportSearch, setReportSearch] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [selectedLeftoverItem, setSelectedLeftoverItem] = useState('');
   const [selectedLeftoverQty, setSelectedLeftoverQty] = useState('');
@@ -55,6 +56,16 @@ export default function Fiber() {
       .catch(error => { if (!cancelled) setErrorMessage(error.message || 'Could not load fiber reports.'); });
     return () => { cancelled = true; };
   }, [activeTab, authFetch, canViewFiberReports]);
+
+  const filteredFiberReports = useMemo(() => {
+    const query = reportSearch.trim().toLocaleLowerCase();
+    if (!query) return fiberReports;
+    return fiberReports.filter((report) => [
+      report.id, report.work_order_id, report.ticket_no, report.report_date,
+      report.splicer_name, report.vehicle_route, report.closure_location_gps,
+      report.failure_point_desc, report.manipulations_made
+    ].some((value) => String(value || '').toLocaleLowerCase().includes(query)));
+  }, [fiberReports, reportSearch]);
 
   const readResponse = async (response, fallback) => {
     const body = await response.json().catch(() => ({}));
@@ -181,12 +192,51 @@ export default function Fiber() {
       title="Field Operations"
       subtitle="Dynamic routing teams & Official splicing reports"
       icon={<Users className="w-6 h-6" />}
+      csvExport={activeTab === 'reports' && canViewFiberReports ? {
+        filename: 'fiber-splicing-reports',
+        label: 'Export reports',
+        rows: filteredFiberReports,
+        columns: [
+          { label: 'Report ID', key: 'id' },
+          { label: 'Work order', key: 'work_order_id' },
+          { label: 'Ticket', key: 'ticket_no' },
+          { label: 'Report date', key: 'report_date' },
+          { label: 'Splicer', key: 'splicer_name' },
+          { label: 'Vehicle / route', key: 'vehicle_route' },
+          { label: 'Failure point', key: 'failure_point_desc' },
+          { label: 'Closure location', key: 'closure_location_gps' },
+          { label: 'OTDR distance (m)', key: 'otdr_distance_meters' },
+          { label: 'Work performed', key: 'manipulations_made' }
+        ]
+      } : undefined}
       tabs={[
         { id: 'teams', label: 'Daily Active Teams' },
         ...(canViewFiberReports ? [{ id: 'reports', label: 'Fiber Reports' }] : [])
       ]}
       activeTab={activeTab}
       onTabChange={(tab) => { setActiveTab(tab); setErrorMessage(''); }}
+      filterBar={activeTab === 'reports' && canViewFiberReports && (
+        <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-end">
+          <label className="relative min-w-0 flex-1 text-xs font-bold text-slate-700">
+            Search fiber reports
+            <span className="relative mt-1 block">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                type="search"
+                aria-label="Search fiber reports"
+                value={reportSearch}
+                onChange={(event) => setReportSearch(event.target.value)}
+                placeholder="Ticket, work order, splicer, location, or issue"
+                className="min-h-11 w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-10 text-sm font-normal text-slate-900 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-voix-600"
+              />
+              {reportSearch && <button type="button" aria-label="Clear fiber report search" onClick={() => setReportSearch('')} className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X aria-hidden="true" className="h-4 w-4" /></button>}
+            </span>
+          </label>
+          <p role="status" aria-live="polite" className="shrink-0 pb-3 text-xs font-semibold text-slate-600">
+            Showing {filteredFiberReports.length} of {fiberReports.length} reports
+          </p>
+        </div>
+      )}
       headerActions={hasRole(['HOD Fiber', 'Management', 'GM', 'Dev']) && (
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
           <button onClick={() => {setErrorMessage(''); setTeamData({ name: '', leader_id: '', member_ids: [], assigned_vehicle: '' }); setIsTeamModal(true);}} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><UserPlus className="w-4 h-4"/> Mobilize Team</button>
@@ -221,7 +271,7 @@ export default function Fiber() {
         </div>
       ) : (
         <div className="erp-readable-list space-y-3">
-          {fiberReports.map((report) => (
+          {filteredFiberReports.map((report) => (
             <article key={report.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold text-slate-900">{report.work_order_id || report.ticket_no || report.id}</h3>
@@ -233,11 +283,11 @@ export default function Fiber() {
               <p className="mt-2 whitespace-pre-wrap text-xs text-slate-600">{report.manipulations_made}</p>
             </article>
           ))}
-          {fiberReports.length === 0 && (
+          {filteredFiberReports.length === 0 && (
             <div className="bg-white p-6 sm:p-12 text-center border-2 border-dashed border-slate-200 rounded-xl text-slate-500 w-full">
               <FileText className="w-10 h-10 mx-auto mb-3 text-slate-300" />
-              <p className="font-semibold text-slate-700">No fiber restoration reports have been submitted yet.</p>
-              <p className="text-xs sm:text-sm mt-1">Submitted reports will be archived here.</p>
+              <p className="font-semibold text-slate-700">{fiberReports.length === 0 ? 'No fiber restoration reports have been submitted yet.' : 'No reports match this search.'}</p>
+              <p className="text-xs sm:text-sm mt-1">{fiberReports.length === 0 ? 'Submitted reports will be archived here.' : 'Try another ticket, work order, splicer, location, or issue.'}</p>
             </div>
           )}
         </div>

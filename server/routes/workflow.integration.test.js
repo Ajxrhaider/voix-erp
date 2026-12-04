@@ -1284,6 +1284,15 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
     leftover_materials: [{ itemId: stock.id, itemName: 'Integration Drop Cable', qty: 1 }],
     return_to_inventory: true
   };
+  for (const [field, value] of [
+    ['vehicle_route', ' '], ['time_arrived', ''], ['ticket_no', ' '], ['route_segment', '']
+  ]) {
+    const incompleteReportResponse = await api('/api/teams/fiber-report', {
+      method: 'POST',
+      body: { ...reportData, [field]: value }
+    });
+    assert.equal(incompleteReportResponse.status, 400);
+  }
   for (const leftover_materials of [
     [{ itemName: 'Uncoded leftover cable', qty: 1 }],
     [{ itemId: stock.id, itemName: 'Integration Drop Cable', qty: true }],
