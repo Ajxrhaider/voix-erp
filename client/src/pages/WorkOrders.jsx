@@ -1,8 +1,8 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useContext, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
-import { Wrench, CheckSquare, PackagePlus, Trash2 } from 'lucide-react';
+import { Wrench, CheckSquare, PackagePlus, Trash2, Search, X } from 'lucide-react';
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
 
 const parseMaterials = (value) => parseJsonObjectArray(value);
@@ -23,6 +23,27 @@ export default function WorkOrders() {
   const [selectedItem, setSelectedItem] = useState('');
   const [selectedQty, setSelectedQty] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const workOrderRows = Array.isArray(workOrders) ? workOrders : [];
+  const workOrderStatuses = [...new Set(workOrderRows.map((workOrder) => String(workOrder.status || '').trim()).filter(Boolean))].sort();
+  const filteredWorkOrders = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    const terminalStatuses = ['fulfilled', 'complete', 'completed', 'closed', 'cancelled', 'canceled'];
+    return workOrderRows.filter((workOrder) => {
+      const normalizedStatus = String(workOrder.status || '').trim().toLowerCase();
+      const matchesStatus = statusFilter === 'all' || (statusFilter === 'active'
+        ? !terminalStatuses.includes(normalizedStatus)
+        : normalizedStatus === statusFilter.slice('status:'.length));
+      const teamName = teams.find((team) => team.id === workOrder.team_id)?.name || workOrder.team_id;
+      const materials = parseMaterials(workOrder.assigned_materials).map((item) => item.itemName).join(' ');
+      const matchesSearch = !query || [workOrder.id, workOrder.ticket_id, workOrder.objective, workOrder.location, teamName, workOrder.status, materials]
+        .some((value) => String(value || '').toLocaleLowerCase().includes(query));
+      return matchesStatus && matchesSearch;
+    });
+  }, [searchQuery, statusFilter, teams, workOrderRows]);
+  const hasActiveFilters = Boolean(searchQuery.trim()) || statusFilter !== 'all';
+  const clearFilters = () => { setSearchQuery(''); setStatusFilter('all'); };
 
   const handleOpenReq = (wo) => {
     setErrorMessage('');
@@ -143,10 +164,41 @@ export default function WorkOrders() {
       title="Field Work Orders"
       subtitle="Track assigned dispatches and manage material allocations"
       icon={<Wrench className="w-6 h-6" />}
+      csvExport={{
+        filename: 'work-orders',
+        rows: filteredWorkOrders,
+        columns: [
+          { label: 'Work order', key: 'id' },
+          { label: 'Source ticket', key: 'ticket_id' },
+          { label: 'Objective', key: 'objective' },
+          { label: 'Location', key: 'location' },
+          { label: 'Assigned team', value: (order) => teams.find((team) => team.id === order.team_id)?.name || order.team_id },
+          { label: 'Status', key: 'status' },
+          { label: 'Materials issued', value: (order) => parseMaterials(order.assigned_materials).map((item) => `${item.itemName} (${item.qty})`).join('; ') }
+        ]
+      }}
+      filterBar={(
+        <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-end">
+          <label className="relative min-w-0 flex-1">
+            <span className="sr-only">Search work orders</span>
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input type="search" aria-label="Search work orders" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search work order, ticket, location, or materials" className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:ring-2 focus-visible:ring-voix-600" />
+          </label>
+          <label className="min-w-0 sm:min-w-48">
+            <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">Work order status</span>
+            <select aria-label="Filter work orders by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900">
+              <option value="active">Active work orders</option><option value="all">All statuses</option>
+              {workOrderStatuses.map((status) => <option key={status} value={`status:${status.toLowerCase()}`}>{status}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={clearFilters} disabled={!hasActiveFilters} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"><X aria-hidden="true" className="h-4 w-4" /> Reset filters</button>
+          <p className="shrink-0 text-xs font-semibold text-slate-600" role="status" aria-live="polite">Showing {filteredWorkOrders.length} of {workOrderRows.length} work orders</p>
+        </div>
+      )}
     >
       {errorMessage && !isMatReqModalOpen && !isFulfillModalOpen && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
       <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
-        {workOrders.map(wo => {
+        {filteredWorkOrders.map(wo => {
           const team = teams.find(t => t.id === wo.team_id);
           const mats = parseMaterials(wo.assigned_materials);
           
@@ -182,7 +234,7 @@ export default function WorkOrders() {
             </div>
           );
         })}
-        {workOrders.length === 0 && <p className="text-slate-600 font-medium p-4 w-full">No active work orders found.</p>}
+        {filteredWorkOrders.length === 0 && <p role="status" className="text-slate-600 font-medium p-4 w-full">{workOrderRows.length === 0 ? 'No work orders are available.' : 'No work orders match these filters.'}</p>}
       </div>
 
       {/* Materials Requisition Modal */}

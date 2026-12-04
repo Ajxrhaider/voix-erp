@@ -8,7 +8,7 @@ import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { canEscalateTicket } from '../utils/ticketFilters.js';
 import { addMonthsClamped, getLocalIsoDate } from '../utils/billingDates.js';
 import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, toLocalDateTimeValue } from '../utils/downtime.js';
-import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard, History } from 'lucide-react';
+import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard, History, Search, X } from 'lucide-react';
 import { parseJsonObject, parseJsonObjectArray } from '../../../shared/safeJson.js';
 
 const CC_REPORT_ACCESS_ROLES = ['Customer Service', 'Management', 'GM', 'Dev'];
@@ -43,13 +43,28 @@ export default function CustomerService() {
   const [ccReportsLoading, setCcReportsLoading] = useState(false);
   const [viewingReport, setViewingReport] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const [ticketSearchQuery, setTicketSearchQuery] = useState('');
+  const [ticketStatusFilter, setTicketStatusFilter] = useState('all');
   
   const [formData, setFormData] = useState(blankTicketForm);
   const closingDowntimeSeconds = closingTicket?.is_full_outage
     ? getElapsedDowntimeSeconds(closingTicket.outage_start_at, closingTicket.outage_restored_at)
     : null;
-  const visibleQueryTickets = tickets.filter((ticket) => ticket.status !== 'Closed'
-    || (ticket.is_full_outage && Number(ticket.downtime_credit_applied_count || 0) < Number(ticket.downtime_record_count || 0)));
+  const visibleQueryTickets = useMemo(() => tickets.filter((ticket) => ticket.status !== 'Closed'
+    || (ticket.is_full_outage && Number(ticket.downtime_credit_applied_count || 0) < Number(ticket.downtime_record_count || 0))), [tickets]);
+  const queryTicketStatuses = useMemo(() => [...new Set(visibleQueryTickets.map((ticket) => String(ticket.status || '').trim()).filter(Boolean))].sort(), [visibleQueryTickets]);
+  const filteredQueryTickets = useMemo(() => {
+    const query = ticketSearchQuery.trim().toLocaleLowerCase();
+    return visibleQueryTickets.filter((ticket) => {
+      const normalizedStatus = String(ticket.status || '').trim().toLowerCase();
+      const matchesStatus = ticketStatusFilter === 'all' || normalizedStatus === ticketStatusFilter.slice('status:'.length);
+      const matchesSearch = !query || [ticket.id, ticket.external_ref, ticket.customer_name, ticket.query_type, ticket.category, ticket.location, ticket.description, ticket.assigned_to, ticket.priority]
+        .some((value) => String(value || '').toLocaleLowerCase().includes(query));
+      return matchesStatus && matchesSearch;
+    });
+  }, [ticketSearchQuery, ticketStatusFilter, visibleQueryTickets]);
+  const hasActiveTicketFilters = Boolean(ticketSearchQuery.trim()) || ticketStatusFilter !== 'all';
+  const clearTicketFilters = () => { setTicketSearchQuery(''); setTicketStatusFilter('all'); };
   const canViewCustomerCareReports = hasRole(CC_REPORT_ACCESS_ROLES);
   const canOverrideTicketClosure = hasRole(['Management']);
   const viewingReportDetails = useMemo(() => viewingReport ? ({
@@ -296,6 +311,43 @@ export default function CustomerService() {
       title="Customer Service & Queries"
       subtitle="Ticketing, Triage, and Official CC Reports"
       icon={<Headset className="w-6 h-6" />}
+      csvExport={activeTab === 'queries' ? {
+        filename: 'customer-support-queries',
+        rows: filteredQueryTickets,
+        columns: [
+          { label: 'Ticket reference', value: (ticket) => ticket.external_ref || ticket.id },
+          { label: 'Customer', key: 'customer_name' },
+          { label: 'Service type', key: 'service_type' },
+          { label: 'Query type', value: (ticket) => ticket.query_type || ticket.category },
+          { label: 'Location', key: 'location' },
+          { label: 'Description', key: 'description' },
+          { label: 'Priority', key: 'priority' },
+          { label: 'Status', key: 'status' },
+          { label: 'Assigned to', key: 'assigned_to' },
+          { label: 'Date received', value: (ticket) => `${ticket.date_received || ''}${ticket.time_received ? ` ${ticket.time_received}` : ''}` },
+          { label: 'Full outage', value: (ticket) => ticket.is_full_outage ? 'Yes' : 'No' },
+          { label: 'Affected customers', value: (ticket) => ticket.is_full_outage ? Number(ticket.affected_customer_count || 0) : '' },
+          { label: 'Downtime', value: (ticket) => ticket.is_full_outage ? (ticket.downtime_seconds === null ? 'Ongoing' : formatDowntimeDuration(ticket.downtime_seconds)) : '' }
+        ]
+      } : null}
+      filterBar={activeTab === 'queries' ? (
+        <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-end">
+          <label className="relative min-w-0 flex-1">
+            <span className="sr-only">Search customer queries</span>
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input type="search" aria-label="Search customer queries" value={ticketSearchQuery} onChange={(event) => setTicketSearchQuery(event.target.value)} placeholder="Search ticket, customer, location, issue, or assignee" className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:ring-2 focus-visible:ring-voix-600" />
+          </label>
+          <label className="min-w-0 sm:min-w-44">
+            <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">Query status</span>
+            <select aria-label="Filter customer queries by status" value={ticketStatusFilter} onChange={(event) => setTicketStatusFilter(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900">
+              <option value="all">All visible statuses</option>
+              {queryTicketStatuses.map((status) => <option key={status} value={`status:${status.toLowerCase()}`}>{status}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={clearTicketFilters} disabled={!hasActiveTicketFilters} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"><X aria-hidden="true" className="h-4 w-4" /> Clear filters</button>
+          <p className="shrink-0 text-xs font-semibold text-slate-600" role="status" aria-live="polite">Showing {filteredQueryTickets.length} of {visibleQueryTickets.length} queries</p>
+        </div>
+      ) : null}
       tabs={[
         { id: 'queries', label: 'Active Queries' },
         ...(canViewCustomerCareReports ? [
@@ -318,7 +370,7 @@ export default function CustomerService() {
       {/* TAB: ACTIVE QUERIES */}
       {activeTab === 'queries' && (
         <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
-          {visibleQueryTickets.map(t => (
+          {filteredQueryTickets.map(t => (
             <div key={t.id} className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between transition hover:shadow-md">
               <div>
                 <div className="flex items-center gap-2 mb-1 justify-between">
@@ -373,7 +425,7 @@ export default function CustomerService() {
               </div>
             </div>
           ))}
-          {visibleQueryTickets.length === 0 && <p className="text-slate-600 font-medium p-4 col-span-2">No active queries or pending downtime reviews found.</p>}
+          {filteredQueryTickets.length === 0 && <p role="status" className="text-slate-600 font-medium p-4 col-span-2">{visibleQueryTickets.length === 0 ? 'No active queries or pending downtime reviews found.' : 'No queries match these filters.'}</p>}
         </div>
       )}
 
