@@ -55,6 +55,7 @@ export function AppProvider({ children }) {
   const [storedSession] = useState(loadStoredSession);
   const [token, setToken] = useState(storedSession.token);
   const [user, setUser] = useState(storedSession.user);
+  const [realtimeStatus, setRealtimeStatus] = useState(() => storedSession.token ? 'connecting' : 'disconnected');
 
   // Strict boot-loading flag plus observable role-scoped data refresh state.
   const [loading, setLoading] = useState(true);
@@ -99,6 +100,8 @@ export function AppProvider({ children }) {
   // Physical locks to prevent infinite loops and stale async auth responses.
   const tokenRef = useRef(token);
   const socketRef = useRef(null);
+  const refreshSystemDataRef = useRef(null);
+  const logoutRef = useRef(null);
   const isSyncing = useRef(false);
   const refreshQueueRef = useRef(null);
   const lastDataAccessKeyRef = useRef('');
@@ -135,6 +138,7 @@ export function AppProvider({ children }) {
     clearCachedData();
     setLoading(false);
     setDataSync({ status: 'idle', failedRequests: 0, lastSyncedAt: null });
+    setRealtimeStatus('disconnected');
     isSyncing.current = false;
 
     // Sever the real-time link completely on logout.
@@ -160,6 +164,7 @@ export function AppProvider({ children }) {
     dataAccessGenerationRef.current += 1;
     setLoading(true);
     setDataSync((current) => ({ ...current, status: 'syncing', failedRequests: 0 }));
+    setRealtimeStatus('connecting');
     setToken(sessionToken);
     setUser(normalizedUser);
   }, []);
@@ -308,6 +313,11 @@ export function AppProvider({ children }) {
   }, [authFetch, hasRole]);
 
   useEffect(() => {
+    refreshSystemDataRef.current = refreshSystemData;
+    logoutRef.current = logout;
+  }, [refreshSystemData, logout]);
+
+  useEffect(() => {
     if (!token) {
       if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
       idleTimerRef.current = null;
@@ -452,7 +462,6 @@ export function AppProvider({ children }) {
     };
   }, [token, logout, clearCachedData]);
 
-  // Establish stable socket connection bypassing StrictMode bugs.
   useEffect(() => {
     if (!token) {
       lastDataAccessKeyRef.current = '';
@@ -460,30 +469,106 @@ export function AppProvider({ children }) {
       return;
     }
 
-    // Connect once, but reload role-scoped data when a tab switches to another
-    // session or when that session's roles change in browser storage.
-    if (!socketRef.current) {
-      socketRef.current = io(SOCKET_ENDPOINT, { withCredentials: true });
-      socketRef.current.on('erp-data-changed', () => {
-        refreshSystemData();
-      });
-    }
-
     const accessKey = `${token}:${(Array.isArray(user?.roles) ? user.roles : []).slice().sort().join(',')}`;
     if (lastDataAccessKeyRef.current !== accessKey) {
       lastDataAccessKeyRef.current = accessKey;
       clearCachedData();
-      refreshSystemData();
+      void refreshSystemData().catch(() => {});
+    }
+  }, [token, user, refreshSystemData, clearCachedData]);
+
+  useEffect(() => {
+    if (!token) {
+      setRealtimeStatus('disconnected');
+      const staleSocket = socketRef.current;
+      socketRef.current = null;
+      staleSocket?.disconnect();
+      return undefined;
     }
 
-    // Intentionally omitting cleanup disconnect here so React 18 StrictMode
-    // doesn't thrash the socket on dev-server hot-reloads.
-  }, [token, user, refreshSystemData, clearCachedData]);
+    const socket = io(SOCKET_ENDPOINT, {
+      withCredentials: true,
+      auth: { token }
+    });
+    socketRef.current = socket;
+    setRealtimeStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'connecting');
+    let needsRefreshAfterReconnect = false;
+
+    const handleConnect = () => {
+      if (socketRef.current !== socket) return;
+      setRealtimeStatus('connected');
+      if (needsRefreshAfterReconnect) {
+        needsRefreshAfterReconnect = false;
+        void refreshSystemDataRef.current?.().catch(() => {});
+      }
+    };
+    const handleDisconnect = () => {
+      if (socketRef.current !== socket) return;
+      needsRefreshAfterReconnect = true;
+      setRealtimeStatus(!tokenRef.current
+        ? 'disconnected'
+        : typeof navigator !== 'undefined' && navigator.onLine === false
+          ? 'offline'
+          : 'reconnecting');
+    };
+    const handleConnectError = (error) => {
+      if (socketRef.current !== socket) return;
+      if (error?.data?.code === 'AUTH_REQUIRED') {
+        logoutRef.current?.();
+        return;
+      }
+      needsRefreshAfterReconnect = true;
+      setRealtimeStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'reconnecting');
+    };
+    const handleDataChanged = () => {
+      void refreshSystemDataRef.current?.().catch(() => {});
+    };
+    const handleSessionRevoked = () => {
+      logoutRef.current?.();
+    };
+    const handleBrowserOnline = () => {
+      if (socketRef.current !== socket) return;
+      setRealtimeStatus('connecting');
+      if (!socket.connected) socket.connect();
+    };
+    const handleBrowserOffline = () => {
+      if (socketRef.current === socket) setRealtimeStatus('offline');
+    };
+
+    socket.on('connect', handleConnect);
+    socket.on('disconnect', handleDisconnect);
+    socket.on('connect_error', handleConnectError);
+    socket.on('erp-data-changed', handleDataChanged);
+    socket.on('session-revoked', handleSessionRevoked);
+    window.addEventListener('online', handleBrowserOnline);
+    window.addEventListener('offline', handleBrowserOffline);
+
+    // Keep the dashboard usable if live updates are blocked by a network or
+    // proxy. Normal connected clients continue to rely on pushed changes.
+    const fallbackRefreshTimer = window.setInterval(() => {
+      if (socket.connected || (typeof navigator !== 'undefined' && navigator.onLine === false)
+        || document.visibilityState === 'hidden') return;
+      void refreshSystemDataRef.current?.().catch(() => {});
+    }, 90_000);
+
+    return () => {
+      window.clearInterval(fallbackRefreshTimer);
+      window.removeEventListener('online', handleBrowserOnline);
+      window.removeEventListener('offline', handleBrowserOffline);
+      socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
+      socket.off('connect_error', handleConnectError);
+      socket.off('erp-data-changed', handleDataChanged);
+      socket.off('session-revoked', handleSessionRevoked);
+      if (socketRef.current === socket) socketRef.current = null;
+      socket.disconnect();
+    };
+  }, [token]);
 
   return (
     <AppContext.Provider value={{
       token, user, staff, customers, customerSummary, sales, salesSummary, deployments, deploymentSummary, tickets, teams,
-      workOrders, inventory, ledger, revenueSummary, requisitions, loading, dataSync,
+      workOrders, inventory, ledger, revenueSummary, requisitions, loading, dataSync, realtimeStatus,
       authFetch, refreshSystemData, login, logout, hasRole
     }}>
       {children}

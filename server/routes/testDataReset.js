@@ -3,6 +3,7 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import db from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
+import { emitSessionRevoked } from '../middleware/socketAuthentication.js';
 import { isTestDataResetEnabled, resetTestDataPreservingUsers } from '../services/testDataReset.js';
 
 const router = express.Router();
@@ -49,7 +50,10 @@ router.post('/wipe', authenticateToken, requireRoles(CAN_RESET), (req, res) => {
   }
 
   try {
+    const sessionIds = db.prepare('SELECT id FROM user_sessions WHERE revoked_at IS NULL').all()
+      .map((session) => session.id);
     const result = resetTestDataPreservingUsers();
+    emitSessionRevoked(req.io, sessionIds);
     return res.json({
       message: 'Test data was cleared. User accounts and roles were preserved; all existing sessions were revoked.',
       ...result,

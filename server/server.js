@@ -6,10 +6,15 @@ import { Server } from 'socket.io';
 import db from './db.js';
 import { requestContext, notFoundHandler, apiErrorHandler } from './middleware/requestContext.js';
 import { createSecurityHeaders } from './middleware/securityHeaders.js';
+import {
+  createSocketAuthenticationMiddleware,
+  authenticatedSessionRoom,
+  startSocketSessionMonitor
+} from './middleware/socketAuthentication.js';
 import { createHealthRouter } from './routes/health.js';
 
 // Import modular feature routes.
-import authRoutes from './routes/auth.js';
+import authRoutes, { validateActiveSessionToken } from './routes/auth.js';
 import { privateNoStore } from './middleware/privateNoStore.js';
 import { startPaymentReminderScheduler } from './services/paymentReminders.js';
 import { startCustomerPaymentEmailReminderScheduler } from './services/customerPaymentEmailReminders.js';
@@ -66,6 +71,7 @@ const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: isAllowedOrigin, credentials: true }
 });
+io.use(createSocketAuthenticationMiddleware(validateActiveSessionToken));
 
 // Pass IO instance to all routes for real-time syncing
 app.use((req, res, next) => {
@@ -74,7 +80,8 @@ app.use((req, res, next) => {
 });
 
 io.on('connection', (socket) => {
-  console.log(`Real-time engine sync link node online: ${socket.id}`);
+  socket.join(authenticatedSessionRoom(socket.data.sessionId));
+  startSocketSessionMonitor(socket, validateActiveSessionToken);
 });
 
 // Mount Modular Endpoints

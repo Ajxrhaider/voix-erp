@@ -13,7 +13,7 @@ process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'voix_test_workflow_secret';
 
 const { default: db } = await import('../db.js');
-const { default: authRoutes } = await import('./auth.js');
+const { default: authRoutes, validateActiveSessionToken } = await import('./auth.js');
 const { default: salesRoutes } = await import('./sales.js');
 const { default: deploymentRoutes } = await import('./deployments.js');
 const { default: customerRoutes } = await import('./customers.js');
@@ -28,7 +28,12 @@ const emittedEvents = [];
 app.use('/api', privateNoStore);
 app.use(express.json());
 app.use((req, _res, next) => {
-  req.io = { emit: (eventName, payload) => emittedEvents.push({ eventName, payload }) };
+  req.io = {
+    emit: (eventName, payload) => emittedEvents.push({ eventName, payload }),
+    to: (room) => ({
+      emit: (eventName, payload) => emittedEvents.push({ room, eventName, payload })
+    })
+  };
   next();
 });
 app.use('/api/auth', authRoutes);
@@ -116,9 +121,32 @@ test('auth sessions renew on activity and expire or revoke after ten minutes of 
   });
   const secondLogin = await secondLoginResponse.json();
   const secondSessionId = jwt.verify(secondLogin.token, process.env.JWT_SECRET).sid;
+  const logoutEventStart = emittedEvents.length;
   const logoutResponse = await api('/api/auth/logout', { method: 'POST', authToken: secondLogin.token });
   assert.equal(logoutResponse.status, 200);
   assert.ok(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(secondSessionId).revoked_at);
+  assert.ok(emittedEvents.slice(logoutEventStart).some((event) => (
+    event.room === `authenticated-session:${secondSessionId}` && event.eventName === 'session-revoked'
+  )));
+});
+
+test('shared session-token validation rejects expired, revoked, malformed, and oversized credentials', () => {
+  const activeToken = createTestToken({ id: 'EMP-000', username: 'socket-user', roles: ['NOC'] });
+  assert.equal(validateActiveSessionToken(activeToken).valid, true);
+
+  const expiredToken = createTestToken({ id: 'EMP-000', username: 'expired-user', roles: ['NOC'] });
+  const expiredSessionId = jwt.verify(expiredToken, process.env.JWT_SECRET).sid;
+  db.prepare('UPDATE user_sessions SET last_activity_ms = ? WHERE id = ?')
+    .run(Date.now() - (10 * 60 * 1000) - 1, expiredSessionId);
+  assert.equal(validateActiveSessionToken(expiredToken).reason, 'expired');
+  assert.ok(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(expiredSessionId).revoked_at);
+
+  const revokedToken = createTestToken({ id: 'EMP-000', username: 'revoked-user', roles: ['NOC'] });
+  const revokedSessionId = jwt.verify(revokedToken, process.env.JWT_SECRET).sid;
+  db.prepare('UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?').run(revokedSessionId);
+  assert.equal(validateActiveSessionToken(revokedToken).reason, 'revoked');
+  assert.equal(validateActiveSessionToken('not-a-signed-session').reason, 'invalid');
+  assert.equal(validateActiveSessionToken(`x${'x'.repeat(4096)}`).reason, 'invalid');
 });
 
 test('password changes validate bcrypt-safe inputs, keep the current session, revoke others, and audit without secrets', async () => {
@@ -153,6 +181,7 @@ test('password changes validate bcrypt-safe inputs, keep the current session, re
   assert.equal(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(currentSessionId).revoked_at, null);
   assert.equal(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(otherSessionId).revoked_at, null);
 
+  const passwordChangeEventStart = emittedEvents.length;
   const passwordChange = await api('/api/auth/change-password', {
     method: 'POST', authToken: currentToken,
     body: { currentPassword, newPassword: nextPassword }
@@ -166,6 +195,9 @@ test('password changes validate bcrypt-safe inputs, keep the current session, re
   assert.equal(await bcrypt.compare(currentPassword, changedHash), false);
   assert.equal(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(currentSessionId).revoked_at, null);
   assert.ok(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(otherSessionId).revoked_at);
+  assert.ok(emittedEvents.slice(passwordChangeEventStart).some((event) => (
+    event.room === `authenticated-session:${otherSessionId}` && event.eventName === 'session-revoked'
+  )));
   assert.equal((await api('/api/auth/activity', { method: 'POST', authToken: currentToken })).status, 200);
   assert.equal((await api('/api/auth/activity', { method: 'POST', authToken: otherToken })).status, 401);
 
@@ -318,6 +350,9 @@ test('changing staff roles revokes active sessions and refreshes role-scoped cli
   assert.deepEqual(JSON.parse(db.prepare('SELECT roles FROM users WHERE id = ?').get(staffId).roles), ['Sales']);
   for (const sessionId of sessionIds) {
     assert.ok(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(sessionId).revoked_at);
+    assert.ok(emittedEvents.slice(eventStart).some((event) => (
+      event.room === `authenticated-session:${sessionId}` && event.eventName === 'session-revoked'
+    )));
   }
   assert.ok(emittedEvents.slice(eventStart).some(({ eventName }) => eventName === 'erp-data-changed'));
   assert.equal((await api('/api/tickets', { authToken: firstToken })).status, 401);

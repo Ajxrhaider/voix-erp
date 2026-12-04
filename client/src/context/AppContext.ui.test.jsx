@@ -1,16 +1,46 @@
 import React, { useContext } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AppContext, AppProvider } from './AppContext.jsx';
+import { SOCKET_ENDPOINT } from '../utils/api.js';
 import { SESSION_ACTIVITY_STORAGE_KEY } from '../utils/sessionTimeout.js';
 
+const socketHarness = vi.hoisted(() => ({ calls: [], sockets: [] }));
 vi.mock('socket.io-client', () => ({
-  io: vi.fn(() => ({ on: vi.fn(), disconnect: vi.fn() }))
+  io: vi.fn((...args) => {
+    const listeners = new Map();
+    const socket = {
+      connected: false,
+      on: vi.fn((eventName, handler) => {
+        listeners.set(eventName, handler);
+        return socket;
+      }),
+      off: vi.fn((eventName, handler) => {
+        if (listeners.get(eventName) === handler) listeners.delete(eventName);
+        return socket;
+      }),
+      connect: vi.fn(() => socket),
+      disconnect: vi.fn(() => {
+        socket.connected = false;
+        return socket;
+      }),
+      trigger: (eventName, ...argsForEvent) => {
+        if (eventName === 'connect') socket.connected = true;
+        if (eventName === 'disconnect') socket.connected = false;
+        listeners.get(eventName)?.(...argsForEvent);
+      }
+    };
+    socketHarness.calls.push(args);
+    socketHarness.sockets.push(socket);
+    return socket;
+  })
 }));
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  socketHarness.calls.length = 0;
+  socketHarness.sockets.length = 0;
   vi.unstubAllGlobals();
 });
 
@@ -21,6 +51,7 @@ function ContextProbe() {
       <output data-testid="context-loading">{String(context.loading)}</output>
       <output data-testid="context-sync-status">{context.dataSync?.status || 'missing'}</output>
       <output data-testid="context-sync-failures">{context.dataSync?.failedRequests || 0}</output>
+      <output data-testid="context-realtime-status">{context.realtimeStatus || 'missing'}</output>
       <button type="button" data-testid="refresh-context-data" onClick={() => context.refreshSystemData()}>Refresh</button>
       <output data-testid="context-record-counts">{JSON.stringify({
         sales: context.sales.length,
@@ -168,5 +199,50 @@ describe('role-scoped ERP context loading', () => {
     await waitFor(() => expect(screen.getByTestId('context-sync-status').textContent).toBe('ready'));
     expect(screen.getByTestId('context-sync-failures').textContent).toBe('0');
     expect(requestedPaths(fetchMock).filter((path) => path === '/api/tickets')).toHaveLength(2);
+  });
+
+  it('authenticates live updates, reports reconnects, and replaces the socket when another tab changes sessions', async () => {
+    const fetchMock = await renderForRoles(['NOC']);
+    expect(socketHarness.calls[0]).toEqual([
+      SOCKET_ENDPOINT,
+      { withCredentials: true, auth: { token: 'test-session-token' } }
+    ]);
+
+    const firstSocket = socketHarness.sockets[0];
+    const initialTicketRequests = requestedPaths(fetchMock).filter((path) => path === '/api/tickets').length;
+    act(() => firstSocket.trigger('connect'));
+    expect(screen.getByTestId('context-realtime-status').textContent).toBe('connected');
+    act(() => firstSocket.trigger('erp-data-changed'));
+    await waitFor(() => expect(
+      requestedPaths(fetchMock).filter((path) => path === '/api/tickets')
+    ).toHaveLength(initialTicketRequests + 1));
+    act(() => firstSocket.trigger('disconnect'));
+    expect(screen.getByTestId('context-realtime-status').textContent).toBe('reconnecting');
+
+    const replacementToken = 'replacement-session-token';
+    localStorage.setItem('token', replacementToken);
+    localStorage.setItem('user', JSON.stringify({ id: 'EMP-UI-ACCESS', fullname: 'Access Test', roles: ['NOC'] }));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: replacementToken }));
+
+    await waitFor(() => expect(socketHarness.calls).toHaveLength(2));
+    expect(firstSocket.disconnect).toHaveBeenCalled();
+    expect(socketHarness.calls[1][1].auth.token).toBe(replacementToken);
+  });
+
+  it('clears local credentials when the server revokes a live session', async () => {
+    await renderForRoles(['NOC']);
+    act(() => socketHarness.sockets[0].trigger('session-revoked'));
+
+    await waitFor(() => expect(localStorage.getItem('token')).toBeNull());
+    expect(localStorage.getItem('user')).toBeNull();
+    expect(screen.getByTestId('context-realtime-status').textContent).toBe('disconnected');
+  });
+
+  it('signs out locally when the server rejects an expired socket credential', async () => {
+    await renderForRoles(['NOC']);
+    act(() => socketHarness.sockets[0].trigger('connect_error', { data: { code: 'AUTH_REQUIRED' } }));
+
+    await waitFor(() => expect(localStorage.getItem('token')).toBeNull());
+    expect(localStorage.getItem('user')).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AppContext } from '../../context/AppContext';
 import { MODULE_NAV_ITEMS } from '../../utils/moduleAccess.js';
 import ServiceStatus from './ServiceStatus.jsx';
+import RealtimeStatus from './RealtimeStatus.jsx';
 
 function getPageTitle(pathname) {
   if (pathname === '/profile') return 'My account';
@@ -125,6 +126,7 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 md:gap-5">
         <ServiceStatus />
+        <RealtimeStatus />
         <div className="relative">
           <button
             ref={triggerRef}
