@@ -398,6 +398,10 @@ export function AppProvider({ children }) {
     };
 
     const handleStorageChange = (event) => {
+      if (event.key === null) {
+        if (!localStorage.getItem('token')) logout();
+        return;
+      }
       if (event.key === SESSION_ACTIVITY_STORAGE_KEY && event.newValue) {
         const activityAt = Number(event.newValue);
         if (Number.isFinite(activityAt)) {
@@ -408,6 +412,9 @@ export function AppProvider({ children }) {
       }
 
       if (event.key === 'token') {
+        // Storage events can be delivered after a later sign-in or sign-out.
+        // Never let an obsolete event clear or replace the current session.
+        if (localStorage.getItem('token') !== event.newValue) return;
         if (!event.newValue) {
           logout();
           return;
@@ -437,6 +444,7 @@ export function AppProvider({ children }) {
       }
 
       if (event.key === 'user' && event.newValue && tokenRef.current) {
+        if (localStorage.getItem('user') !== event.newValue || localStorage.getItem('token') !== tokenRef.current) return;
         try {
           const nextUser = normalizeUserData(event.newValue);
           if (!nextUser) throw new Error('missing user');

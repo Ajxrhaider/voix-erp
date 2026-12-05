@@ -299,6 +299,37 @@ describe('role-scoped ERP context loading', () => {
     expect(socketHarness.calls[1][1].auth.token).toBe(replacementToken);
   });
 
+  it('ignores delayed logout and role events after another tab establishes a newer session', async () => {
+    await renderForRoles(['Sales']);
+    const replacementToken = 'newer-session';
+    const replacementUser = JSON.stringify({ id: 'EMP-NEW', fullname: 'New User', roles: ['NOC'] });
+    localStorage.setItem('token', replacementToken);
+    localStorage.setItem('user', replacementUser);
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: replacementToken })));
+    await waitFor(() => expect(socketHarness.calls.at(-1)[1].auth.token).toBe(replacementToken));
+    const socket = socketHarness.sockets.at(-1);
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: null }));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'user', newValue: JSON.stringify({ id: 'EMP-OLD', roles: ['Sales'] }) }));
+    });
+    expect(localStorage.getItem('token')).toBe(replacementToken);
+    expect(localStorage.getItem('user')).toBe(replacementUser);
+    expect(socket.disconnect).not.toHaveBeenCalled();
+    await waitFor(() => expect(JSON.parse(screen.getByTestId('context-record-counts').textContent).tickets).toBe(1));
+    expect(JSON.parse(screen.getByTestId('context-record-counts').textContent).sales).toBe(0);
+  });
+
+  it('signs out when another tab clears storage', async () => {
+    await renderForRoles(['NOC']);
+    act(() => {
+      localStorage.clear();
+      window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    });
+    await waitFor(() => expect(screen.getByTestId('context-realtime-status').textContent).toBe('disconnected'));
+    expect(socketHarness.sockets[0].disconnect).toHaveBeenCalled();
+  });
+
   it('clears local credentials when the server revokes a live session', async () => {
     await renderForRoles(['NOC']);
     act(() => socketHarness.sockets[0].trigger('session-revoked'));

@@ -165,3 +165,25 @@ test('successful logins cannot reset the shared IP budget', async () => {
     assert.equal((await post('another-victim', 'wrong')).status, 429);
   });
 });
+
+
+test('capacity pressure cannot evict active lockouts and recovers after expiry', () => {
+  let now = 1_000;
+  const limiter = createLoginRateLimiter({ maxBuckets: 100, maxAttemptsPerAccount: 1, maxAttemptsPerIp: 2, windowMs: 60_000, now: () => now });
+  const invoke = (ip, username) => {
+    let status = 200;
+    const headers = {};
+    const res = { setHeader(k, v) { headers[k] = v; }, status(v) { status = v; return this; }, json() { return this; } };
+    limiter.middleware({ ip, body: { username } }, res, () => {});
+    return { status, headers };
+  };
+  assert.equal(invoke('192.0.2.1', 'target').status, 200);
+  for (let i = 0; i < 60; i += 1) invoke(`198.51.100.${i}`, `user-${i}`);
+  assert.equal(limiter.bucketCount, 100);
+  assert.equal(invoke('192.0.2.1', 'target').status, 429);
+  const saturated = invoke('203.0.113.1', 'new');
+  assert.equal(saturated.status, 429);
+  assert.equal(saturated.headers['Retry-After'], '60');
+  now += 60_001;
+  assert.equal(invoke('203.0.113.1', 'new').status, 200);
+});
