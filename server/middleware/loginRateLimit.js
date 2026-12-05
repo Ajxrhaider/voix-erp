@@ -60,13 +60,6 @@ export function createLoginRateLimiter({
       ? { count: current.count + 1, resetAt: current.resetAt }
       : { count: 1, resetAt: timestamp + safeWindowMs };
 
-    // Refresh insertion order and keep memory bounded under username/IP churn.
-    attempts.delete(key);
-    while (attempts.size >= safeMaxBuckets) {
-      const oldestKey = attempts.keys().next().value;
-      if (oldestKey === undefined) break;
-      attempts.delete(oldestKey);
-    }
     attempts.set(key, bucket);
     return bucket;
   };
@@ -89,6 +82,18 @@ export function createLoginRateLimiter({
         retryAfterSeconds,
         requestId: req.requestId || null
       });
+    }
+
+    // Never evict an unexpired bucket to make room: cycling other IPs or
+    // usernames could otherwise erase an active lockout. At capacity, fail
+    // closed for new keys until the earliest bucket expires.
+    const missingKeys = new Set(keys.filter((key) => !attempts.has(key)));
+    if (attempts.size + missingKeys.size > safeMaxBuckets) {
+      let earliestReset = Infinity;
+      for (const bucket of attempts.values()) earliestReset = Math.min(earliestReset, bucket.resetAt);
+      const retryAfterSeconds = Math.max(1, Math.ceil((earliestReset - timestamp) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSeconds));
+      return res.status(429).json({ message, retryAfterSeconds, requestId: req.requestId || null });
     }
 
     for (const key of keys) storeAttempt(key, timestamp);
