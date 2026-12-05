@@ -39,6 +39,8 @@ export default function Notifications() {
   const [pendingReadIds, setPendingReadIds] = useState(() => new Set());
   const [markingAll, setMarkingAll] = useState(false);
   const requestRef = useRef({ sequence: 0, controller: null });
+  const latestLoadHistory = useRef(null);
+  const mounted = useRef(true);
 
   const cancelHistoryRequest = useCallback(() => {
     const currentRequest = requestRef.current;
@@ -101,6 +103,13 @@ export default function Notifications() {
     }
   }, [authFetch, query, view]);
 
+  latestLoadHistory.current = loadHistory;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(searchText.trim()), 250);
     return () => window.clearTimeout(timer);
@@ -116,14 +125,20 @@ export default function Notifications() {
   }, [loadHistory]);
 
   const markAsRead = async (notificationId) => {
-    if (pendingReadIds.has(notificationId)) return;
+    if (pendingReadIds.size || markingAll || loading || loadingMore) return;
     cancelHistoryRequest();
+    const mutationSequence = requestRef.current.sequence;
     setPendingReadIds((current) => new Set(current).add(notificationId));
     try {
       const response = await authFetch(`/api/auth/notifications/${notificationId}/read`, { method: 'PATCH' });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || 'This notification could not be marked as read.');
-      if (view === 'unread') setEntries((current) => current.filter((entry) => entry.id !== notificationId));
+      if (!mounted.current) return;
+      if (mutationSequence !== requestRef.current.sequence) {
+        // Navigation or refresh occurred while the mutation was in flight.
+        // Reload the current view rather than applying an old view's update.
+        void latestLoadHistory.current();
+      } else if (view === 'unread') setEntries((current) => current.filter((entry) => entry.id !== notificationId));
       else setEntries((current) => current.map((entry) => (
         entry.id === notificationId ? { ...entry, is_read: 1 } : entry
       )));
@@ -140,8 +155,9 @@ export default function Notifications() {
   };
 
   const markAllRead = async () => {
-    if (markingAll) return;
+    if (markingAll || pendingReadIds.size || loading || loadingMore || searchText.trim() !== query) return;
     cancelHistoryRequest();
+    const mutationSequence = requestRef.current.sequence;
     setMarkingAll(true);
     try {
       const params = new URLSearchParams();
@@ -150,9 +166,14 @@ export default function Notifications() {
       const response = await authFetch(`/api/auth/notifications/read-all${queryString ? `?${queryString}` : ''}`, { method: 'PATCH' });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || 'Notifications could not be cleared.');
-      setEntries([]);
-      setNextCursor(null);
-      setHasMore(false);
+      if (!mounted.current) return;
+      if (mutationSequence !== requestRef.current.sequence) {
+        void latestLoadHistory.current();
+      } else {
+        setEntries([]);
+        setNextCursor(null);
+        setHasMore(false);
+      }
       setError('');
     } catch (requestError) {
       setError(requestError.message || 'Notifications could not be cleared.');
@@ -184,7 +205,7 @@ export default function Notifications() {
             <button
               type="button"
               onClick={() => void markAllRead()}
-              disabled={markingAll || loading || loadingMore || entries.length === 0}
+              disabled={markingAll || pendingReadIds.size > 0 || loading || loadingMore || searchText.trim() !== query || entries.length === 0}
               className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-voix-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <CheckCheck aria-hidden="true" className="h-4 w-4" />
@@ -294,7 +315,7 @@ export default function Notifications() {
                     <button
                       type="button"
                       onClick={() => void markAsRead(entry.id)}
-                      disabled={pending || markingAll}
+                      disabled={pendingReadIds.size > 0 || markingAll || loading || loadingMore}
                       aria-label={`Mark ${entry.title} as read`}
                       className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 self-start rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-voix-300 hover:bg-voix-50 focus-visible:ring-2 focus-visible:ring-voix-500 disabled:cursor-wait disabled:opacity-60 sm:self-center"
                     >

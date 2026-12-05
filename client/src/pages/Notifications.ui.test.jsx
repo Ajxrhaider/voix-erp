@@ -141,4 +141,43 @@ describe('notification center', () => {
     expect(await screen.findByText('Recovered history alert')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('does not mark all using a stale query while search is debouncing', async () => {
+    const authFetch = renderNotifications();
+    await screen.findByText('Fiber alarm');
+    fireEvent.click(screen.getByRole('button', { name: 'Unread' }));
+    await screen.findByRole('button', { name: 'Mark all unread as read' });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search notifications' }), { target: { value: 'router' } });
+    const markAll = screen.getByRole('button', { name: 'Mark all unread as read' });
+    expect(markAll.disabled).toBe(true);
+    fireEvent.click(markAll);
+    expect(authFetch.mock.calls.some(([route]) => route.includes('/read-all'))).toBe(false);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mark matching unread as read' }).disabled).toBe(false));
+  });
+
+  it('reloads the current tab when a pending mark-all finishes after navigation', async () => {
+    let finishMutation;
+    let readCalls = 0;
+    const entry = { id: 7, title: 'Synthetic alert', message: 'Example', type: 'System', is_read: 0, created_at: '2026-11-12 10:00:00' };
+    const authFetch = vi.fn((route) => {
+      if (route.includes('/read-all')) return new Promise((resolve) => { finishMutation = resolve; });
+      if (route.includes('view=read')) {
+        readCalls += 1;
+        return Promise.resolve(pageResponse(readCalls > 1 ? [{ ...entry, is_read: 1 }] : []));
+      }
+      return Promise.resolve(pageResponse([entry]));
+    });
+    renderNotifications({ authFetch });
+    await screen.findByText('Synthetic alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Unread' }));
+    const markAll = await screen.findByRole('button', { name: 'Mark all unread as read' });
+    await waitFor(() => expect(markAll.disabled).toBe(false));
+    fireEvent.click(markAll);
+    fireEvent.click(screen.getByRole('button', { name: 'Read' }));
+    await waitFor(() => expect(readCalls).toBe(1));
+    finishMutation({ ok: true, json: async () => ({ updated_count: 1 }) });
+    await waitFor(() => expect(readCalls).toBe(2));
+    expect(await screen.findByText('Synthetic alert')).toBeTruthy();
+  });
+
 });

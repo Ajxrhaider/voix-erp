@@ -62,6 +62,11 @@ export function syncUpcomingPaymentNotifications(io, now = new Date()) {
       (user_id, dedupe_key, reference_id, title, message, type, is_read)
     VALUES (?, ?, ?, ?, ?, 'Payment Due', 0)
   `);
+  const updateUnreadReminder = db.prepare(`
+    UPDATE notifications SET title = ?, message = ?
+    WHERE user_id = ? AND dedupe_key = ? AND type = 'Payment Due' AND is_read = 0
+      AND (title IS NOT ? OR message IS NOT ?)
+  `);
   const selectUnreadReminders = db.prepare(`
     SELECT id, user_id, reference_id, dedupe_key
     FROM notifications
@@ -74,6 +79,7 @@ export function syncUpcomingPaymentNotifications(io, now = new Date()) {
   const currentDueDates = new Map();
   const activeRecipientIds = new Set(recipients.map((recipient) => recipient.id));
   let inserted = 0;
+  let updated = 0;
   let removedStale = 0;
   const reconcileReminders = db.transaction(() => {
     for (const customer of dueCustomers) {
@@ -93,14 +99,14 @@ export function syncUpcomingPaymentNotifications(io, now = new Date()) {
       const message = `${customer.name}${account} is ${dueText}. Next due date: ${dueDateText}.`;
 
       for (const recipient of recipients) {
-        const result = insertNotification.run(
-          recipient.id,
-          `payment-due:${customer.id}:${dueDateText}:${recipient.id}`,
-          customer.id,
-          title,
-          message
-        );
+        const dedupeKey = `payment-due:${customer.id}:${dueDateText}:${recipient.id}`;
+        const result = insertNotification.run(recipient.id, dedupeKey, customer.id, title, message);
         inserted += result.changes;
+        // Keep unread alerts accurate as the due date approaches or passes,
+        // while preserving already-read notifications as historical records.
+        if (!result.changes) {
+          updated += updateUnreadReminder.run(title, message, recipient.id, dedupeKey, title, message).changes;
+        }
       }
     }
 
@@ -120,7 +126,7 @@ export function syncUpcomingPaymentNotifications(io, now = new Date()) {
   });
 
   reconcileReminders();
-  if (inserted > 0 || removedStale > 0) io?.emit('erp-data-changed');
+  if (inserted > 0 || updated > 0 || removedStale > 0) io?.emit('erp-data-changed');
   return inserted;
 }
 
