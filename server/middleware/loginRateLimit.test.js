@@ -187,3 +187,32 @@ test('capacity pressure cannot evict active lockouts and recovers after expiry',
   now += 60_001;
   assert.equal(invoke('203.0.113.1', 'new').status, 200);
 });
+
+test('a delayed success does not erase newer concurrent attempts', () => {
+  const limiter = createLoginRateLimiter({ maxAttemptsPerAccount: 2, maxAttemptsPerIp: 20 });
+  const res = { setHeader() {}, status(code) { this.code = code; return this; }, json() { return this; } };
+  const request = () => ({ ip: '192.0.2.1', body: { username: 'staff' } });
+  const older = request();
+  limiter.middleware(older, res, () => {});
+  limiter.middleware(request(), res, () => {});
+  limiter.clearAttempts(older);
+  let allowed = false;
+  limiter.middleware(request(), res, () => { allowed = true; });
+  assert.equal(allowed, true);
+  res.code = undefined;
+  limiter.middleware(request(), res, () => assert.fail('newer failures must remain counted'));
+  assert.equal(res.code, 429);
+});
+
+test('retry-after reflects the last of multiple active lockouts to expire', () => {
+  let now = 0;
+  const limiter = createLoginRateLimiter({ maxAttemptsPerAccount: 1, maxAttemptsPerIp: 1, windowMs: 10_000, now: () => now,
+    getKeys: (req) => [`ip:${req.ip}`, `account:${req.user}`] });
+  const res = { headers: {}, setHeader(key, value) { this.headers[key] = value; }, status() { return this; }, json() { return this; } };
+  const run = (ip, user) => limiter.middleware({ ip, user }, res, () => {});
+  run('a', 'first');
+  now = 5_000;
+  run('b', 'second');
+  run('a', 'second');
+  assert.equal(res.headers['Retry-After'], '10');
+});
