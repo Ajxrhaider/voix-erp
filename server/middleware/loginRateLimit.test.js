@@ -92,7 +92,7 @@ test('an account bucket throttles repeated guesses without prematurely locking a
   });
 });
 
-test('a successful login clears the account and IP attempt buckets', async () => {
+test('a successful login clears the account attempt bucket', async () => {
   const limiter = createLoginRateLimiter({ maxAttemptsPerAccount: 3, windowMs: 60_000 });
   const app = createLoginTestApp(limiter);
 
@@ -149,4 +149,19 @@ test('login attempt storage stays bounded when usernames are churned', () => {
   }
 
   assert.ok(limiter.bucketCount <= 100);
+});
+
+
+test('successful logins cannot reset the shared IP budget', async () => {
+  const limiter = createLoginRateLimiter({ maxAttemptsPerAccount: 3, maxAttemptsPerIp: 3, windowMs: 60_000 });
+  await withTestServer(createLoginTestApp(limiter), async (origin) => {
+    const post = (username, password) => fetch(`${origin}/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    assert.equal((await post('victim', 'wrong')).status, 401);
+    assert.equal((await post('known-account', 'correct')).status, 200);
+    assert.equal((await post('other-victim', 'wrong')).status, 401);
+    assert.equal((await post('another-victim', 'wrong')).status, 429);
+  });
 });

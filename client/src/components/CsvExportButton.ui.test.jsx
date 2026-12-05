@@ -46,6 +46,7 @@ describe('CSV export control', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV (1 rows)' }));
+    expect(screen.getByText('CSV download started for 1 row.')).toBeTruthy();
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(createObjectURL.mock.calls[0][0]).toBeInstanceOf(Blob);
     expect(createObjectURL.mock.calls[0][0].type).toBe('text/csv;charset=utf-8');
@@ -66,4 +67,17 @@ describe('CSV export control', () => {
     render(<CsvExportButton rows={[]} columns={[{ label: 'ID', key: 'id' }]} />);
     expect(screen.getByRole('button', { name: 'Export CSV (0 rows)' }).disabled).toBe(true);
   });
+
+  it('announces download failures and allows retry', () => {
+    const createObjectURL = vi.fn().mockImplementationOnce(() => { throw new Error('unavailable'); }).mockReturnValue('blob:retry');
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    render(<CsvExportButton rows={[{ id: 1 }]} columns={[{ key: 'id' }]} />);
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.getByText(/unable to start/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.getByText(/download started/i)).toBeTruthy();
+  });
+
 });

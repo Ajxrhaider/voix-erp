@@ -47,7 +47,11 @@ export function createLoginRateLimiter({
   };
 
   const clearAttempts = (req) => {
-    for (const key of getKeys(req)) attempts.delete(key);
+    // A successful action resets its account bucket, but not the shared IP
+    // budget: otherwise an attacker with one valid account can repeatedly
+    // reset the IP limit while guessing other users.
+    const [, accountKey] = getKeys(req);
+    if (accountKey) attempts.delete(accountKey);
   };
 
   const storeAttempt = (key, timestamp) => {

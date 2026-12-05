@@ -21,6 +21,15 @@ export async function fetchWithTimeout(input, init = {}, timeoutMs = DEFAULT_API
     }, timeoutMs);
   });
 
+  // Do not invoke fetch at all for a request cancelled before it starts.
+  if (callerSignal?.aborted) {
+    clearTimeout(timeoutId);
+    const reason = callerSignal.reason;
+    throw reason instanceof Error && reason.name && reason.name !== 'Error'
+      ? reason
+      : Object.assign(new Error(reason instanceof Error ? reason.message : 'The API request was cancelled.'), { name: 'AbortError' });
+  }
+
   let callerAbortPromise = null;
   if (callerSignal) {
     callerAbortPromise = new Promise((_, reject) => {
