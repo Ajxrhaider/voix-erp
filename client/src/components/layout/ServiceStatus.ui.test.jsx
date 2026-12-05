@@ -1,10 +1,11 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ServiceStatus from './ServiceStatus.jsx';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -62,4 +63,37 @@ describe('API readiness indicator', () => {
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('times out a stalled response body and allows an explicit retry', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: () => new Promise(() => {}) })
+      .mockResolvedValueOnce(healthResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    render(<ServiceStatus />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
+    expect(screen.getByRole('status', { name: 'API status: API unreachable' })).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry API readiness check' })); });
+    expect(screen.getByRole('status', { name: 'API status: API ready' })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers on reconnect even when the previous fetch ignores abort', async () => {
+    let online = true;
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce(healthResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    render(<ServiceStatus />);
+    online = false;
+    fireEvent(window, new Event('offline'));
+    expect(screen.getByRole('status', { name: 'API status: Offline' })).toBeTruthy();
+    online = true;
+    fireEvent(window, new Event('online'));
+    await waitFor(() => expect(screen.getByRole('status', { name: 'API status: API ready' })).toBeTruthy());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
+  });
+
 });

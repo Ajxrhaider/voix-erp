@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import express from 'express';
+import Database from 'better-sqlite3';
 import { requestContext } from '../middleware/requestContext.js';
 import { createHealthRouter } from './health.js';
 
@@ -37,7 +38,7 @@ test('health liveness is non-cacheable and does not depend on the database', asy
 });
 
 test('readiness reports database health without exposing SQLite errors', async () => {
-  const database = { prepare: (query) => ({ get: () => ({ ok: query === 'SELECT 1 AS ok' ? 1 : 0 }) }) };
+  const database = { prepare: () => ({ get: () => ({ count: 7 }) }) };
   await withHealthServer(database, async (origin) => {
     const response = await fetch(`${origin}/health/ready`);
     const body = await response.json();
@@ -60,4 +61,22 @@ test('readiness reports database health without exposing SQLite errors', async (
     assert.equal(body.requestId, response.headers.get('x-request-id'));
     assert.equal(JSON.stringify(body).includes('private database path'), false);
   });
+});
+
+
+test('readiness rejects an empty or incomplete SQLite database', async () => {
+  const database = new Database(':memory:');
+  try {
+    await withHealthServer(database, async (origin) => {
+      assert.equal((await fetch(`${origin}/health/ready`)).status, 503);
+      for (const name of ['users', 'user_sessions', 'customers', 'tickets', 'inventory', 'accounting_ledger', 'notifications']) {
+        database.exec(`CREATE TABLE ${name} (id INTEGER)`);
+      }
+      assert.equal((await fetch(`${origin}/health/ready`)).status, 200);
+      database.exec('DROP TABLE tickets');
+      assert.equal((await fetch(`${origin}/health/ready`)).status, 503);
+    });
+  } finally {
+    database.close();
+  }
 });

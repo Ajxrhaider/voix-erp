@@ -17,7 +17,16 @@ export function createHealthRouter(database) {
   router.get('/health/ready', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
-      database.prepare('SELECT 1 AS ok').get();
+      // SELECT 1 does not read the database file and can report readiness for
+      // an empty or misconfigured database. Check the core schema instead.
+      const { count } = database.prepare(`
+        SELECT COUNT(*) AS count FROM sqlite_schema
+        WHERE type = 'table' AND name IN (
+          'users', 'user_sessions', 'customers', 'tickets', 'inventory',
+          'accounting_ledger', 'notifications'
+        )
+      `).get();
+      if (count !== 7) throw new Error('Core schema unavailable');
       return res.json({
         status: 'ready',
         service: 'voix-erp-api',

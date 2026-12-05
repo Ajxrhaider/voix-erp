@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, WifiOff } from 'lucide-react';
 import { apiUrl } from '../../utils/api.js';
 
@@ -52,6 +52,7 @@ function formatUptime(seconds) {
 
 export default function ServiceStatus() {
   const [service, setService] = useState({ state: 'checking', uptimeSeconds: null });
+  const checkServiceRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -78,20 +79,31 @@ export default function ServiceStatus() {
       requestInFlight = true;
       const requestController = new AbortController();
       controller = requestController;
+      let timedOut = false;
+      let rejectCancellation;
+      const cancellation = new Promise((_, reject) => { rejectCancellation = reject; });
+      const handleAbort = () => rejectCancellation(new Error('Readiness check cancelled'));
+      requestController.signal.addEventListener('abort', handleAbort, { once: true });
       const requestTimeoutId = window.setTimeout(() => {
-        updateStatus('unreachable');
+        timedOut = true;
         requestController.abort();
       }, HEALTH_CHECK_TIMEOUT_MS);
       timeoutId = requestTimeoutId;
 
       try {
-        const response = await fetch(apiUrl('/health/ready'), {
-          method: 'GET',
-          cache: 'no-store',
-          headers: { Accept: 'application/json' },
-          signal: requestController.signal
-        });
-        const payload = await response.json().catch(() => ({}));
+        // Bound both the response and body read. Some transports or test
+        // doubles may never settle even after their signal is aborted.
+        const request = (async () => {
+          const response = await fetch(apiUrl('/health/ready'), {
+            method: 'GET',
+            cache: 'no-store',
+            headers: { Accept: 'application/json' },
+            signal: requestController.signal
+          });
+          const payload = await response.json().catch(() => ({}));
+          return { response, payload };
+        })();
+        const { response, payload } = await Promise.race([request, cancellation]);
         if (!active || requestController.signal.aborted) return;
 
         if (response.ok && payload.status === 'ready') {
@@ -101,13 +113,14 @@ export default function ServiceStatus() {
           updateStatus('degraded');
         }
       } catch {
-        if (active) {
+        if (active && (!requestController.signal.aborted || timedOut)) {
           updateStatus(typeof navigator !== 'undefined' && navigator.onLine === false
             ? 'offline'
             : 'unreachable');
         }
       } finally {
         window.clearTimeout(requestTimeoutId);
+        requestController.signal.removeEventListener('abort', handleAbort);
         if (timeoutId === requestTimeoutId) timeoutId = null;
         requestInFlight = false;
         if (controller === requestController) controller = null;
@@ -117,6 +130,8 @@ export default function ServiceStatus() {
         }
       }
     };
+
+    checkServiceRef.current = checkService;
 
     const handleOnline = () => {
       updateStatus('checking');
@@ -142,6 +157,7 @@ export default function ServiceStatus() {
 
     return () => {
       active = false;
+      checkServiceRef.current = null;
       if (timeoutId !== null) window.clearTimeout(timeoutId);
       controller?.abort();
       window.clearInterval(timer);
@@ -156,6 +172,7 @@ export default function ServiceStatus() {
   const uptime = service.state === 'ready' ? formatUptime(service.uptimeSeconds) : '';
 
   return (
+    <div className="inline-flex items-center gap-1">
     <div
       role="status"
       aria-label={`API status: ${presentation.label}`}
@@ -166,6 +183,17 @@ export default function ServiceStatus() {
       <Icon aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${service.state === 'checking' ? 'animate-pulse' : ''}`} />
       <span className="hidden sm:inline">{presentation.label}</span>
       <span className="sr-only sm:hidden">{presentation.label}</span>
+    </div>
+    {['degraded', 'unreachable'].includes(service.state) && (
+      <button
+        type="button"
+        onClick={() => { setService({ state: 'checking', uptimeSeconds: null }); void checkServiceRef.current?.(); }}
+        className="rounded px-2 py-1 text-xs font-bold text-slate-700 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-voix-500"
+        aria-label="Retry API readiness check"
+      >
+        Retry
+      </button>
+    )}
     </div>
   );
 }
