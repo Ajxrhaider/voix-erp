@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Download } from 'lucide-react';
 import { normalizeCsvFilename, serializeCsv } from '../utils/csvExport.js';
 
@@ -9,23 +9,33 @@ export default function CsvExportButton({
   label = 'Export CSV',
   className = ''
 }) {
+  const [status, setStatus] = useState('');
   const canExport = Array.isArray(rows) && rows.length > 0 && Array.isArray(columns) && columns.length > 0;
 
   const handleExport = () => {
     if (!canExport) return;
-    const blob = new Blob([serializeCsv(rows, columns)], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = normalizeCsvFilename(filename);
-    link.hidden = true;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    let url;
+    let link;
+    try {
+      const blob = new Blob([serializeCsv(rows, columns)], { type: 'text/csv;charset=utf-8' });
+      url = URL.createObjectURL(blob);
+      link = document.createElement('a');
+      link.href = url;
+      link.download = normalizeCsvFilename(filename);
+      link.hidden = true;
+      document.body.appendChild(link);
+      link.click();
+      setStatus(`CSV download started for ${rows.length} ${rows.length === 1 ? 'row' : 'rows'}.`);
+    } catch {
+      setStatus('Unable to start CSV download. Please try again.');
+    } finally {
+      link?.remove();
+      if (url) window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
   };
 
   return (
+    <>
     <button
       type="button"
       onClick={handleExport}
@@ -37,5 +47,7 @@ export default function CsvExportButton({
       <Download aria-hidden="true" className="h-4 w-4" />
       {label}
     </button>
+    <span aria-live="polite" className={status.startsWith('Unable') ? 'text-xs text-red-700' : 'sr-only'}>{status}</span>
+    </>
   );
 }

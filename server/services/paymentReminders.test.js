@@ -125,6 +125,10 @@ test('upcoming-payment notifications use the Lagos business day before UTC midni
   const boundaryNow = new Date();
   boundaryNow.setUTCHours(23, 30, 0, 0);
   const businessToday = getBusinessDateIso(boundaryNow);
+  // Isolate this time-travel test from customers created by earlier tests.
+  // Advancing to Lagos midnight can bring their dates into the notice window.
+  db.exec('SAVEPOINT lagos_boundary');
+  db.prepare("UPDATE customers SET status = 'Inactive'").run();
   db.prepare(`
     INSERT INTO customers (id, voix_no, name, next_due_date, status)
     VALUES (?, ?, ?, ?, 'Active')
@@ -142,8 +146,7 @@ test('upcoming-payment notifications use the Lagos business day before UTC midni
     assert.equal(syncUpcomingPaymentNotifications(io, boundaryNow), 0);
     assert.deepEqual(emittedEvents, ['erp-data-changed']);
   } finally {
-    db.prepare("DELETE FROM notifications WHERE reference_id = 'CUST-REM-LAGOS-BOUNDARY'").run();
-    db.prepare("DELETE FROM customers WHERE id = 'CUST-REM-LAGOS-BOUNDARY'").run();
+    db.exec('ROLLBACK TO lagos_boundary; RELEASE lagos_boundary');
   }
 });
 

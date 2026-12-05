@@ -58,3 +58,13 @@ test('fetchWithTimeout propagates caller cancellation and removes its abort list
 test('fetchWithTimeout rejects invalid timeout values', async () => {
   await assert.rejects(fetchWithTimeout('/api/example', {}, 0), RangeError);
 });
+
+
+test('a pre-cancelled request never invokes fetch', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; };
+  await assert.rejects(fetchWithTimeout('/api/mutation', { method: 'POST', signal: controller.signal }), { name: 'AbortError' });
+  assert.equal(calls, 0);
+});
