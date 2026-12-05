@@ -26,6 +26,8 @@ test('NOC technical filter catches standard categories and free-text network iss
     { query_type: 'Fiber splicing repair' },
     { query_type: 'Internet is down', description: 'Customer has no service' },
     { title: 'Slow Wi-Fi connection' },
+    { title: 'Internet is down' },
+    { description: 'Internet has been offline since yesterday' },
     { description: 'PON signal loss at the ONT' }
   ]) {
     assert.equal(isTechnicalTicket(ticket), true, `${JSON.stringify(ticket)} should be recognized as technical`);

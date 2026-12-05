@@ -39,6 +39,7 @@ export function createLoginRateLimiter({
     ? maxBuckets
     : DEFAULT_MAX_BUCKETS;
   const attempts = new Map();
+  const requestSnapshots = new WeakMap();
 
   const pruneExpired = (timestamp) => {
     for (const [key, bucket] of attempts) {
@@ -47,20 +48,22 @@ export function createLoginRateLimiter({
   };
 
   const clearAttempts = (req) => {
-    // A successful action resets its account bucket, but not the shared IP
-    // budget: otherwise an attacker with one valid account can repeatedly
-    // reset the IP limit while guessing other users.
-    const [, accountKey] = getKeys(req);
-    if (accountKey) attempts.delete(accountKey);
+    // Only clear attempts observed when this request entered the limiter.
+    // A slower successful request must not erase newer concurrent failures.
+    const snapshot = requestSnapshots.get(req);
+    requestSnapshots.delete(req);
+    if (!snapshot || attempts.get(snapshot.key) !== snapshot.bucket) return;
+    snapshot.bucket.clearedThrough = Math.max(snapshot.bucket.clearedThrough, snapshot.count);
+    if (snapshot.bucket.count === snapshot.bucket.clearedThrough) attempts.delete(snapshot.key);
   };
 
   const storeAttempt = (key, timestamp) => {
-    const current = attempts.get(key);
-    const bucket = current && current.resetAt > timestamp
-      ? { count: current.count + 1, resetAt: current.resetAt }
-      : { count: 1, resetAt: timestamp + safeWindowMs };
-
-    attempts.set(key, bucket);
+    let bucket = attempts.get(key);
+    if (!bucket || bucket.resetAt <= timestamp) {
+      bucket = { count: 0, clearedThrough: 0, resetAt: timestamp + safeWindowMs };
+      attempts.set(key, bucket);
+    }
+    bucket.count += 1;
     return bucket;
   };
 
@@ -72,10 +75,11 @@ export function createLoginRateLimiter({
     const blockedBucket = [
       { bucket: attempts.get(ipKey), limit: safeMaxAttemptsPerIp },
       { bucket: attempts.get(accountKey), limit: safeMaxAttemptsPerAccount }
-    ].find(({ bucket, limit }) => bucket && bucket.resetAt > timestamp && bucket.count >= limit)?.bucket;
+    ].filter(({ bucket, limit }) => bucket && bucket.resetAt > timestamp && bucket.count - bucket.clearedThrough >= limit).map(({ bucket }) => bucket);
 
-    if (blockedBucket) {
-      const retryAfterSeconds = Math.max(1, Math.ceil((blockedBucket.resetAt - timestamp) / 1000));
+    if (blockedBucket.length) {
+      const latestReset = Math.max(...blockedBucket.map((bucket) => bucket.resetAt));
+      const retryAfterSeconds = Math.max(1, Math.ceil((latestReset - timestamp) / 1000));
       res.setHeader('Retry-After', String(retryAfterSeconds));
       return res.status(429).json({
         message,
@@ -97,6 +101,8 @@ export function createLoginRateLimiter({
     }
 
     for (const key of keys) storeAttempt(key, timestamp);
+    const bucket = attempts.get(accountKey);
+    if (bucket) requestSnapshots.set(req, { key: accountKey, bucket, count: bucket.count });
     return next();
   };
 
