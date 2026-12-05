@@ -215,3 +215,37 @@ test('reconciles stale unread due notices while retaining already-read history',
     db.prepare('DELETE FROM users WHERE id = ?').run(userId);
   }
 });
+
+
+test('unread payment reminders advance from due soon to overdue without changing read history', () => {
+  db.exec('SAVEPOINT reminder_progress');
+  try {
+    db.prepare('UPDATE users SET is_active = 0').run();
+    db.prepare("UPDATE customers SET status = 'Inactive'").run();
+    db.prepare("INSERT INTO users (id, username, password, fullname, roles, is_active) VALUES (?, ?, 'synthetic', ?, ?, 1)")
+      .run('EMP-REM-PROGRESS', 'reminder.progress', 'Progress', JSON.stringify(['Accounting']));
+    db.prepare("INSERT INTO customers (id, voix_no, name, next_due_date, status) VALUES (?, ?, ?, ?, 'Active')")
+      .run('CUST-REM-PROGRESS', 'VN-REM-PROGRESS', 'Progress Co', '2026-03-02');
+    const events = [];
+    const io = { emit: (event) => events.push(event) };
+    const notice = () => db.prepare("SELECT title, message, is_read FROM notifications WHERE reference_id = ?").get('CUST-REM-PROGRESS');
+
+    assert.equal(syncUpcomingPaymentNotifications(io, new Date('2026-03-01T12:00:00Z')), 1);
+    assert.match(notice().message, /due in 1 day\./);
+    assert.equal(syncUpcomingPaymentNotifications(io, new Date('2026-03-02T12:00:00Z')), 0);
+    assert.match(notice().message, /due today\./);
+    assert.equal(syncUpcomingPaymentNotifications(io, new Date('2026-03-03T12:00:00Z')), 0);
+    assert.equal(notice().title, 'Subscription payment overdue');
+    assert.match(notice().message, /overdue by 1 day\./);
+    assert.equal(events.length, 3);
+    syncUpcomingPaymentNotifications(io, new Date('2026-03-03T13:00:00Z'));
+    assert.equal(events.length, 3);
+
+    db.prepare("UPDATE notifications SET is_read = 1 WHERE reference_id = ?").run('CUST-REM-PROGRESS');
+    syncUpcomingPaymentNotifications(io, new Date('2026-03-04T12:00:00Z'));
+    assert.match(notice().message, /overdue by 1 day\./);
+    assert.equal(events.length, 3);
+  } finally {
+    db.exec('ROLLBACK TO reminder_progress; RELEASE reminder_progress');
+  }
+});
