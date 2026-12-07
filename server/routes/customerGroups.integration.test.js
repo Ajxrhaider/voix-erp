@@ -351,7 +351,7 @@ test('legacy import reports post-commit notification failures without hiding the
 
 test('reviewed grouping proposals create a hierarchy without replacing an existing assignment', async () => {
   const created = await createCustomer('Synthetic AI Group Customer', 'VN-AI-GROUP-1');
-  const proposal = { customer_id: created.id, network: 'Synthetic AI Network', line: 'Wonderland OLT fixture', estate: 'Wonderland fixture', house: 'House 4 fixture' };
+  const proposal = { customer_id: created.id, name: 'Synthetic AI Group Customer', voix_no: 'VN-AI-GROUP-1', network: 'Synthetic AI Network', line: 'Wonderland OLT fixture', estate: 'Wonderland fixture', house: 'House 4 fixture' };
   const preview = await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: {} });
   assert.equal(preview.status, 503);
   assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get(created.id).group_id, null);
@@ -368,4 +368,53 @@ test('reviewed grouping proposals create a hierarchy without replacing an existi
   assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get(created.id).group_id, groupId);
   const forbidden = await api('/api/crm/customers/customer-groups/apply-suggestion', { method: 'POST', body: proposal, authToken: viewerToken });
   assert.equal(forbidden.status, 403);
+});
+
+test('grouping suggestions reject changed customer identifiers without creating groups', async () => {
+  const created = await createCustomer('Synthetic Stale Group Customer', 'VN-STALE-GROUP');
+  const proposal = { customer_id: created.id, name: 'Synthetic Stale Group Customer', voix_no: 'VN-STALE-GROUP', network: 'Stale Network Fixture', line: '', estate: '', house: '' };
+  db.prepare('UPDATE customers SET name = ? WHERE id = ?').run('Changed Synthetic Group Customer', created.id);
+  const response = await api('/api/crm/customers/customer-groups/apply-suggestion', { method: 'POST', body: proposal });
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).message, /changed/i);
+  assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get(created.id).group_id, null);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM customer_groups WHERE name = ?').get('Stale Network Fixture').count, 0);
+});
+
+test('grouping cursor advances past a batch even when earlier customers are assigned', async () => {
+  const nativeFetch = globalThis.fetch;
+  const previousEnabled = process.env.GROUPING_AI_ENABLED;
+  const previousModel = process.env.GROUPING_OLLAMA_MODEL;
+  process.env.GROUPING_AI_ENABLED = 'true';
+  process.env.GROUPING_OLLAMA_MODEL = 'synthetic-model';
+  const batches = [];
+  globalThis.fetch = async (url, options) => {
+    if (url === 'http://127.0.0.1:11434/api/generate') {
+      const rows = JSON.parse(JSON.parse(options.body).prompt).customers;
+      batches.push(rows.map((row) => row.id));
+      return { ok: true, json: async () => ({ response: JSON.stringify({ suggestions: [] }) }) };
+    }
+    return nativeFetch(url, options);
+  };
+  try {
+    const insert = db.prepare('INSERT INTO customers (id, name, voix_no) VALUES (?, ?, ?)');
+    for (let i = 0; i < 25; i += 1) insert.run(`ZZZ-SYNTH-${String(i).padStart(2, '0')}`, `Synthetic cursor ${i}`, `VN-CURSOR-${i}`);
+    const first = await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: { after_id: 'ZZZ-SYNTH-' } });
+    assert.equal(first.status, 200);
+    const page = await first.json();
+    assert.equal(page.examined, 20);
+    assert.equal(page.next_cursor, 'ZZZ-SYNTH-19');
+    const groupId = db.prepare('SELECT id FROM customer_groups LIMIT 1').get().id;
+    db.prepare('UPDATE customers SET group_id = ? WHERE id = ?').run(groupId, 'ZZZ-SYNTH-00');
+    const second = await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: { after_id: page.next_cursor } });
+    const next = await second.json();
+    assert.equal(next.examined, 5);
+    assert.equal(next.next_cursor, null);
+    assert.deepEqual(batches[1], ['ZZZ-SYNTH-20', 'ZZZ-SYNTH-21', 'ZZZ-SYNTH-22', 'ZZZ-SYNTH-23', 'ZZZ-SYNTH-24']);
+    assert.equal((await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: { after_id: 17 } })).status, 400);
+  } finally {
+    globalThis.fetch = nativeFetch;
+    if (previousEnabled === undefined) delete process.env.GROUPING_AI_ENABLED; else process.env.GROUPING_AI_ENABLED = previousEnabled;
+    if (previousModel === undefined) delete process.env.GROUPING_OLLAMA_MODEL; else process.env.GROUPING_OLLAMA_MODEL = previousModel;
+  }
 });

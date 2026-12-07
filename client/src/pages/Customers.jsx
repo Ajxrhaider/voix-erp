@@ -86,7 +86,7 @@ export default function Customers() {
   const [groupSuggestions, setGroupSuggestions] = useState([]);
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
   const [suggestionBusy, setSuggestionBusy] = useState('');
-  const [suggestionOffset, setSuggestionOffset] = useState(0);
+  const [suggestionCursor, setSuggestionCursor] = useState(null);
   const [suggestionExamined, setSuggestionExamined] = useState(null);
   const suggestionsPending = useRef(false);
   const suggestionApplyPending = useRef(false);
@@ -306,7 +306,7 @@ export default function Customers() {
     }
   };
 
-  const loadGroupSuggestions = async (offset = 0) => {
+  const loadGroupSuggestions = async (afterId = '') => {
     if (suggestionsPending.current) return;
     suggestionsPending.current = true;
     setSuggestionsLoading(true);
@@ -314,12 +314,12 @@ export default function Customers() {
     setGroupSuggestions([]);
     try {
       const { response, body } = await authFetch('/api/crm/customers/customer-groups/suggestions', {
-        method: 'POST', body: JSON.stringify({ offset }), timeoutMs: 75_000,
+        method: 'POST', body: JSON.stringify({ after_id: afterId }), timeoutMs: 75_000,
         consumeResponse: async (response) => ({ response, body: await response.json() })
       });
       if (!response.ok) throw new Error(body.message || 'Suggestions could not be generated.');
       setGroupSuggestions(Array.isArray(body.suggestions) ? body.suggestions : []);
-      setSuggestionOffset(offset);
+      setSuggestionCursor(body.next_cursor || null);
       setSuggestionExamined(body.examined);
     } catch (error) {
       setFormError(error.message || 'Suggestions could not be generated.');
@@ -899,14 +899,21 @@ export default function Customers() {
               <h3 className="font-bold text-violet-950">Local AI grouping assistant</h3>
               <p className="mt-1 text-xs text-slate-700">Send up to 20 unassigned customer names and Voix IDs to the local model on the server. Suggestions can be wrong: review each path before applying. Existing assignments are never replaced.</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <button type="button" disabled={suggestionsLoading || Boolean(suggestionBusy)} onClick={() => loadGroupSuggestions(0)} className="rounded bg-violet-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{suggestionsLoading ? 'Generating…' : 'Generate suggestions'}</button>
-                {suggestionExamined === 20 && <button type="button" disabled={suggestionsLoading || Boolean(suggestionBusy)} onClick={() => loadGroupSuggestions(suggestionOffset + 20)} className="rounded border border-violet-300 px-3 py-2 text-xs font-bold disabled:opacity-60">Next batch</button>}
+                <button type="button" disabled={suggestionsLoading || Boolean(suggestionBusy)} onClick={() => loadGroupSuggestions()} className="rounded bg-violet-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{suggestionsLoading ? 'Generating…' : 'Generate suggestions'}</button>
+                {suggestionCursor && <button type="button" disabled={suggestionsLoading || Boolean(suggestionBusy)} onClick={() => loadGroupSuggestions(suggestionCursor)} className="rounded border border-violet-300 px-3 py-2 text-xs font-bold disabled:opacity-60">Next batch</button>}
               </div>
-              {suggestionExamined !== null && <p className="mt-2 text-xs text-slate-600">Examined {suggestionExamined}; suggested {groupSuggestions.length}. The list of unassigned customers may shift after applying a suggestion; regenerate to review it again.</p>}
+              {suggestionExamined !== null && <p className="mt-2 text-xs text-slate-600">Examined {suggestionExamined}; suggested {groupSuggestions.length}. Ordered by customer ID; regenerate to revisit earlier customers.</p>}
               <ul className="mt-3 space-y-2">
                 {groupSuggestions.map((item) => <li key={item.customer_id} className="rounded border border-violet-200 bg-white p-2 text-xs">
                   <p className="font-bold">{item.name} {item.voix_no ? `· ${item.voix_no}` : ''}</p>
-                  <p className="my-1">{[item.network, item.line, item.estate, item.house].filter(Boolean).join(' → ')}</p>
+                  <div className="my-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {['network', 'line', 'estate', 'house'].map((field) => <label key={field} className="font-semibold capitalize">{field}
+                      <input aria-label={`${field} for ${item.name}`} maxLength={100} value={item[field]} disabled={Boolean(suggestionBusy) || suggestionsLoading} onChange={(event) => {
+                        const value = event.target.value;
+                        setGroupSuggestions((items) => items.map((entry) => entry.customer_id === item.customer_id ? { ...entry, [field]: value } : entry));
+                      }} className={`${inputClass} mt-1`} />
+                    </label>)}
+                  </div>
                   <button type="button" disabled={Boolean(suggestionBusy) || suggestionsLoading} onClick={() => applyGroupSuggestion(item)} className="rounded bg-violet-700 px-2 py-1 font-bold text-white disabled:opacity-60">{suggestionBusy === item.customer_id ? 'Applying…' : 'Apply this suggestion'}</button>
                 </li>)}
               </ul>

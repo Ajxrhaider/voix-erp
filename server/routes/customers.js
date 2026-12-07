@@ -155,13 +155,14 @@ router.get('/customer-groups', authenticateToken, requireRoles(CAN_LOOKUP_CUSTOM
 // only after an authorized user explicitly requests a batch.
 router.post('/customer-groups/suggestions', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PROFILES), requireJsonObject, async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
-  const offset = req.body.offset ?? 0;
-  if (!Number.isInteger(offset) || offset < 0 || offset > 100000) return res.status(400).json({ message: 'Invalid batch offset.' });
-  const customers = db.prepare(`SELECT id, name, voix_no FROM customers
-    WHERE group_id IS NULL ORDER BY name COLLATE NOCASE, id LIMIT ? OFFSET ?`).all(GROUPING_BATCH_LIMIT, offset);
+  const afterId = req.body.after_id ?? '';
+  if (typeof afterId !== 'string' || afterId.length > 120 || /[\x00-\x1f\x7f]/.test(afterId)) return res.status(400).json({ message: 'Invalid batch cursor.' });
+  const rows = db.prepare(`SELECT id, name, voix_no FROM customers
+    WHERE group_id IS NULL AND id > ? ORDER BY id LIMIT ?`).all(afterId, GROUPING_BATCH_LIMIT + 1);
+  const customers = rows.slice(0, GROUPING_BATCH_LIMIT);
   try {
     const suggestions = await suggestCustomerGroups(customers);
-    res.json({ suggestions, examined: customers.length });
+    res.json({ suggestions, examined: customers.length, next_cursor: rows.length > GROUPING_BATCH_LIMIT ? customers.at(-1).id : null });
   } catch (error) {
     logServerError('grouping_assistant_failed', error, req);
     res.status(503).json({ message: error.code === 'NOT_CONFIGURED'
@@ -173,11 +174,12 @@ router.post('/customer-groups/suggestions', authenticateToken, requireRoles(CAN_
 router.post('/customer-groups/apply-suggestion', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PROFILES), requireJsonObject, (req, res) => {
   const proposal = validateGroupProposal(req.body);
   const customerId = typeof req.body.customer_id === 'string' ? req.body.customer_id.trim() : '';
-  if (!proposal || !customerId) return res.status(400).json({ message: 'A customer and valid hierarchy are required.' });
+  if (!proposal || !customerId || typeof req.body.name !== 'string' || !(typeof req.body.voix_no === 'string' || req.body.voix_no === null)) return res.status(400).json({ message: 'A customer, original identifiers, and valid hierarchy are required.' });
   const apply = db.transaction(() => {
-    const customer = db.prepare('SELECT id, group_id FROM customers WHERE id = ?').get(customerId);
+    const customer = db.prepare('SELECT id, name, voix_no, group_id FROM customers WHERE id = ?').get(customerId);
     if (!customer) return 'missing';
     if (customer.group_id) return 'assigned';
+    if (customer.name !== req.body.name || customer.voix_no !== req.body.voix_no) return 'stale';
     let parent = getOrCreateCustomerGroup(proposal.network, 'network');
     if (proposal.line) parent = getOrCreateCustomerGroup(proposal.line, 'line', parent);
     if (proposal.estate) parent = getOrCreateCustomerGroup(proposal.estate, 'estate', parent);
@@ -188,6 +190,7 @@ router.post('/customer-groups/apply-suggestion', authenticateToken, requireRoles
   const result = apply();
   if (result === 'missing') return res.status(404).json({ message: 'Customer not found.' });
   if (result === 'assigned') return res.status(409).json({ message: 'Customer is already assigned. Refresh before making changes.' });
+  if (result === 'stale') return res.status(409).json({ message: 'Customer name or Voix ID changed. Generate a fresh suggestion before applying.' });
   try { emitChange(req); } catch (error) { logServerError('grouping_assistant_notification_failed', error, req); }
   res.json({ group_id: result, message: 'Customer group assigned.' });
 });
