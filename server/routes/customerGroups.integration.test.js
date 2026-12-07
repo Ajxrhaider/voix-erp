@@ -348,3 +348,24 @@ test('legacy import reports post-commit notification failures without hiding the
   assert.equal(db.prepare('SELECT count(*) AS count FROM customers WHERE voix_no = ?').get('VN-NOTIFY-IMPORT').count, 1);
   assert.ok(body.summaries.some((summary) => summary.type === 'Customer accounts'));
 });
+
+test('reviewed grouping proposals create a hierarchy without replacing an existing assignment', async () => {
+  const created = await createCustomer('Synthetic AI Group Customer', 'VN-AI-GROUP-1');
+  const proposal = { customer_id: created.id, network: 'Synthetic AI Network', line: 'Wonderland OLT fixture', estate: 'Wonderland fixture', house: 'House 4 fixture' };
+  const preview = await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: {} });
+  assert.equal(preview.status, 503);
+  assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get(created.id).group_id, null);
+  const invalid = await api('/api/crm/customers/customer-groups/apply-suggestion', { method: 'POST', body: { ...proposal, estate: '' } });
+  assert.equal(invalid.status, 400);
+  const response = await api('/api/crm/customers/customer-groups/apply-suggestion', { method: 'POST', body: proposal });
+  assert.equal(response.status, 200);
+  const groupId = (await response.json()).group_id;
+  assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get(created.id).group_id, groupId);
+  const groups = await (await api('/api/crm/customers/customer-groups')).json();
+  assert.equal(groups.find((group) => group.id === groupId).path, 'Synthetic AI Network / Wonderland OLT fixture / Wonderland fixture / House 4 fixture');
+  const retry = await api('/api/crm/customers/customer-groups/apply-suggestion', { method: 'POST', body: { ...proposal, house: 'Other house' } });
+  assert.equal(retry.status, 409);
+  assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get(created.id).group_id, groupId);
+  const forbidden = await api('/api/crm/customers/customer-groups/apply-suggestion', { method: 'POST', body: proposal, authToken: viewerToken });
+  assert.equal(forbidden.status, 403);
+});

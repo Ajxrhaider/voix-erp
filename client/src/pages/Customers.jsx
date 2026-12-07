@@ -83,6 +83,13 @@ export default function Customers() {
   const [isPaymentSaving, setIsPaymentSaving] = useState(false);
   const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
   const [isGroupSaving, setIsGroupSaving] = useState(false);
+  const [groupSuggestions, setGroupSuggestions] = useState([]);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const [suggestionBusy, setSuggestionBusy] = useState('');
+  const [suggestionOffset, setSuggestionOffset] = useState(0);
+  const [suggestionExamined, setSuggestionExamined] = useState(null);
+  const suggestionsPending = useRef(false);
+  const suggestionApplyPending = useRef(false);
   const [groupForm, setGroupForm] = useState({ name: '', group_type: 'line', parent_id: '' });
   const [customerGroups, setCustomerGroups] = useState([]);
   const [isImporting, setIsImporting] = useState(false);
@@ -296,6 +303,60 @@ export default function Customers() {
       setMessage({ type: 'success', text: `Location group updated for ${customer.name}.` });
     } catch (error) {
       setMessage({ type: 'error', text: error.message || 'Customer location could not be updated.' });
+    }
+  };
+
+  const loadGroupSuggestions = async (offset = 0) => {
+    if (suggestionsPending.current) return;
+    suggestionsPending.current = true;
+    setSuggestionsLoading(true);
+    setFormError('');
+    setGroupSuggestions([]);
+    try {
+      const { response, body } = await authFetch('/api/crm/customers/customer-groups/suggestions', {
+        method: 'POST', body: JSON.stringify({ offset }), timeoutMs: 75_000,
+        consumeResponse: async (response) => ({ response, body: await response.json() })
+      });
+      if (!response.ok) throw new Error(body.message || 'Suggestions could not be generated.');
+      setGroupSuggestions(Array.isArray(body.suggestions) ? body.suggestions : []);
+      setSuggestionOffset(offset);
+      setSuggestionExamined(body.examined);
+    } catch (error) {
+      setFormError(error.message || 'Suggestions could not be generated.');
+    } finally {
+      suggestionsPending.current = false;
+      setSuggestionsLoading(false);
+    }
+  };
+
+  const applyGroupSuggestion = async (suggestion) => {
+    if (suggestionApplyPending.current) return;
+    suggestionApplyPending.current = true;
+    setSuggestionBusy(suggestion.customer_id);
+    setFormError('');
+    try {
+      const { response, body } = await authFetch('/api/crm/customers/customer-groups/apply-suggestion', {
+        method: 'POST', body: JSON.stringify(suggestion),
+        consumeResponse: async (response) => ({ response, body: await response.json() })
+      });
+      if (!response.ok) {
+        const error = new Error(body.message || 'Suggestion could not be applied.');
+        error.rejected = true;
+        throw error;
+      }
+      if (!body.group_id) throw new Error('Invalid assignment response.');
+      setGroupSuggestions((items) => items.filter((item) => item.customer_id !== suggestion.customer_id));
+      try {
+        await Promise.all([loadCustomerGroups(), refreshSystemData()]);
+        setMessage({ type: 'success', text: 'Customer location group assigned.' });
+      } catch {
+        setFormError('The assignment was saved, but the list could not be refreshed. Refresh before retrying.');
+      }
+    } catch (error) {
+      setFormError(error.rejected ? error.message : 'Assignment status is unknown. Refresh customer data before retrying.');
+    } finally {
+      suggestionApplyPending.current = false;
+      setSuggestionBusy('');
     }
   };
 
@@ -834,6 +895,22 @@ export default function Customers() {
               ))}
             </div>
             {formError && <p role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{formError}</p>}
+            <section aria-label="AI grouping assistant" className="mb-5 rounded-xl border border-violet-200 bg-violet-50 p-3">
+              <h3 className="font-bold text-violet-950">Local AI grouping assistant</h3>
+              <p className="mt-1 text-xs text-slate-700">Send up to 20 unassigned customer names and Voix IDs to the local model on the server. Suggestions can be wrong: review each path before applying. Existing assignments are never replaced.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" disabled={suggestionsLoading || Boolean(suggestionBusy)} onClick={() => loadGroupSuggestions(0)} className="rounded bg-violet-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{suggestionsLoading ? 'Generating…' : 'Generate suggestions'}</button>
+                {suggestionExamined === 20 && <button type="button" disabled={suggestionsLoading || Boolean(suggestionBusy)} onClick={() => loadGroupSuggestions(suggestionOffset + 20)} className="rounded border border-violet-300 px-3 py-2 text-xs font-bold disabled:opacity-60">Next batch</button>}
+              </div>
+              {suggestionExamined !== null && <p className="mt-2 text-xs text-slate-600">Examined {suggestionExamined}; suggested {groupSuggestions.length}. The list of unassigned customers may shift after applying a suggestion; regenerate to review it again.</p>}
+              <ul className="mt-3 space-y-2">
+                {groupSuggestions.map((item) => <li key={item.customer_id} className="rounded border border-violet-200 bg-white p-2 text-xs">
+                  <p className="font-bold">{item.name} {item.voix_no ? `· ${item.voix_no}` : ''}</p>
+                  <p className="my-1">{[item.network, item.line, item.estate, item.house].filter(Boolean).join(' → ')}</p>
+                  <button type="button" disabled={Boolean(suggestionBusy) || suggestionsLoading} onClick={() => applyGroupSuggestion(item)} className="rounded bg-violet-700 px-2 py-1 font-bold text-white disabled:opacity-60">{suggestionBusy === item.customer_id ? 'Applying…' : 'Apply this suggestion'}</button>
+                </li>)}
+              </ul>
+            </section>
             <form onSubmit={handleGroupSave} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="Group type">
                 <select value={groupForm.group_type} onChange={(event) => setGroupForm({ ...groupForm, group_type: event.target.value, parent_id: '' })} className={inputClass}>

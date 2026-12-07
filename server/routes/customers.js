@@ -1,3 +1,4 @@
+import { suggestCustomerGroups, validateGroupProposal, GROUPING_BATCH_LIMIT } from '../services/groupingAssistant.js';
 import { randomUUID } from 'node:crypto';
 import { logServerError } from '../utils/safeLogger.js';
 import { getBusinessDateIso } from '../utils/businessDate.js';
@@ -148,6 +149,47 @@ router.get('/summary', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_SUMMARY
 
 router.get('/customer-groups', authenticateToken, requireRoles(CAN_LOOKUP_CUSTOMERS), (_req, res) => {
   res.json(listCustomerGroups());
+});
+
+// AI suggestions are preview-only. The local model receives names and Voix numbers
+// only after an authorized user explicitly requests a batch.
+router.post('/customer-groups/suggestions', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PROFILES), requireJsonObject, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const offset = req.body.offset ?? 0;
+  if (!Number.isInteger(offset) || offset < 0 || offset > 100000) return res.status(400).json({ message: 'Invalid batch offset.' });
+  const customers = db.prepare(`SELECT id, name, voix_no FROM customers
+    WHERE group_id IS NULL ORDER BY name COLLATE NOCASE, id LIMIT ? OFFSET ?`).all(GROUPING_BATCH_LIMIT, offset);
+  try {
+    const suggestions = await suggestCustomerGroups(customers);
+    res.json({ suggestions, examined: customers.length });
+  } catch (error) {
+    logServerError('grouping_assistant_failed', error, req);
+    res.status(503).json({ message: error.code === 'NOT_CONFIGURED'
+      ? 'Local grouping assistant is not configured. Ask your administrator to enable a local model.'
+      : 'The local grouping assistant could not produce suggestions. Check its availability and model configuration.' });
+  }
+});
+
+router.post('/customer-groups/apply-suggestion', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PROFILES), requireJsonObject, (req, res) => {
+  const proposal = validateGroupProposal(req.body);
+  const customerId = typeof req.body.customer_id === 'string' ? req.body.customer_id.trim() : '';
+  if (!proposal || !customerId) return res.status(400).json({ message: 'A customer and valid hierarchy are required.' });
+  const apply = db.transaction(() => {
+    const customer = db.prepare('SELECT id, group_id FROM customers WHERE id = ?').get(customerId);
+    if (!customer) return 'missing';
+    if (customer.group_id) return 'assigned';
+    let parent = getOrCreateCustomerGroup(proposal.network, 'network');
+    if (proposal.line) parent = getOrCreateCustomerGroup(proposal.line, 'line', parent);
+    if (proposal.estate) parent = getOrCreateCustomerGroup(proposal.estate, 'estate', parent);
+    if (proposal.house) parent = getOrCreateCustomerGroup(proposal.house, 'house', parent);
+    db.prepare('UPDATE customers SET group_id = ? WHERE id = ?').run(parent, customer.id);
+    return parent;
+  });
+  const result = apply();
+  if (result === 'missing') return res.status(404).json({ message: 'Customer not found.' });
+  if (result === 'assigned') return res.status(409).json({ message: 'Customer is already assigned. Refresh before making changes.' });
+  try { emitChange(req); } catch (error) { logServerError('grouping_assistant_notification_failed', error, req); }
+  res.json({ group_id: result, message: 'Customer group assigned.' });
 });
 
 router.get('/import-archives', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PROFILES), (_req, res) => {
