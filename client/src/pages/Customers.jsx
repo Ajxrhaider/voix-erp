@@ -348,7 +348,7 @@ export default function Customers() {
       const importedTickets = body.totals?.queriesCreated || 0;
       const needsReview = (body.summaries || []).some((summary) =>
         summary.type === 'Import error' || summary.type === 'Not recognized'
-        || summary.rowsSkipped > 0 || summary.profileTabsFailed > 0 || summary.unlinkedProfiles > 0
+        || summary.rowsSkipped > 0 || summary.profileTabsFailed > 0 || summary.unlinkedProfiles > 0 || summary.unlinkedCustomers > 0
       );
       setMessage({ type: needsReview ? 'error' : 'success', text: needsReview
         ? `Import finished with items needing review. ${importedCustomers} new customers, ${importedTickets} new queries. See the import report below.`
@@ -501,6 +501,7 @@ export default function Customers() {
                   {summary.profileTabsImported !== undefined && ` · ${summary.profileTabsImported} profile tabs`}
                   {summary.profileTabsFailed > 0 && ` · ${summary.profileTabsFailed} profile tabs failed`}
                   {summary.unlinkedProfiles > 0 && ` · ${summary.unlinkedProfiles} profiles unlinked; review customer identities`}
+                  {summary.unlinkedCustomers > 0 && ` · ${summary.unlinkedCustomers} records unlinked; review customer identities`}
                   {summary.queriesCreated !== undefined && `${summary.queriesCreated} queries created · ${summary.queriesUpdated || 0} updated`}
                   {summary.deploymentsCreated !== undefined && `${summary.deploymentsCreated} deployments created · ${summary.deploymentsUpdated || 0} updated`}
                   {summary.ledgerEntriesImported !== undefined && `${summary.ledgerEntriesImported} ledger rows imported`}
