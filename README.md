@@ -114,6 +114,10 @@ The four named Google workbooks (VOIX NETWORKS QUERY, VOIX NETWORKS DEPLOYMENT, 
 - **Financials:** Customer payment → linked customer history and accounting ledger; requisitions and operating expenses flow through accounting.
 - **Field operations:** Deployment/work order → team assignment → materials → fulfillment and inventory reconciliation. Materials requests show a role-safe low-stock warning, while issuance rechecks current stock before committing.
 
+### Built-in customer grouping suggestions
+
+The Location groups dialog offers a built-in, in-process **matching model** that needs no model download, API key or separate service. This is a deterministic example-based heuristic, not a trained AI or language model. It compares a complete Voix regional/estate/line prefix with previously assigned accounts and suggests an existing estate only when at least two examples agree and none conflict. It never guesses a house and omits uncertain cases. Existing assignments can be wrong, so staff must review and apply each editable suggestion. It requires suitable existing grouped examples to produce results, has no external service quota, and runs only when requested. No customer data is sent outside the API process in this mode. The existing optional Ollama mode remains available separately.
+
 ### Optional local AI customer grouping
 
 The Location groups dialog includes an **opt-in, review-first local AI assistant** for unassigned customer names and Voix IDs. Install and run Ollama on the API server host, pull a suitable locally runnable model yourself, set `GROUPING_AI_ENABLED=true` and `GROUPING_OLLAMA_MODEL` to that model's name, and restart the API. The fixed Ollama endpoint is `127.0.0.1:11434`; do not expose it to untrusted networks. The server and Ollama must run on the same host or container network namespace. A local model has no hosted-provider usage quota, but needs hardware, disk space and electricity and is not guaranteed to be accurate or fast. This feature does not connect to Gemini or accept API keys; hosted free offerings may have quotas or rate limits and cannot be promised unlimited use.

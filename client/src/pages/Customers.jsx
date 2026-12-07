@@ -89,6 +89,7 @@ export default function Customers() {
   const [isGroupSaving, setIsGroupSaving] = useState(false);
   const [groupSuggestions, setGroupSuggestions] = useState([]);
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const [suggestionMethod, setSuggestionMethod] = useState('builtin');
   const [suggestionBusy, setSuggestionBusy] = useState('');
   const [suggestionCursor, setSuggestionCursor] = useState(null);
   const [suggestionExamined, setSuggestionExamined] = useState(null);
@@ -324,7 +325,7 @@ export default function Customers() {
     setGroupSuggestions([]);
     try {
       const { response, body } = await authFetch('/api/crm/customers/customer-groups/suggestions', {
-        method: 'POST', body: JSON.stringify({ after_id: afterId }), timeoutMs: 75_000,
+        method: 'POST', body: JSON.stringify({ after_id: afterId, method: suggestionMethod }), timeoutMs: 75_000,
         consumeResponse: async (response) => ({ response, body: await response.json() })
       });
       if (!response.ok) throw new Error(body.message || 'Suggestions could not be generated.');
@@ -938,8 +939,15 @@ export default function Customers() {
             </div>
             {formError && <p role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{formError}</p>}
             <section aria-label="AI grouping assistant" className="mb-5 rounded-xl border border-violet-200 bg-violet-50 p-3">
-              <h3 className="font-bold text-violet-950">Local AI grouping assistant</h3>
-              <p className="mt-1 text-xs text-slate-700">Send up to 20 unassigned customer names and Voix IDs to the local model on the server. Suggestions can be wrong: review each path before applying. Existing assignments are never replaced.</p>
+              <h3 className="font-bold text-violet-950">Customer grouping assistant</h3>
+              <p className="mt-1 text-xs text-slate-700">Review each suggestion before applying. Existing assignments are never replaced.</p>
+              <label className="mt-3 block text-xs font-bold text-slate-800">Suggestion method
+                <select value={suggestionMethod} disabled={suggestionsLoading || Boolean(suggestionBusy)} onChange={(event) => { setSuggestionMethod(event.target.value); setGroupSuggestions([]); setSuggestionCursor(null); setSuggestionExamined(null); }} className={`${inputClass} mt-1`}>
+                  <option value="builtin">Built-in matching model (no setup)</option>
+                  <option value="ollama">Local Ollama language model (setup required)</option>
+                </select>
+              </label>
+              <p className="mt-2 text-xs text-slate-700">{suggestionMethod === 'builtin' ? 'The built-in model matches Voix ID prefixes to existing assignments. It is not a language model and never infers houses; uncertain matches are omitted.' : 'Sends up to 20 unassigned customer names and Voix IDs to the locally configured Ollama service.'}</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" disabled={suggestionsLoading || Boolean(suggestionBusy)} onClick={() => loadGroupSuggestions()} className="rounded bg-violet-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{suggestionsLoading ? 'Generating…' : 'Generate suggestions'}</button>
                 {suggestionCursor && <button type="button" disabled={suggestionsLoading || Boolean(suggestionBusy)} onClick={() => loadGroupSuggestions(suggestionCursor)} className="rounded border border-violet-300 px-3 py-2 text-xs font-bold disabled:opacity-60">Next batch</button>}
@@ -947,7 +955,8 @@ export default function Customers() {
               {suggestionExamined !== null && <p className="mt-2 text-xs text-slate-600">Examined {suggestionExamined}; suggested {groupSuggestions.length}. Ordered by customer ID; regenerate to revisit earlier customers.</p>}
               <ul className="mt-3 space-y-2">
                 {groupSuggestions.map((item) => <li key={item.customer_id} className="rounded border border-violet-200 bg-white p-2 text-xs">
-                  <p className="font-bold">{item.name} {item.voix_no ? `· ${item.voix_no}` : ''}</p>
+                  <p className="break-words font-bold">{item.name} {item.voix_no ? `· ${item.voix_no}` : ''}</p>
+                  {item.reason && <p className="mt-1 break-words text-slate-600">{item.reason}</p>}
                   <div className="my-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {['network', 'line', 'estate', 'house'].map((field) => <label key={field} className="font-semibold capitalize">{field}
                       <input aria-label={`${field} for ${item.name}`} maxLength={100} value={item[field]} disabled={Boolean(suggestionBusy) || suggestionsLoading} onChange={(event) => {

@@ -1,3 +1,4 @@
+import { suggestFromAssignments } from '../services/builtinGroupingModel.js';
 import { suggestCustomerGroups, validateGroupProposal, GROUPING_BATCH_LIMIT } from '../services/groupingAssistant.js';
 import { randomUUID } from 'node:crypto';
 import { logServerError } from '../utils/safeLogger.js';
@@ -160,8 +161,14 @@ router.post('/customer-groups/suggestions', authenticateToken, requireRoles(CAN_
   const rows = db.prepare(`SELECT id, name, voix_no FROM customers
     WHERE group_id IS NULL AND id > ? ORDER BY id LIMIT ?`).all(afterId, GROUPING_BATCH_LIMIT + 1);
   const customers = rows.slice(0, GROUPING_BATCH_LIMIT);
+  const method = req.body.method ?? 'ollama';
+  if (!['builtin', 'ollama'].includes(method)) return res.status(400).json({ message: 'Invalid grouping method.' });
   try {
-    const suggestions = await suggestCustomerGroups(customers);
+    const suggestions = method === 'builtin'
+      ? suggestFromAssignments(customers,
+        db.prepare('SELECT id, voix_no, group_id FROM customers WHERE group_id IS NOT NULL').all(),
+        db.prepare('SELECT id, parent_id, name, group_type FROM customer_groups').all())
+      : await suggestCustomerGroups(customers);
     res.json({ suggestions, examined: customers.length, next_cursor: rows.length > GROUPING_BATCH_LIMIT ? customers.at(-1).id : null });
   } catch (error) {
     logServerError('grouping_assistant_failed', error, req);
