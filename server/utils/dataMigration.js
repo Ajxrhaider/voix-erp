@@ -240,7 +240,10 @@ function buildSheetRows(matrix, source, sheetName) {
     if (!matrixHasContent(values)) continue;
     const row = {};
     detected.headers.forEach((header, columnIndex) => {
-      row[header] = values[columnIndex] ?? '';
+      // Keep the first occurrence: real exports can contain duplicate placeholder
+      // headers (for example, two 'Column 1' fields in the client list).
+      // The full original row remains available in __rawCells and the archive.
+      if (!Object.hasOwn(row, header)) row[header] = values[columnIndex] ?? '';
     });
     row.__sourceRowNumber = index + 1;
     row.__rawCells = values;
@@ -513,7 +516,9 @@ function upsertCustomerFromRow(row, options = {}) {
   const groupId = ensureImportedCustomerGroup({ lineName, estateName, estateCode, houseName });
 
   const existing = (voixNo && db.prepare('SELECT * FROM customers WHERE lower(trim(voix_no)) = lower(trim(?))').get(voixNo))
-    || db.prepare('SELECT * FROM customers WHERE lower(trim(name)) = lower(trim(?)) ORDER BY created_at ASC LIMIT 1').get(name);
+    || (voixNo
+      ? db.prepare("SELECT * FROM customers WHERE lower(trim(name)) = lower(trim(?)) AND (voix_no IS NULL OR trim(voix_no) = '') ORDER BY created_at ASC LIMIT 1").get(name)
+      : db.prepare('SELECT * FROM customers WHERE lower(trim(name)) = lower(trim(?)) ORDER BY created_at ASC LIMIT 1').get(name));
 
   if (existing) {
     const patch = {
