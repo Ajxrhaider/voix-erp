@@ -498,3 +498,28 @@ describe('customer location assignment', () => {
     expect(select.disabled).toBe(false);
   });
 });
+
+describe('customer profile loading', () => {
+  it('shows an actionable error inside the dialog rather than claiming history is empty, then retries', async () => {
+    let attempts = 0;
+    const authFetch = vi.fn(async (route) => {
+      if (route.endsWith('/profile')) {
+        attempts += 1;
+        if (attempts === 1) return { ok: false, json: async () => ({ message: 'Synthetic server error' }) };
+        return { ok: true, json: async () => ({ customer, queries: [], payments: [], deployments: [] }) };
+      }
+      if (route.endsWith('customer-groups')) return { ok: true, json: async () => [] };
+      return { ok: true, json: async () => ({}) };
+    });
+    renderCustomers(authFetch);
+    fireEvent.click(screen.getByRole('button', { name: 'View full profile' }));
+    const dialog = await screen.findByRole('dialog', { name: customer.name });
+    expect(await screen.findByText('Synthetic server error')).toBeTruthy();
+    expect(dialog.textContent).toContain('history is unavailable, not necessarily empty');
+    expect(dialog.textContent).not.toContain('No query or ticket history is linked');
+    expect(authFetch.mock.calls.find(([route]) => route.endsWith('/profile'))[1].consumeResponse).toBeTypeOf('function');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading profile' }));
+    expect(await screen.findByText('No query or ticket history is linked to this customer yet.')).toBeTruthy();
+    expect(attempts).toBe(2);
+  });
+});

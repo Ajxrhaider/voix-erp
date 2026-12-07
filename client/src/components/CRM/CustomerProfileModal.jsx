@@ -54,7 +54,7 @@ function Detail({ label, value, icon: Icon }) {
   );
 }
 
-export default function CustomerProfileModal({ customer, profileData, loading, onClose, onRecordPayment, authFetch, hasRole }) {
+export default function CustomerProfileModal({ customer, profileData, loading, profileError, onRetry, onClose, onRecordPayment, authFetch, hasRole }) {
   const profile = profileData?.customer || customer;
   const request = useCallback((url, options = {}) => {
     if (authFetch) return authFetch(url, options);
@@ -475,6 +475,16 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
             </section>
           )}
 
+          {loading ? (
+            <p role="status" className="rounded-lg bg-slate-50 p-4 text-sm text-slate-700">Loading full customer history…</p>
+          ) : profileError || !profileData ? (
+            <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+              <p>Full customer history could not be loaded. The summary above may be out of date; history is unavailable, not necessarily empty.</p>
+              {profileError && <p className="mt-1 break-words">{profileError}</p>}
+              {onRetry && <button type="button" onClick={onRetry} className="mt-3 rounded-lg bg-rose-900 px-3 py-2 font-bold text-white hover:bg-rose-800">Retry loading profile</button>}
+            </div>
+          ) : <>
+          <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">For safety, unlinked legacy payment and deployment records may be omitted when their customer identity is ambiguous or their reference cannot be resolved.</p>
           <section>
             <div className="mb-3 flex items-center justify-between gap-3">
               <h3 className="flex items-center gap-2 text-sm font-black text-slate-900"><Ticket className="h-4 w-4 text-rose-600" /> Query and support history</h3>
@@ -739,10 +749,12 @@ export default function CustomerProfileModal({ customer, profileData, loading, o
             )}
           </section>
 
+          </>}
+
           {due && due.label.startsWith('Overdue') && (
             <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <p>This account is overdue. A payment reminder has been issued to Customer Service, Accounting, and management users.</p>
+              <p>This account is overdue. Check the reminder settings and follow your collection process.</p>
             </div>
           )}
         </div>

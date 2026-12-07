@@ -747,3 +747,36 @@ test('accounting read endpoints return safe JSON and log errors when backing tab
     console.error = previousConsoleError;
   }
 });
+
+test('profile history honors explicit owners and excludes ambiguous name-only records', async () => {
+  const insertCustomer = db.prepare('INSERT INTO customers (id, name, voix_no) VALUES (?, ?, ?)');
+  insertCustomer.run('PROFILE-OWNER-A', 'Synthetic Shared Profile', 'VN-PROFILE-A');
+  insertCustomer.run('PROFILE-OWNER-B', 'Synthetic Shared Profile', 'VN-PROFILE-B');
+  insertCustomer.run('PROFILE-OWNER-C', 'Synthetic Unique Profile', 'VN-PROFILE-C');
+  const insertPayment = db.prepare(`INSERT INTO accounting_ledger (customer_id, reference_id, entry_date, customer_name, type, category, description, gross_amount, net_amount) VALUES (?, ?, '2026-01-01', ?, 'Income', 'Subscription', ?, 100, 100)`);
+  insertPayment.run('PROFILE-OWNER-B', 'PROFILE-OWNER-A', 'Synthetic Shared Profile', 'Explicit B payment');
+  insertPayment.run(null, null, 'Synthetic Shared Profile', 'Ambiguous payment');
+  insertPayment.run(null, 'PROFILE-OWNER-A', 'Synthetic Shared Profile', 'Reference A payment');
+  insertPayment.run(null, null, 'Synthetic Unique Profile', 'Unique legacy payment');
+  insertPayment.run('PROFILE-OWNER-B', null, 'Synthetic Unique Profile', 'Explicit B with unique name');
+  insertPayment.run(null, 'UNRELATED-REFERENCE', 'Synthetic Unique Profile', 'Unresolved reference payment');
+  const insertDeployment = db.prepare(`INSERT INTO deployments (id, customer_id, customer_name, location, plan) VALUES (?, ?, ?, 'Synthetic location', 'Synthetic plan')`);
+  insertDeployment.run('PROFILE-DEP-B', 'PROFILE-OWNER-B', 'Synthetic Shared Profile');
+  insertDeployment.run('PROFILE-DEP-AMBIG', null, 'Synthetic Shared Profile');
+  insertDeployment.run('PROFILE-DEP-UNIQUE', null, 'Synthetic Unique Profile');
+  insertDeployment.run('PROFILE-DEP-MISMATCH', 'PROFILE-OWNER-B', 'Synthetic Unique Profile');
+  const profile = async (id) => {
+    const response = await api(`/api/crm/customers/${id}/profile`, { authToken: managerToken });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const a = await profile('PROFILE-OWNER-A');
+  assert.deepEqual(a.payments.map((p) => p.description), ['Reference A payment']);
+  assert.deepEqual(a.deployments, []);
+  const b = await profile('PROFILE-OWNER-B');
+  assert.deepEqual(new Set(b.payments.map((p) => p.description)), new Set(['Explicit B payment', 'Explicit B with unique name']));
+  assert.deepEqual(new Set(b.deployments.map((d) => d.id)), new Set(['PROFILE-DEP-B', 'PROFILE-DEP-MISMATCH']));
+  const c = await profile('PROFILE-OWNER-C');
+  assert.deepEqual(c.payments.map((p) => p.description), ['Unique legacy payment']);
+  assert.deepEqual(c.deployments.map((d) => d.id), ['PROFILE-DEP-UNIQUE']);
+});
