@@ -69,6 +69,7 @@ const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2
 export default function Customers() {
   const { customers, authFetch, refreshSystemData, hasRole, user } = useContext(AppContext);
   const fileInputRef = useRef(null);
+  const importInFlight = useRef(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [accountFilter, setAccountFilter] = useState('all');
   const [activeProfile, setActiveProfile] = useState(null);
@@ -328,7 +329,8 @@ export default function Customers() {
 
   const handleBulkImport = async (event) => {
     const selectedFiles = Array.from(event.target.files || []);
-    if (selectedFiles.length === 0) return;
+    if (selectedFiles.length === 0 || importInFlight.current) return;
+    importInFlight.current = true;
     setIsImporting(true);
     setImportSummary(null);
     setMessage(null);
@@ -336,17 +338,24 @@ export default function Customers() {
     try {
       const payload = new FormData();
       selectedFiles.forEach((file) => payload.append('files', file));
-      const response = await authFetch('/api/crm/customers/import', {
+      const { response, body } = await authFetch('/api/crm/customers/import', {
         method: 'POST',
         body: payload,
-        timeoutMs: 120_000
+        timeoutMs: 120_000,
+        consumeResponse: async (response) => ({ response, body: await response.json() })
       });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.message || 'Import failed.');
+      if (!response.ok) {
+        const error = new Error(body?.message || 'Import failed.');
+        error.importRejected = true;
+        throw error;
+      }
+      if (!body || !Array.isArray(body.summaries) || !body.totals || typeof body.totals !== 'object') {
+        throw new Error('Invalid import report.');
+      }
       setImportSummary(body);
       const importedCustomers = body.totals?.customersCreated || 0;
       const importedTickets = body.totals?.queriesCreated || 0;
-      const needsReview = (body.summaries || []).some((summary) =>
+      const needsReview = (Array.isArray(body.warnings) && body.warnings.length > 0) || body.summaries.some((summary) =>
         summary.type === 'Import error' || summary.type === 'Not recognized'
         || summary.rowsSkipped > 0 || summary.profileTabsFailed > 0 || summary.unlinkedProfiles > 0 || summary.unlinkedCustomers > 0 || summary.ambiguousPayments > 0 || summary.invoiceConflicts > 0
       );
@@ -359,8 +368,9 @@ export default function Customers() {
         setMessage({ type: 'error', text: 'The import finished, but the customer list could not be refreshed. Review the report before trying again.' });
       }
     } catch (error) {
-      setMessage({ type: 'error', text: error.message || 'Import failed.' });
+      setMessage({ type: 'error', text: error.importRejected ? error.message : 'Import status is unknown because the response was not received. Check the customer data and archived files before retrying.' });
     } finally {
+      importInFlight.current = false;
       setIsImporting(false);
       event.target.value = '';
     }
@@ -467,7 +477,7 @@ export default function Customers() {
           <button onClick={openCustomerModal} className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-500 sm:w-auto">
             <Plus className="h-4 w-4" /> Add customer
           </button>
-          <input ref={fileInputRef} type="file" accept=".csv,.xlsx,.xls,.html,.htm" multiple onChange={handleBulkImport} className="hidden" />
+          <input ref={fileInputRef} type="file" disabled={isImporting} accept=".csv,.xlsx,.xls,.html,.htm" multiple onChange={handleBulkImport} className="hidden" />
           <button onClick={() => fileInputRef.current?.click()} disabled={isImporting} title="Download Google Sheets as Excel files first; this imports a snapshot and does not sync changes." className="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60 sm:w-auto">
             <Upload className="h-4 w-4" /> {isImporting ? 'Importing…' : 'Import legacy sheets'}
           </button>
@@ -487,6 +497,7 @@ export default function Customers() {
             <h3 className="font-bold">Legacy import report</h3>
             <p className="text-xs text-blue-800">Import a downloaded Excel or CSV snapshot; this does not sync live Google Sheets. Each original upload is retained unchanged.</p>
           </div>
+          {importSummary.warnings?.map((warning, index) => <p key={index} className="mt-2 text-xs text-rose-700">{warning}</p>)}
           <div className="erp-readable-list mt-3 space-y-2">
             {importSummary.summaries?.map((summary, index) => (
               <div key={`${summary.source}-${index}`} className="rounded-lg border border-blue-100 bg-white/80 px-3 py-2">

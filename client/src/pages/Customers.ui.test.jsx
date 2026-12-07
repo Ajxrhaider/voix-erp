@@ -26,7 +26,10 @@ function renderCustomers(authFetch, customerRows = [customer]) {
   const rendered = render(
     <AppContext.Provider value={{
       customers: customerRows,
-      authFetch,
+      authFetch: async (route, options) => {
+        const response = options === undefined ? await authFetch(route) : await authFetch(route, options);
+        return options?.consumeResponse ? options.consumeResponse(response) : response;
+      },
       refreshSystemData,
       hasRole,
       user: { id: 'EMP-UI-CUSTOMERS', fullname: 'Synthetic Payment Clerk', roles: ['Customer Service'] }
@@ -321,7 +324,7 @@ describe('legacy import feedback', () => {
       if (route === '/api/crm/customers/customer-groups') return Promise.resolve({ ok: true, json: async () => [] });
       return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
     });
-    const { container } = render(<AppContext.Provider value={{ customers: [], authFetch, refreshSystemData: vi.fn().mockRejectedValue(new Error('offline')), hasRole: () => true, user: { roles: [] } }}><Customers /></AppContext.Provider>);
+    const { container } = render(<AppContext.Provider value={{ customers: [], authFetch: async (route, options) => { const response = await authFetch(route, options); return options?.consumeResponse ? options.consumeResponse(response) : response; }, refreshSystemData: vi.fn().mockRejectedValue(new Error('offline')), hasRole: () => true, user: { roles: [] } }}><Customers /></AppContext.Provider>);
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'synthetic.xlsx')] } });
     expect(await screen.findByText(/import finished, but the customer list could not be refreshed/i)).toBeTruthy();
   });
@@ -366,5 +369,50 @@ describe('invoice conflict feedback', () => {
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'income.xlsx')] } });
     expect(await screen.findByText(/Import finished with items needing review/)).toBeTruthy();
     expect(screen.getByText(/1 invoice conflicts skipped; review ledger entries/)).toBeTruthy();
+  });
+});
+
+describe('import request reliability', () => {
+  it('prevents concurrent submissions until the import response is consumed', async () => {
+    let resolveBody;
+    const authFetch = vi.fn((route) => {
+      if (route === '/api/crm/customers/import') return Promise.resolve({ ok: true, json: () => new Promise((resolve) => { resolveBody = resolve; }) });
+      if (route === '/api/crm/customers/customer-groups') return Promise.resolve({ ok: true, json: async () => [] });
+      return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
+    });
+    const { container } = renderCustomers(authFetch);
+    const input = container.querySelector('input[type="file"]');
+    const file = new File(['test'], 'synthetic.xlsx');
+    fireEvent.change(input, { target: { files: [file] } });
+    expect((await screen.findByRole('button', { name: 'Importing…' })).disabled).toBe(true);
+    expect(input.disabled).toBe(true);
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(authFetch.mock.calls.filter(([route]) => route === '/api/crm/customers/import')).toHaveLength(1);
+    await act(async () => resolveBody({ totals: {}, summaries: [] }));
+    expect(await screen.findByText(/Import complete/)).toBeTruthy();
+  });
+
+  it('reports an unknown outcome instead of success when the response is invalid', async () => {
+    const authFetch = vi.fn((route) => {
+      if (route === '/api/crm/customers/import') return Promise.resolve({ ok: true, json: async () => { throw new Error('truncated'); } });
+      if (route === '/api/crm/customers/customer-groups') return Promise.resolve({ ok: true, json: async () => [] });
+      return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
+    });
+    const { container } = renderCustomers(authFetch);
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'synthetic.xlsx')] } });
+    expect(await screen.findByText(/Import status is unknown/)).toBeTruthy();
+    expect(screen.queryByText(/Import complete/)).toBeNull();
+  });
+
+  it('shows post-import warnings without saying the import failed', async () => {
+    const authFetch = vi.fn((route) => {
+      if (route === '/api/crm/customers/import') return Promise.resolve({ ok: true, json: async () => ({ totals: {}, summaries: [], warnings: ['The import finished, but payment reminders could not be synchronized.'] }) });
+      if (route === '/api/crm/customers/customer-groups') return Promise.resolve({ ok: true, json: async () => [] });
+      return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
+    });
+    const { container } = renderCustomers(authFetch);
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'synthetic.xlsx')] } });
+    expect(await screen.findByText(/Import finished with items needing review/)).toBeTruthy();
+    expect(screen.getByText(/payment reminders could not be synchronized/)).toBeTruthy();
   });
 });

@@ -19,7 +19,7 @@ const { default: ticketRoutes } = await import('./tickets.js');
 const app = express();
 app.use(express.json());
 app.use((req, _res, next) => {
-  req.io = { emit() {} };
+  req.io = { emit() { if (req.headers['x-test-emit-failure'] === 'yes') throw new Error('synthetic socket failure'); } };
   next();
 });
 app.use('/api/crm/customers', customerRoutes);
@@ -331,4 +331,20 @@ test('customer location groups can be built and assigned, and multi-group ticket
   assert.equal(downloadResponse.headers.get('content-disposition'), `attachment; filename="${originalName}"`);
   assert.ok(Buffer.from(await downloadResponse.arrayBuffer()).equals(originalBytes));
   assert.equal((await api('/api/crm/customers/import-archives/999999/download')).status, 404);
+});
+
+
+test('legacy import reports post-commit notification failures without hiding the saved data', async () => {
+  const form = new FormData();
+  form.append('files', new Blob(['Name,VoixNumber,ServiceType\nSynthetic Import Notify,VN-NOTIFY-IMPORT,FTTH\n'], { type: 'text/csv' }), 'notify-fixture.csv');
+  const response = await fetch(`${baseUrl}/api/crm/customers/import`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${managerToken}`, 'x-test-emit-failure': 'yes' },
+    body: form
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.ok(body.warnings.some((warning) => warning.includes('live updates')));
+  assert.equal(db.prepare('SELECT count(*) AS count FROM customers WHERE voix_no = ?').get('VN-NOTIFY-IMPORT').count, 1);
+  assert.ok(body.summaries.some((summary) => summary.type === 'Customer accounts'));
 });
