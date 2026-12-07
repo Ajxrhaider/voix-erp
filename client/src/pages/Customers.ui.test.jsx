@@ -416,3 +416,24 @@ describe('import request reliability', () => {
     expect(screen.getByText(/payment reminders could not be synchronized/)).toBeTruthy();
   });
 });
+
+describe('local grouping assistant', () => {
+  it('shows suggestions for review and applies only the chosen customer', async () => {
+    const authFetch = vi.fn((route) => {
+      if (route.endsWith('/suggestions')) return Promise.resolve({ ok: true, json: async () => ({ examined: 1, suggestions: [{ customer_id: 'CUST-SYNTH', name: 'Synthetic Wonderland 4', voix_no: 'VN-SYNTH', network: 'Main 1', line: 'Wonderland OLT', estate: 'Wonderland', house: 'House 4' }] }) });
+      if (route.endsWith('/apply-suggestion')) return Promise.resolve({ ok: true, json: async () => ({ group_id: 'GRP-SYNTH' }) });
+      if (route === '/api/crm/customers/customer-groups') return Promise.resolve({ ok: true, json: async () => [] });
+      return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
+    });
+    const { refreshSystemData } = renderCustomers(authFetch);
+    fireEvent.click(screen.getByRole('button', { name: 'Location groups' }));
+    expect(authFetch.mock.calls.some(([route]) => route.endsWith('/suggestions'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate suggestions' }));
+    expect(await screen.findByText('Main 1 → Wonderland OLT → Wonderland → House 4')).toBeTruthy();
+    expect(authFetch.mock.calls.some(([route]) => route.endsWith('/apply-suggestion'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Apply this suggestion' }));
+    await waitFor(() => expect(refreshSystemData).toHaveBeenCalledTimes(1));
+    const call = authFetch.mock.calls.find(([route]) => route.endsWith('/apply-suggestion'));
+    expect(JSON.parse(call[1].body).customer_id).toBe('CUST-SYNTH');
+  });
+});
