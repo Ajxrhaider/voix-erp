@@ -843,11 +843,22 @@ router.post(
 
     const result = importLegacyFiles(files);
     const successfulImports = result.summaries.filter((summary) => !['Import error', 'Not recognized'].includes(summary.type));
+    const warnings = [];
     if (successfulImports.length > 0) {
-      syncUpcomingPaymentNotifications(req.io);
-      emitChange(req);
+      try {
+        syncUpcomingPaymentNotifications(req.io);
+      } catch (error) {
+        logServerError('legacy_import_reminder_sync_failed', error, req);
+        warnings.push('The import finished, but payment reminders could not be synchronized.');
+      }
+      try {
+        emitChange(req);
+      } catch (error) {
+        logServerError('legacy_import_change_notification_failed', error, req);
+        warnings.push('The import finished, but live updates could not be sent to other sessions.');
+      }
     }
-    res.json({ message: 'Legacy data import finished.', ...result });
+    res.json({ message: 'Legacy data import finished.', ...result, warnings });
   }
 );
 
