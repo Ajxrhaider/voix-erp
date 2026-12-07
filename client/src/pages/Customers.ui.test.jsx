@@ -300,3 +300,29 @@ describe('archived customer import downloads', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith(objectUrl);
   });
 });
+
+describe('legacy import feedback', () => {
+  it('reports files needing review instead of an unconditional success', async () => {
+    const authFetch = createAuthFetch(() => {});
+    authFetch.mockImplementation((route) => {
+      if (route === '/api/crm/customers/import') return Promise.resolve({ ok: true, json: async () => ({ totals: { customersCreated: 1 }, summaries: [{ source: 'synthetic.xlsx', type: 'Not recognized', message: 'No matching sheets' }] }) });
+      if (route === '/api/crm/customers/customer-groups') return Promise.resolve({ ok: true, json: async () => [] });
+      return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
+    });
+    const { container } = renderCustomers(authFetch);
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'synthetic.xlsx')] } });
+    expect(await screen.findByText(/Import finished with items needing review/)).toBeTruthy();
+    expect(screen.getByText(/No matching sheets/)).toBeTruthy();
+  });
+
+  it('distinguishes a completed import from a failed refresh', async () => {
+    const authFetch = vi.fn((route) => {
+      if (route === '/api/crm/customers/import') return Promise.resolve({ ok: true, json: async () => ({ totals: {}, summaries: [] }) });
+      if (route === '/api/crm/customers/customer-groups') return Promise.resolve({ ok: true, json: async () => [] });
+      return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
+    });
+    const { container } = render(<AppContext.Provider value={{ customers: [], authFetch, refreshSystemData: vi.fn().mockRejectedValue(new Error('offline')), hasRole: () => true, user: { roles: [] } }}><Customers /></AppContext.Provider>);
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'synthetic.xlsx')] } });
+    expect(await screen.findByText(/import finished, but the customer list could not be refreshed/i)).toBeTruthy();
+  });
+});

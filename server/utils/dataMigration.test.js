@@ -300,3 +300,30 @@ test('customers with distinct identifiers but the same name are not overwritten 
   const rows = db.prepare("SELECT voix_no FROM customers WHERE name = 'Same Name Fixture' ORDER BY voix_no").all();
   assert.deepEqual(rows.map((row) => row.voix_no), ['VN-TEST-NAME-01', 'VN-TEST-NAME-02']);
 });
+
+test('ambiguous names do not update arbitrary customers or attach profile history to a conflicting identifier', () => {
+  const customers = workbookFile('Ambiguous Customers.xlsx', [
+    ['Customer ID', 'Name', 'Service Type'],
+    ['VN-AMBIG-01', 'Ambiguous Name Fixture', 'FTTH'],
+    ['VN-AMBIG-02', 'Ambiguous Name Fixture', 'FTTH']
+  ]);
+  importLegacyFiles([customers]);
+  const noId = workbookFile('Name Only.xlsx', [
+    ['Name', 'Service Type', 'Phone Number'],
+    ['Ambiguous Name Fixture', 'FTTH', 'synthetic-phone']
+  ]);
+  const result = importLegacyFiles([noId]);
+  assert.equal(result.summaries.find((entry) => entry.type === 'Customer accounts').rowsSkipped, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM customers WHERE name = ? AND phone = ?").get('Ambiguous Name Fixture', 'synthetic-phone').count, 0);
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, profileHistoryTab('Ambiguous Name Fixture', 'VN-AMBIG-03', 'Synthetic address', excelDateSerial('2025-01-01'), 'SYNTHETIC-REFERENCE'), '001');
+  XLSX.utils.book_append_sheet(workbook, profileHistoryTab('Ambiguous Name Fixture', '', 'Synthetic address', excelDateSerial('2025-01-02'), 'SYNTHETIC-REFERENCE-2'), '002');
+  const profile = { originalname: 'VOIX Customer Profile Sheet - ambiguous fixture.xlsx', buffer: XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) };
+  const profileResult = importLegacyFiles([profile]);
+  assert.equal(profileResult.summaries.find((entry) => entry.type === 'Customer profile history').unlinkedProfiles, 1);
+  const third = db.prepare('SELECT id FROM customers WHERE voix_no = ?').get('VN-AMBIG-03');
+  assert.ok(third);
+  const history = db.prepare('SELECT source_sheet, customer_id FROM legacy_customer_payments WHERE source_name = ? ORDER BY source_sheet').all(profile.originalname);
+  assert.deepEqual(history, [{ source_sheet: '001', customer_id: third.id }, { source_sheet: '002', customer_id: null }]);
+});

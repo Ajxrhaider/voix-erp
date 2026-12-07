@@ -466,8 +466,14 @@ function customerMap() {
   const byIp = new Map();
   for (const customer of db.prepare('SELECT id, voix_no, name, ip_address, customer_type FROM customers').all()) {
     if (customer.voix_no) byVoice.set(String(customer.voix_no).trim().toLowerCase(), customer);
-    if (customer.name) byName.set(normalizeName(customer.name), customer);
-    if (customer.ip_address && customer.ip_address !== 'Unassigned') byIp.set(String(customer.ip_address).trim().toLowerCase(), customer);
+    if (customer.name) {
+      const key = normalizeName(customer.name);
+      if (key) byName.set(key, byName.has(key) ? null : customer);
+    }
+    if (customer.ip_address && customer.ip_address !== 'Unassigned') {
+      const key = String(customer.ip_address).trim().toLowerCase();
+      byIp.set(key, byIp.has(key) ? null : customer);
+    }
   }
   return { byName, byVoice, byIp };
 }
@@ -513,12 +519,15 @@ function upsertCustomerFromRow(row, options = {}) {
   const estateCode = cleanText(options.estateCode) || getEstateCodeFromVoixNumber(voixNo);
   const explicitHouse = cleanText(options.houseName || value(row, 'house name', 'house', 'unit', 'flat'));
   const houseName = explicitHouse || (estateName ? address : '');
+  let existing = voixNo && db.prepare('SELECT * FROM customers WHERE lower(trim(voix_no)) = lower(trim(?))').get(voixNo);
+  if (!existing) {
+    const matches = db.prepare('SELECT * FROM customers WHERE lower(trim(name)) = lower(trim(?)) LIMIT 2').all(name);
+    // A name alone is not a reliable identifier when more than one account has
+    // it. Leave such rows unlinked rather than overwriting an arbitrary account.
+    if (!voixNo && matches.length > 1) return null;
+    if (matches.length === 1 && (!voixNo || !cleanText(matches[0].voix_no))) existing = matches[0];
+  }
   const groupId = ensureImportedCustomerGroup({ lineName, estateName, estateCode, houseName });
-
-  const existing = (voixNo && db.prepare('SELECT * FROM customers WHERE lower(trim(voix_no)) = lower(trim(?))').get(voixNo))
-    || (voixNo
-      ? db.prepare("SELECT * FROM customers WHERE lower(trim(name)) = lower(trim(?)) AND (voix_no IS NULL OR trim(voix_no) = '') ORDER BY created_at ASC LIMIT 1").get(name)
-      : db.prepare('SELECT * FROM customers WHERE lower(trim(name)) = lower(trim(?)) ORDER BY created_at ASC LIMIT 1').get(name));
 
   if (existing) {
     const patch = {
@@ -695,10 +704,6 @@ function findOrCreateProfileCustomer(metadata) {
     if (existing) return existing.id;
   }
   const name = cleanText(metadata?.name);
-  if (name) {
-    const existing = db.prepare('SELECT id FROM customers WHERE lower(trim(name)) = lower(trim(?)) ORDER BY created_at ASC LIMIT 1').get(name);
-    if (existing) return existing.id;
-  }
   if (!name && !voixNo) return null;
 
   const row = {
@@ -1228,7 +1233,7 @@ function ensureCustomerForIncome(name, customerType) {
     'customer type': customerType,
     'service type': customerType
   });
-  return customer ? db.prepare('SELECT id, voix_no, name, customer_type FROM customers WHERE id = ?').get(customer.id) : null;
+  return customer?.id ? db.prepare('SELECT id, voix_no, name, customer_type FROM customers WHERE id = ?').get(customer.id) : null;
 }
 
 function importIncome(sheet) {

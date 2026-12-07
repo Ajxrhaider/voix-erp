@@ -346,8 +346,18 @@ export default function Customers() {
       setImportSummary(body);
       const importedCustomers = body.totals?.customersCreated || 0;
       const importedTickets = body.totals?.queriesCreated || 0;
-      setMessage({ type: 'success', text: `Import complete: ${importedCustomers} new customers, ${importedTickets} new queries. See the import report below.` });
-      await Promise.all([refreshSystemData(), loadCustomerGroups()]);
+      const needsReview = (body.summaries || []).some((summary) =>
+        summary.type === 'Import error' || summary.type === 'Not recognized'
+        || summary.rowsSkipped > 0 || summary.profileTabsFailed > 0 || summary.unlinkedProfiles > 0
+      );
+      setMessage({ type: needsReview ? 'error' : 'success', text: needsReview
+        ? `Import finished with items needing review. ${importedCustomers} new customers, ${importedTickets} new queries. See the import report below.`
+        : `Import complete: ${importedCustomers} new customers, ${importedTickets} new queries. See the import report below.` });
+      try {
+        await Promise.all([refreshSystemData(), loadCustomerGroups()]);
+      } catch {
+        setMessage({ type: 'error', text: 'The import finished, but the customer list could not be refreshed. Review the report before trying again.' });
+      }
     } catch (error) {
       setMessage({ type: 'error', text: error.message || 'Import failed.' });
     } finally {
@@ -489,10 +499,12 @@ export default function Customers() {
                   {summary.paymentRowsImported !== undefined && ` · ${summary.paymentRowsImported} profile payment rows`}
                   {summary.supportRowsImported !== undefined && ` · ${summary.supportRowsImported} profile support rows`}
                   {summary.profileTabsImported !== undefined && ` · ${summary.profileTabsImported} profile tabs`}
+                  {summary.profileTabsFailed > 0 && ` · ${summary.profileTabsFailed} profile tabs failed`}
+                  {summary.unlinkedProfiles > 0 && ` · ${summary.unlinkedProfiles} profiles unlinked; review customer identities`}
                   {summary.queriesCreated !== undefined && `${summary.queriesCreated} queries created · ${summary.queriesUpdated || 0} updated`}
                   {summary.deploymentsCreated !== undefined && `${summary.deploymentsCreated} deployments created · ${summary.deploymentsUpdated || 0} updated`}
                   {summary.ledgerEntriesImported !== undefined && `${summary.ledgerEntriesImported} ledger rows imported`}
-                  {summary.rowsSkipped > 0 && ` · ${summary.rowsSkipped} empty/invalid rows skipped`}
+                  {summary.rowsSkipped > 0 && ` · ${summary.rowsSkipped} empty, invalid, or ambiguous rows skipped`}
                 </p>
                 {summary.type === 'Original file archived' && (
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-blue-50 px-2.5 py-2 text-xs text-blue-900">
