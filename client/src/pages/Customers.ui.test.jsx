@@ -340,3 +340,17 @@ describe('unlinked legacy records', () => {
     expect(screen.getByText(/1 records unlinked; review customer identities/)).toBeTruthy();
   });
 });
+
+describe('deployment payment review feedback', () => {
+  it('warns when an imported deployment has ambiguous ledger matches', async () => {
+    const authFetch = vi.fn((route) => {
+      if (route === '/api/crm/customers/import') return Promise.resolve({ ok: true, json: async () => ({ totals: {}, summaries: [{ source: 'deployments.xlsx', type: 'Deployments', deploymentsCreated: 1, ambiguousPayments: 1 }] }) });
+      if (route === '/api/crm/customers/customer-groups') return Promise.resolve({ ok: true, json: async () => [] });
+      return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
+    });
+    const { container } = renderCustomers(authFetch);
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'deployments.xlsx')] } });
+    expect(await screen.findByText(/Import finished with items needing review/)).toBeTruthy();
+    expect(screen.getByText(/1 deployment payments need ledger review/)).toBeTruthy();
+  });
+});
