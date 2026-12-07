@@ -1183,6 +1183,8 @@ function importDeployments(sheet) {
 function importDaybook(sheet) {
   let imported = 0;
   let skipped = 0;
+  let invoiceConflicts = 0;
+  const existingInvoice = db.prepare('SELECT type FROM accounting_ledger WHERE inv_no = ?');
   const insert = db.prepare(`
     INSERT INTO accounting_ledger (
       entry_date, inv_no, customer_name, customer_type, type, category, description,
@@ -1223,6 +1225,10 @@ function importDaybook(sheet) {
       const invoiceNo = voucher
         ? `MIG-DAYBOOK-${safeInvoicePart(voucher)}`
         : legacyRowReference('DAYBOOK', sheet, row);
+      if (existingInvoice.get(invoiceNo)?.type === 'Income') {
+        invoiceConflicts += 1;
+        continue;
+      }
       const approvedBy = cleanText(value(row, 'approved by'));
       imported += insert.run(
         date,
@@ -1237,7 +1243,7 @@ function importDaybook(sheet) {
     }
   });
   run();
-  return { source: sheet.source, type: 'Day book expenses', ledgerEntriesImported: imported, rowsSkipped: skipped };
+  return { source: sheet.source, type: 'Day book expenses', ledgerEntriesImported: imported, rowsSkipped: skipped, invoiceConflicts };
 }
 
 function ensureCustomerForIncome(name, customerType) {
@@ -1255,6 +1261,8 @@ function importIncome(sheet) {
   let imported = 0;
   let skipped = 0;
   let unlinkedCustomers = 0;
+  let invoiceConflicts = 0;
+  const existingInvoice = db.prepare('SELECT type, customer_id, customer_name FROM accounting_ledger WHERE inv_no = ?');
   const insert = db.prepare(`
     INSERT INTO accounting_ledger (
       customer_id, entry_date, inv_no, customer_name, customer_type, type, category,
@@ -1304,12 +1312,22 @@ function importIncome(sheet) {
         skipped += 1;
         continue;
       }
-      const inferredCustomerType = inferCustomerType(value(row, 'customer type', 'type'), '');
-      const customer = ensureCustomerForIncome(customerName, inferredCustomerType);
-      if (!customer) unlinkedCustomers += 1;
-      const customerType = customer?.customer_type || inferredCustomerType;
       const invoiceNo = cleanText(value(row, 'invoice number', 'invoice no', 'invoice', 'inv no'))
         || legacyRowReference('INCOME', sheet, row);
+      const existing = existingInvoice.get(invoiceNo);
+      if (existing && (existing.type !== 'Income' || normalizeName(existing.customer_name) !== normalizeName(customerName))) {
+        invoiceConflicts += 1;
+        continue;
+      }
+      const inferredCustomerType = inferCustomerType(value(row, 'customer type', 'type'), '');
+      const customer = ensureCustomerForIncome(customerName, inferredCustomerType);
+      // A same-name invoice must not be reassigned to a different or unknown account.
+      if (existing?.customer_id && existing.customer_id !== customer?.id) {
+        invoiceConflicts += 1;
+        continue;
+      }
+      if (!customer) unlinkedCustomers += 1;
+      const customerType = customer?.customer_type || inferredCustomerType;
       const exemptRaw = value(row, 'vat exempt', 'is vat exempt');
       const isVatExempt = exemptRaw === true || /^(yes|true|1|exempt)$/i.test(cleanText(exemptRaw)) ? 1 : 0;
       const vatRate = parseAmount(value(row, 'vat rate')) ?? (isVatExempt ? 0 : 7.5);
@@ -1340,7 +1358,7 @@ function importIncome(sheet) {
     }
   });
   run();
-  return { source: sheet.source, type: 'Income day book', ledgerEntriesImported: imported, rowsSkipped: skipped, unlinkedCustomers };
+  return { source: sheet.source, type: 'Income day book', ledgerEntriesImported: imported, rowsSkipped: skipped, unlinkedCustomers, invoiceConflicts };
 }
 
 const importOrder = { customers: 0, income: 1, deployments: 2, queries: 3, daybook: 4, profile_history: 5, raw: 6 };

@@ -354,3 +354,17 @@ describe('deployment payment review feedback', () => {
     expect(screen.getByText(/1 deployment payments need ledger review/)).toBeTruthy();
   });
 });
+
+describe('invoice conflict feedback', () => {
+  it('flags invoice conflicts rather than reporting unconditional success', async () => {
+    const authFetch = vi.fn((route) => {
+      if (route === '/api/crm/customers/import') return Promise.resolve({ ok: true, json: async () => ({ totals: {}, summaries: [{ source: 'income.xlsx', type: 'Income day book', ledgerEntriesImported: 0, invoiceConflicts: 1 }] }) });
+      if (route === '/api/crm/customers/customer-groups') return Promise.resolve({ ok: true, json: async () => [] });
+      return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
+    });
+    const { container } = renderCustomers(authFetch);
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'income.xlsx')] } });
+    expect(await screen.findByText(/Import finished with items needing review/)).toBeTruthy();
+    expect(screen.getByText(/1 invoice conflicts skipped; review ledger entries/)).toBeTruthy();
+  });
+});
