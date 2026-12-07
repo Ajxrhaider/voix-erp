@@ -4,6 +4,7 @@ import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import CustomerProfileModal from '../components/CRM/CustomerProfileModal';
 import { addMonthsClamped, getBusinessIsoDate } from '../utils/billingDates.js';
+import { EMPTY_CUSTOMER_FILTERS, filterAndSortCustomers } from '../utils/customerFilters.js';
 
 const ARCHIVED_SOURCE_URL_RELEASE_DELAY_MS = 1_000;
 const todayIso = getBusinessIsoDate;
@@ -25,8 +26,10 @@ function parseDate(value) {
   if (!value) return null;
   const raw = String(value).trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
-    const date = new Date(`${raw.slice(0, 10)}T00:00:00`);
-    return Number.isNaN(date.getTime()) ? null : date;
+    const iso = raw.slice(0, 10);
+    const date = new Date(`${iso}T00:00:00`);
+    const actual = Number.isNaN(date.getTime()) ? '' : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    return actual === iso ? date : null;
   }
   const match = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (match) {
@@ -34,7 +37,7 @@ function parseDate(value) {
     const month = Number(match[2]);
     const year = Number(match[3]);
     const date = new Date(year, month - 1, day);
-    return Number.isNaN(date.getTime()) ? null : date;
+    return !Number.isNaN(date.getTime()) && date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date : null;
   }
   return null;
 }
@@ -72,6 +75,7 @@ export default function Customers() {
   const importInFlight = useRef(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [accountFilter, setAccountFilter] = useState('all');
+  const [advancedFilters, setAdvancedFilters] = useState({ ...EMPTY_CUSTOMER_FILTERS });
   const [activeProfile, setActiveProfile] = useState(null);
   const [profileData, setProfileData] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -131,7 +135,7 @@ export default function Customers() {
 
   const filteredCustomers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return customers.filter((customer) => {
+    const base = customers.filter((customer) => {
       const matchesSearch = !query || [
         customer.name, customer.voix_no, customer.mac_address, customer.phone,
         customer.email, customer.ip_address, customer.address, customer.service_plan, customer.group_path
@@ -149,7 +153,13 @@ export default function Customers() {
       if (accountFilter === 'overdue') return Boolean(isDue && due.text.startsWith('Overdue'));
       return true;
     });
-  }, [customers, searchQuery, accountFilter, paymentReminderDays]);
+    return filterAndSortCustomers(base, advancedFilters, customerGroups);
+  }, [customers, searchQuery, accountFilter, paymentReminderDays, advancedFilters, customerGroups]);
+
+  const filterOptions = useMemo(() => Object.fromEntries(['status', 'customer_type', 'service_plan', 'payment_schedule'].map((field) => [field,
+    [...new Set(customers.map((customer) => customer[field]).filter((value) => typeof value === 'string' && value.trim()))].sort((a, b) => a.localeCompare(b))
+  ])), [customers]);
+  const updateAdvancedFilter = (field, value) => setAdvancedFilters((current) => ({ ...current, [field]: value }));
 
   const dueCustomers = useMemo(() => customers.filter((customer) => {
     if (String(customer.status || '').trim().toLowerCase() !== 'active') return false;
@@ -552,6 +562,8 @@ export default function Customers() {
         </div>
       )}
 
+      {canManageCustomers && <p className="mb-4 text-xs text-slate-600">Legacy imports currently apply changes immediately and may overwrite matching records. A complete conflict preview and confirmation is not yet available; back up the database and test on a non-production copy before importing.</p>}
+
       {importSummary && (
         <section className="mb-5 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -628,6 +640,36 @@ export default function Customers() {
         </select>
         <span aria-live="polite" className="whitespace-nowrap text-xs font-semibold text-slate-500">{filteredCustomers.length} accounts</span>
       </div>
+
+      <details className="mb-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <summary className="cursor-pointer font-bold text-slate-800">More filters and sorting</summary>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            ['status', 'Account status', 'status'], ['type', 'Customer type', 'customer_type'],
+            ['plan', 'Service plan', 'service_plan'], ['schedule', 'Payment schedule', 'payment_schedule']
+          ].map(([key, label, field]) => <Field key={key} label={label}>
+            <select value={advancedFilters[key]} onChange={(event) => updateAdvancedFilter(key, event.target.value)} className={inputClass}>
+              <option value="">All</option>{filterOptions[field].map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </Field>)}
+          <Field label="Network location (includes descendants)">
+            <select value={advancedFilters.group} onChange={(event) => updateAdvancedFilter('group', event.target.value)} className={inputClass}>
+              <option value="">All locations</option><option value="__unassigned__">Not assigned</option>
+              {customerGroups.map((group) => <option key={group.id} value={group.id}>{group.path || group.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Next due on or after"><input type="date" value={advancedFilters.dueFrom} onChange={(event) => updateAdvancedFilter('dueFrom', event.target.value)} className={inputClass} /></Field>
+          <Field label="Next due on or before"><input type="date" value={advancedFilters.dueTo} onChange={(event) => updateAdvancedFilter('dueTo', event.target.value)} className={inputClass} /></Field>
+          <Field label="Minimum outstanding balance"><input type="number" step="0.01" value={advancedFilters.minBalance} onChange={(event) => updateAdvancedFilter('minBalance', event.target.value)} className={inputClass} /></Field>
+          <Field label="Maximum outstanding balance"><input type="number" step="0.01" value={advancedFilters.maxBalance} onChange={(event) => updateAdvancedFilter('maxBalance', event.target.value)} className={inputClass} /></Field>
+          <Field label="Sort customers by"><select value={advancedFilters.sort} onChange={(event) => updateAdvancedFilter('sort', event.target.value)} className={inputClass}>
+            <option value="name">Customer name</option><option value="voix_no">Voix number</option><option value="customer_type">Customer type</option><option value="service_plan">Service plan</option><option value="group_path">Location</option><option value="status">Status</option><option value="next_due_date">Next due date</option><option value="last_payment_date">Last payment date</option><option value="outstanding_balance">Outstanding balance</option><option value="amount_payable">Amount payable</option><option value="amount_paid">Amount paid</option>
+          </select></Field>
+          <Field label="Sort direction"><select value={advancedFilters.direction} onChange={(event) => updateAdvancedFilter('direction', event.target.value)} className={inputClass}><option value="asc">Ascending</option><option value="desc">Descending</option></select></Field>
+          <div className="flex items-end"><button type="button" onClick={() => { setSearchQuery(''); setAccountFilter('all'); setAdvancedFilters({ ...EMPTY_CUSTOMER_FILTERS }); }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700">Clear all filters</button></div>
+        </div>
+        <p className="mt-3 text-xs text-slate-600">Filters combine; missing dates and balances are excluded from ranges. Missing sort values appear last. CSV export uses the filtered order.</p>
+      </details>
 
       <div className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
         <table className="erp-readable-table w-full min-w-[1340px] table-fixed text-left text-sm">
