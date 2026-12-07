@@ -429,11 +429,14 @@ describe('local grouping assistant', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Location groups' }));
     expect(authFetch.mock.calls.some(([route]) => route.endsWith('/suggestions'))).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Generate suggestions' }));
-    expect(await screen.findByText('Main 1 → Wonderland OLT → Wonderland → House 4')).toBeTruthy();
+    const house = await screen.findByRole('textbox', { name: 'house for Synthetic Wonderland 4' });
+    expect(house.value).toBe('House 4');
+    fireEvent.change(house, { target: { value: 'House 5' } });
     expect(authFetch.mock.calls.some(([route]) => route.endsWith('/apply-suggestion'))).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Apply this suggestion' }));
     await waitFor(() => expect(refreshSystemData).toHaveBeenCalledTimes(1));
     const call = authFetch.mock.calls.find(([route]) => route.endsWith('/apply-suggestion'));
     expect(JSON.parse(call[1].body).customer_id).toBe('CUST-SYNTH');
+    expect(JSON.parse(call[1].body).house).toBe('House 5');
   });
 });
