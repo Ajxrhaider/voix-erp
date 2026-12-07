@@ -288,13 +288,31 @@ router.patch('/customer-groups/:id', authenticateToken, requireRoles(['Customer 
 router.patch('/:id/group', authenticateToken, requireRoles(['Customer Service', 'NOC', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']), requireJsonObject, (req, res) => {
   const customer = db.prepare('SELECT id FROM customers WHERE id = ?').get(req.params.id);
   if (!customer) return res.status(404).json({ message: 'Customer not found.' });
-  const groupId = String(req.body.group_id || '').trim() || null;
-  if (groupId && !db.prepare('SELECT id FROM customer_groups WHERE id = ?').get(groupId)) {
-    return res.status(400).json({ message: 'The selected customer group was not found.' });
+  const isGroupId = (value) => value === null || (typeof value === 'string' && value.length <= 120);
+  if (!Object.hasOwn(req.body, 'group_id') || !isGroupId(req.body.group_id)
+      || (Object.hasOwn(req.body, 'expected_group_id') && !isGroupId(req.body.expected_group_id))) {
+    return res.status(400).json({ message: 'Supply valid group identifiers.' });
   }
-  db.prepare('UPDATE customers SET group_id = ? WHERE id = ?').run(groupId, customer.id);
-  emitChange(req);
-  res.json({ message: 'Customer location group updated.', group_id: groupId });
+  const groupId = req.body.group_id?.trim() || null;
+  const hasExpected = Object.hasOwn(req.body, 'expected_group_id');
+  const expected = req.body.expected_group_id?.trim() || null;
+  const update = db.transaction(() => {
+    if (groupId && !db.prepare('SELECT id FROM customer_groups WHERE id = ?').get(groupId)) return 'invalid';
+    if (hasExpected) {
+      return db.prepare('UPDATE customers SET group_id = ? WHERE id = ? AND group_id IS ?').run(groupId, customer.id, expected).changes ? 'saved' : 'conflict';
+    }
+    db.prepare('UPDATE customers SET group_id = ? WHERE id = ?').run(groupId, customer.id);
+    return 'saved';
+  });
+  const result = update();
+  if (result === 'invalid') return res.status(400).json({ message: 'The selected customer group was not found.' });
+  if (result === 'conflict') return res.status(409).json({ message: 'This customer location changed elsewhere. Refresh before trying again.' });
+  let warning = null;
+  try { emitChange(req); } catch (error) {
+    logServerError('customer_group_notification_failed', error, req);
+    warning = 'The location was saved, but live updates could not be sent to other sessions.';
+  }
+  res.json({ message: 'Customer location group updated.', group_id: groupId, warning });
 });
 
 // Due and overdue accounts for a dashboard reminder list.

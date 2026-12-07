@@ -118,6 +118,8 @@ describe('customer subscription payment form', () => {
     const { container } = renderCustomers(authFetch, [futureCustomer, overdueCustomer, inactiveCustomer]);
 
     const table = container.querySelector('table');
+    expect(screen.getByRole('region', { name: /Customer accounts table, scroll horizontally/ }).getAttribute('tabindex')).toBe('0');
+    expect(screen.getByText(/Swipe across the customer table/)).toBeTruthy();
     expect(table.className).toContain('table-fixed');
     expect(table.querySelectorAll('colgroup col')).toHaveLength(8);
     expect(screen.getByRole('columnheader', { name: 'Subscription' }).className).toContain('whitespace-nowrap');
@@ -467,5 +469,32 @@ describe('customer advanced filtering and sorting', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
     expect(visibleNames()).toHaveLength(3);
     expect(visibleNames()[0]).toContain('Filter Alpha');
+  });
+});
+
+describe('customer location assignment', () => {
+  it('prevents concurrent changes and distinguishes a saved assignment from refresh failure', async () => {
+    let resolveAssignment;
+    const refreshSystemData = vi.fn().mockRejectedValue(new Error('offline'));
+    const calls = vi.fn((route) => {
+      if (route === '/api/crm/customers/customer-groups') return Promise.resolve({ ok: true, json: async () => [{ id: 'GRP-1', name: 'Synthetic network', path: 'Synthetic network' }] });
+      if (route.endsWith('/group')) return new Promise((resolve) => { resolveAssignment = resolve; });
+      return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
+    });
+    const wrappedFetch = async (route, options) => {
+      const response = await calls(route, options);
+      return options?.consumeResponse ? options.consumeResponse(response) : response;
+    };
+    render(<AppContext.Provider value={{ customers: [customer], authFetch: wrappedFetch, refreshSystemData, hasRole: () => true, user: { roles: [] } }}><Customers /></AppContext.Provider>);
+    const select = await screen.findByRole('combobox', { name: `Network location group for ${customer.name}` });
+    await waitFor(() => expect([...select.options].some((option) => option.textContent === 'Synthetic network')).toBe(true));
+    fireEvent.change(select, { target: { value: 'GRP-1' } });
+    expect(select.disabled).toBe(true);
+    fireEvent.change(select, { target: { value: 'GRP-1' } });
+    expect(calls.mock.calls.filter(([route]) => route.endsWith('/group'))).toHaveLength(1);
+    expect(JSON.parse(calls.mock.calls.find(([route]) => route.endsWith('/group'))[1].body).expected_group_id).toBeNull();
+    await act(async () => resolveAssignment({ ok: true, json: async () => ({ group_id: 'GRP-1' }) }));
+    expect(await screen.findByText(/location was saved, but the customer list could not be refreshed/i)).toBeTruthy();
+    expect(select.disabled).toBe(false);
   });
 });

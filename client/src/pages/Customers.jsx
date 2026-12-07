@@ -97,6 +97,8 @@ export default function Customers() {
   const suggestionApplyPending = useRef(false);
   const [groupForm, setGroupForm] = useState({ name: '', group_type: 'line', parent_id: '' });
   const [customerGroups, setCustomerGroups] = useState([]);
+  const [groupAssignmentsPending, setGroupAssignmentsPending] = useState({});
+  const groupAssignmentsInFlight = useRef(new Set());
   const [isImporting, setIsImporting] = useState(false);
   const [customerForm, setCustomerForm] = useState(blankCustomer);
   const [paymentData, setPaymentData] = useState(() => initialPayment(user));
@@ -303,17 +305,36 @@ export default function Customers() {
   };
 
   const handleAssignCustomerGroup = async (customer, groupId) => {
+    if (groupAssignmentsInFlight.current.has(customer.id)) return;
+    groupAssignmentsInFlight.current.add(customer.id);
+    setGroupAssignmentsPending((current) => ({ ...current, [customer.id]: true }));
     try {
-      const response = await authFetch(`/api/crm/customers/${encodeURIComponent(customer.id)}/group`, {
+      const { response, body } = await authFetch(`/api/crm/customers/${encodeURIComponent(customer.id)}/group`, {
         method: 'PATCH',
-        body: JSON.stringify({ group_id: groupId || null })
+        body: JSON.stringify({ group_id: groupId || null, expected_group_id: customer.group_id || null }),
+        consumeResponse: async (response) => ({ response, body: await response.json() })
       });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.message || 'Customer location could not be updated.');
-      await refreshSystemData();
-      setMessage({ type: 'success', text: `Location group updated for ${customer.name}.` });
+      if (!response.ok) {
+        if (response.status === 409) {
+          try { await refreshSystemData(); } catch { /* The conflict is still reported below. */ }
+        }
+        const error = new Error(body.message || 'Customer location could not be updated.');
+        error.rejected = true;
+        throw error;
+      }
+      try {
+        await refreshSystemData();
+        setMessage({ type: body.warning ? 'error' : 'success', text: body.warning || `Location group updated for ${customer.name}.` });
+      } catch {
+        setMessage({ type: 'error', text: 'The location was saved, but the customer list could not be refreshed. Refresh before trying again.' });
+      }
     } catch (error) {
-      setMessage({ type: 'error', text: error.message || 'Customer location could not be updated.' });
+      setMessage({ type: 'error', text: error.rejected ? error.message : 'The location update status is unknown. Refresh customer data before trying again.' });
+    } finally {
+      groupAssignmentsInFlight.current.delete(customer.id);
+      setGroupAssignmentsPending((current) => {
+        const next = { ...current }; delete next[customer.id]; return next;
+      });
     }
   };
 
@@ -672,7 +693,8 @@ export default function Customers() {
         <p className="mt-3 text-xs text-slate-600">Filters combine; missing dates and balances are excluded from ranges. Missing sort values appear last. CSV export uses the filtered order.</p>
       </details>
 
-      <div className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <p className="mb-2 text-xs text-slate-600 sm:hidden">Swipe across the customer table to see location, billing and profile actions.</p>
+      <div role="region" aria-label="Customer accounts table, scroll horizontally for all columns" tabIndex={0} className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600">
         <table className="erp-readable-table w-full min-w-[1340px] table-fixed text-left text-sm">
           <colgroup>
             <col style={{ width: '150px' }} />
@@ -716,6 +738,8 @@ export default function Customers() {
                     {canManageCustomers ? (
                       <select
                         value={customer.group_id || ''}
+                        disabled={Boolean(groupAssignmentsPending[customer.id])}
+                        aria-busy={Boolean(groupAssignmentsPending[customer.id])}
                         onChange={(event) => handleAssignCustomerGroup(customer, event.target.value)}
                         aria-label={`Network location group for ${customer.name}`}
                         className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-900"
