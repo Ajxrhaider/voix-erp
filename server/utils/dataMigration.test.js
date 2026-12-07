@@ -403,3 +403,36 @@ test('income rows with ambiguous customer names remain unlinked and are reported
   assert.equal(result.summaries.find((item) => item.type === 'Income day book').unlinkedCustomers, 1);
   assert.equal(db.prepare('SELECT customer_id FROM accounting_ledger WHERE inv_no = ?').get('INC-AMBIG-FIXTURE').customer_id, null);
 });
+
+test('income and expense imports preserve conflicting ledger invoices', () => {
+  importLegacyFiles([workbookFile('invoice-guard-customers.xlsx', [
+    ['Customer ID', 'Name', 'Service Type'],
+    ['VN-INV-GUARD-A', 'Invoice Guard A', 'FTTH'],
+    ['VN-INV-GUARD-B', 'Invoice Guard B', 'FTTH']
+  ])]);
+  const customer = db.prepare('SELECT id FROM customers WHERE voix_no = ?').get('VN-INV-GUARD-B');
+  const insert = db.prepare(`INSERT INTO accounting_ledger (customer_id, entry_date, inv_no, customer_name, type, category, description, gross_amount, net_amount)
+    VALUES (?, '2025-01-10', ?, ?, ?, 'Existing category', 'Original entry', 500, 500)`);
+  insert.run(null, 'CONFLICT-EXPENSE', '', 'Expense');
+  insert.run(customer.id, 'CONFLICT-INCOME', 'Invoice Guard B', 'Income');
+  insert.run(customer.id, 'CONFLICT-SAME-NAME', 'Invoice Guard A', 'Income');
+  insert.run(customer.id, 'MIG-DAYBOOK-CONFLICT', 'Invoice Guard B', 'Income');
+  const result = importLegacyFiles([
+    workbookFile('invoice-collision-income.xlsx', [
+      ['Date', 'Invoice No', 'Customer Name', 'Gross Amount'],
+      ['1/10/2025', 'CONFLICT-EXPENSE', 'No Customer Created Fixture', 900],
+      ['1/10/2025', 'CONFLICT-INCOME', 'Invoice Guard A', 900],
+      ['1/10/2025', 'CONFLICT-SAME-NAME', 'Invoice Guard A', 900],
+      ['1/10/2025', 'NEW-INVOICE-GUARD', 'Invoice Guard A', 900]
+    ]),
+    workbookFile('invoice-collision-expense.xlsx', [
+      ['Date', 'Particulars', 'Amount', 'Voucher No'],
+      ['1/10/2025', 'Different expense', 900, 'CONFLICT']
+    ])
+  ]);
+  assert.equal(result.summaries.find((item) => item.type === 'Income day book').invoiceConflicts, 3);
+  assert.equal(result.summaries.find((item) => item.type === 'Day book expenses').invoiceConflicts, 1);
+  assert.equal(db.prepare("SELECT count(*) AS count FROM customers WHERE name = 'No Customer Created Fixture'").get().count, 0);
+  assert.equal(db.prepare("SELECT count(*) AS count FROM accounting_ledger WHERE inv_no IN ('CONFLICT-EXPENSE','CONFLICT-INCOME','CONFLICT-SAME-NAME','MIG-DAYBOOK-CONFLICT') AND description = 'Original entry' AND gross_amount = 500").get().count, 4);
+  assert.equal(db.prepare('SELECT gross_amount FROM accounting_ledger WHERE inv_no = ?').get('NEW-INVOICE-GUARD').gross_amount, 900);
+});
