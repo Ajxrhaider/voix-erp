@@ -12,7 +12,7 @@ import { getPaymentReminderDays, notifyPaymentReceived, syncUpcomingPaymentNotif
 import { areCustomerPaymentEmailRemindersEnabled } from '../services/customerPaymentEmailReminders.js';
 import { importLegacyFiles } from '../utils/dataMigration.js';
 import { getCustomerDowntimeHistory } from '../services/customerDowntime.js';
-import { findUniqueCustomerByLegacyIdentifiers } from '../services/customerMatching.js';
+import { findUniqueCustomerByLegacyIdentifiers, findUniqueCustomerByName } from '../services/customerMatching.js';
 import { generateUniqueCustomerVoixNumber } from '../services/customerVoixNumber.js';
 import { decryptNin, encryptNin, isNinEncryptionConfigured, maskNin, normalizeNin } from '../services/customerIdentity.js';
 import { getNimcEnvsStatus, verifyNinWithNimc } from '../services/nimcEnvs.js';
@@ -531,25 +531,30 @@ router.get('/:id/profile', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PRO
       };
     });
 
+  // Name-only legacy rows are safe to display only when the name identifies
+  // exactly one customer. Never override an explicit link to another account.
+  const allowNameFallback = findUniqueCustomerByName(customer.name)?.id === customer.id ? 1 : 0;
   const payments = db.prepare(`
     SELECT id, entry_date, inv_no, type, category, description,
       gross_amount, vat_amount, net_amount, payment_mode, duration_months,
       next_due_date, received_by, approved_by
     FROM accounting_ledger
-    WHERE customer_id = ? OR reference_id = ?
-      OR lower(trim(coalesce(customer_name, ''))) = lower(trim(?))
+    WHERE customer_id = ?
+      OR (customer_id IS NULL AND reference_id = ?)
+      OR (customer_id IS NULL AND trim(coalesce(reference_id, '')) = '' AND ? = 1
+          AND lower(trim(coalesce(customer_name, ''))) = lower(trim(?)))
     ORDER BY CASE
       WHEN type = 'Income' AND category = 'Installation & Setup Fee' THEN 0
       ELSE 1
     END, entry_date DESC, id DESC
-  `).all(customer.id, customer.id, customer.name);
+  `).all(customer.id, customer.id, allowNameFallback, customer.name);
 
   const deployments = db.prepare(`
     SELECT id, external_ref, status, plan, customer_type, location, start_date, end_date, notes
     FROM deployments
-    WHERE customer_id = ? OR lower(trim(customer_name)) = lower(trim(?))
+    WHERE customer_id = ? OR (customer_id IS NULL AND ? = 1 AND lower(trim(customer_name)) = lower(trim(?)))
     ORDER BY coalesce(start_date, created_at) DESC, created_at DESC
-  `).all(customer.id, customer.name);
+  `).all(customer.id, allowNameFallback, customer.name);
 
   const legacyPayments = db.prepare(`
     SELECT id, date_paid, date_paid_raw, amount, amount_raw, payment_method,

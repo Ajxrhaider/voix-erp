@@ -79,6 +79,7 @@ export default function Customers() {
   const [activeProfile, setActiveProfile] = useState(null);
   const [profileData, setProfileData] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState('');
   const profileRequestRef = useRef({ sequence: 0, controller: null });
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [isCustomerSaving, setIsCustomerSaving] = useState(false);
@@ -191,20 +192,21 @@ export default function Customers() {
     profileRequestRef.current = { sequence, controller };
     setActiveProfile(customer);
     setProfileData(null);
+    setProfileError('');
     setProfileLoading(true);
     try {
-      const response = await authFetch(`/api/crm/customers/${encodeURIComponent(customer.id)}/profile`, { signal: controller.signal });
+      const { response, body } = await authFetch(`/api/crm/customers/${encodeURIComponent(customer.id)}/profile`, {
+        signal: controller.signal,
+        consumeResponse: async (response) => ({ response, body: await response.json() })
+      });
       if (sequence !== profileRequestRef.current.sequence || controller.signal.aborted) return;
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(body.message || 'Could not load this customer profile.');
-      }
-      const body = await response.json();
+      if (!response.ok) throw new Error(body.message || 'Could not load this customer profile.');
+      if (!body?.customer || body.customer.id !== customer.id) throw new Error('The server returned an invalid customer profile.');
       if (sequence !== profileRequestRef.current.sequence || controller.signal.aborted) return;
       setProfileData(body);
     } catch (error) {
       if (sequence === profileRequestRef.current.sequence && !controller.signal.aborted) {
-        setMessage({ type: 'error', text: error.message || 'Could not load this customer profile.' });
+        setProfileError(error.message || 'Could not load this customer profile.');
       }
     } finally {
       if (sequence === profileRequestRef.current.sequence) {
@@ -777,6 +779,8 @@ export default function Customers() {
           customer={activeProfile}
           profileData={profileData}
           loading={profileLoading}
+          profileError={profileError}
+          onRetry={() => loadProfile(activeProfile)}
           onClose={() => { cancelProfileRequest(); setActiveProfile(null); setProfileData(null); }}
           onRecordPayment={openPaymentModal}
           authFetch={authFetch}
