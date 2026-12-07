@@ -299,8 +299,33 @@ async function main() {
     await createCustomerDialog.waitFor({ state: 'hidden' });
 
     const crmCustomerRow = page.getByRole('row', { name: new RegExp(crmCustomerName) });
+    // Simulate a long imported customer list, without using any real records.
+    await page.locator('.app-route-enter').evaluate((route) => {
+      const spacer = document.createElement('div');
+      spacer.id = 'synthetic-long-list-spacer';
+      spacer.style.height = '6000px';
+      route.prepend(spacer);
+    });
+    const assertProfileInViewport = async () => {
+      const bounds = await page.getByRole('dialog', { name: crmCustomerName }).evaluate((dialog) => {
+        const rect = dialog.getBoundingClientRect();
+        const overlay = dialog.parentElement.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, overlayTop: overlay.top, overlayBottom: overlay.bottom, height: window.innerHeight };
+      });
+      assert.ok(bounds.top >= 0 && bounds.bottom <= bounds.height + 1, `Profile should be visible in viewport: ${JSON.stringify(bounds)}`);
+      assert.ok(Math.abs(bounds.overlayTop) < 1 && Math.abs(bounds.overlayBottom - bounds.height) < 1, `Overlay should cover viewport: ${JSON.stringify(bounds)}`);
+    };
     await crmCustomerRow.getByRole('button', { name: 'View full profile' }).click();
     const customerProfileDialog = page.getByRole('dialog', { name: crmCustomerName });
+    await assertProfileInViewport();
+    await customerProfileDialog.getByRole('button', { name: 'Close customer profile' }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await crmCustomerRow.getByRole('button', { name: 'View full profile' }).click();
+    await assertProfileInViewport();
+    await customerProfileDialog.getByRole('button', { name: 'Close customer profile' }).click();
+    await page.setViewportSize({ width: 1365, height: 900 });
+    await page.locator('#synthetic-long-list-spacer').evaluate((element) => element.remove());
+    await crmCustomerRow.getByRole('button', { name: 'View full profile' }).click();
     await customerProfileDialog.getByText('Synthetic 25 Mbps', { exact: true }).first().waitFor();
     const reminderSection = page.getByRole('region', { name: 'Customer payment reminder email consent' });
     await reminderSection.getByText(/Outbound email delivery is disabled/).waitFor();
