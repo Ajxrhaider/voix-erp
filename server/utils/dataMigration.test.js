@@ -272,3 +272,31 @@ test('batches profile tabs, parses numeric Excel dates, and preserves the origin
   assert.equal(db.prepare('SELECT count(*) AS count FROM legacy_customer_support_history WHERE source_name = ?').get(file.originalname).count, 2);
   assert.equal(db.prepare('SELECT count(*) AS count FROM import_archives WHERE sha256 = ?').get(firstImport.summaries.find((item) => item.type === 'Original file archived').fileSha256).count, 1);
 });
+
+test('client-list duplicate placeholder headers keep the first address and preserve both raw cells', () => {
+  const file = workbookFile('VOIX NETWORKS CLIENT LIST.xlsx', [
+    ['Column 1', 'Service Type', 'Customer ID', 'MAC Address', 'Name', 'Column 1', 'Novemeber 2026'],
+    ['Synthetic house 44', 'FTTH', 'VN-TEST-HEADER-01', 'AA:BB', 'Header Fixture', 'formula-result', 12000]
+  ], 'SALES SHEET');
+  const sheet = readMigrationFile(file)[0];
+  assert.equal(sheet.rows[0]['column 1'], 'Synthetic house 44');
+  assert.equal(sheet.rows[0].__rawCells[5], 'formula-result');
+  const result = importLegacyFiles([file]);
+  assert.ok(result.summaries.every((summary) => summary.type !== 'Import error'));
+  assert.equal(db.prepare('SELECT address FROM customers WHERE voix_no = ?').get('VN-TEST-HEADER-01').address, 'Synthetic house 44');
+  assert.equal(db.prepare("SELECT gross_amount FROM accounting_ledger WHERE inv_no = 'MIG-VN-TEST-HEADER-01-202611'").get().gross_amount, 12000);
+});
+
+test('customers with distinct identifiers but the same name are not overwritten during import', () => {
+  const file = workbookFile('Duplicate names.xlsx', [
+    ['Customer ID', 'Name', 'Service Type'],
+    ['VN-TEST-NAME-01', 'Same Name Fixture', 'FTTH'],
+    ['VN-TEST-NAME-02', 'Same Name Fixture', 'FTTH']
+  ]);
+  for (let i = 0; i < 2; i += 1) {
+    const result = importLegacyFiles([file]);
+    assert.ok(result.summaries.every((summary) => summary.type !== 'Import error'));
+  }
+  const rows = db.prepare("SELECT voix_no FROM customers WHERE name = 'Same Name Fixture' ORDER BY voix_no").all();
+  assert.deepEqual(rows.map((row) => row.voix_no), ['VN-TEST-NAME-01', 'VN-TEST-NAME-02']);
+});

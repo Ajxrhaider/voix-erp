@@ -458,7 +458,7 @@ export default function Customers() {
             <Plus className="h-4 w-4" /> Add customer
           </button>
           <input ref={fileInputRef} type="file" accept=".csv,.xlsx,.xls,.html,.htm" multiple onChange={handleBulkImport} className="hidden" />
-          <button onClick={() => fileInputRef.current?.click()} disabled={isImporting} className="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60 sm:w-auto">
+          <button onClick={() => fileInputRef.current?.click()} disabled={isImporting} title="Download Google Sheets as Excel files first; this imports a snapshot and does not sync changes." className="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60 sm:w-auto">
             <Upload className="h-4 w-4" /> {isImporting ? 'Importing…' : 'Import legacy sheets'}
           </button>
         </div>
@@ -475,7 +475,7 @@ export default function Customers() {
         <section className="mb-5 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-bold">Legacy import report</h3>
-            <p className="text-xs text-blue-800">Mapped rows can be re-imported; each original upload is retained unchanged.</p>
+            <p className="text-xs text-blue-800">Import a downloaded Excel or CSV snapshot; this does not sync live Google Sheets. Each original upload is retained unchanged.</p>
           </div>
           <div className="erp-readable-list mt-3 space-y-2">
             {importSummary.summaries?.map((summary, index) => (
