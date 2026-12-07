@@ -359,8 +359,14 @@ async function main() {
     );
     const importedLineGroupId = availableLocationGroups.find((option) => option.label === expectedCustomerGroupPath)?.value || '';
     assert.ok(importedLineGroupId, `The Network → Line group should be available for assignment; options: ${JSON.stringify(availableLocationGroups)}`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByText('Swipe across the customer table to see location, billing and profile actions.').waitFor({ state: 'visible' });
+    const customerTableRegion = page.getByRole('region', { name: /Customer accounts table, scroll horizontally/ });
+    const tableDimensions = await customerTableRegion.evaluate((element) => ({ width: element.clientWidth, scrollWidth: element.scrollWidth }));
+    assert.ok(tableDimensions.scrollWidth > tableDimensions.width, 'Mobile customer table must scroll horizontally');
     await importedCustomerGroupSelect.selectOption(importedLineGroupId);
     await page.getByRole('status').getByText(`Location group updated for ${legacyImportCustomerName}.`, { exact: true }).waitFor({ timeout: 15000 });
+    await page.setViewportSize({ width: 1365, height: 900 });
     assert.equal(await importedCustomerGroupSelect.inputValue(), importedLineGroupId);
     assert.equal(await importedCustomerGroupSelect.locator('option:checked').textContent(), `${customerNetworkName} / ${customerLineName}`);
 

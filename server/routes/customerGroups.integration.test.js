@@ -438,3 +438,29 @@ test('built-in grouping model runs in process and returns review-only suggestion
   assert.equal((await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: { method: 'unknown' } })).status, 400);
   assert.equal((await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: { method: 'builtin' }, authToken: viewerToken })).status, 403);
 });
+
+test('customer group updates reject stale assignments and invalid identifiers', async () => {
+  const one = await createGroup('Concurrency fixture one', 'network');
+  const two = await createGroup('Concurrency fixture two', 'network');
+  const record = await createCustomer('Concurrency fixture customer', 'VN-GROUP-CONCURRENCY', one.id);
+  const path = `/api/crm/customers/${encodeURIComponent(record.id)}/group`;
+  assert.equal((await api(path, { method: 'PATCH', body: { group_id: two.id, expected_group_id: null } })).status, 409);
+  assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get(record.id).group_id, one.id);
+  assert.equal((await api(path, { method: 'PATCH', body: { group_id: {}, expected_group_id: one.id } })).status, 400);
+  assert.equal((await api(path, { method: 'PATCH', body: { group_id: two.id, expected_group_id: one.id } })).status, 200);
+  assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get(record.id).group_id, two.id);
+  assert.equal((await api(path, { method: 'PATCH', body: { group_id: null, expected_group_id: one.id } })).status, 409);
+});
+
+test('group assignment returns saved result even if live notification fails', async () => {
+  const customer = await createCustomer('Synthetic notification group customer', 'VN-GROUP-NOTIFY');
+  const group = await createGroup('Synthetic notify group', 'network');
+  const response = await fetch(`${baseUrl}/api/crm/customers/${encodeURIComponent(customer.id)}/group`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json', 'x-test-emit-failure': 'yes' },
+    body: JSON.stringify({ group_id: group.id, expected_group_id: null })
+  });
+  assert.equal(response.status, 200);
+  assert.match((await response.json()).warning, /saved.*live updates/i);
+  assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get(customer.id).group_id, group.id);
+});
