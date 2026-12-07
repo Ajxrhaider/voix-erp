@@ -982,7 +982,7 @@ function normalizeDeploymentStatus(raw) {
 }
 
 function importDeploymentPayment(deployment, paymentMode) {
-  if (!deployment.customer_id || !deployment.date_of_payment || Number(deployment.amount) <= 0) return 0;
+  if (!deployment.customer_id || !deployment.date_of_payment || Number(deployment.amount) <= 0) return { changes: 0, needsReview: false };
 
   const invoiceNumber = `INV-DEP-${deployment.id}`;
   let existing = db.prepare(`
@@ -993,14 +993,18 @@ function importDeploymentPayment(deployment, paymentMode) {
   `).get(deployment.id, invoiceNumber);
 
   if (!existing) {
-    existing = db.prepare(`
+    const candidates = db.prepare(`
       SELECT * FROM accounting_ledger
       WHERE type = 'Income'
         AND lower(coalesce(category, '')) LIKE '%install%'
         AND entry_date = ? AND gross_amount = ?
-        AND (customer_id = ? OR lower(trim(coalesce(customer_name, ''))) = lower(trim(?)))
-      ORDER BY id ASC LIMIT 1
-    `).get(deployment.date_of_payment, deployment.amount, deployment.customer_id, deployment.customer_name);
+        AND (reference_id IS NULL OR trim(reference_id) = '')
+        AND (customer_id = ? OR (customer_id IS NULL AND lower(trim(coalesce(customer_name, ''))) = lower(trim(?))))
+      ORDER BY id ASC LIMIT 2
+    `).all(deployment.date_of_payment, deployment.amount, deployment.customer_id, deployment.customer_name);
+    // Multiple plausible ledger entries cannot be safely deduplicated.
+    if (candidates.length > 1) return { changes: 0, needsReview: true };
+    existing = candidates[0];
   }
 
   let changes = 0;
@@ -1078,7 +1082,7 @@ function importDeploymentPayment(deployment, paymentMode) {
       WHERE id = ?
     `).run(deployment.amount, deployment.date_of_payment, deployment.customer_id);
   }
-  return changes;
+  return { changes, needsReview: false };
 }
 
 function importDeployments(sheet) {
@@ -1087,6 +1091,7 @@ function importDeployments(sheet) {
   let paymentEntriesImported = 0;
   let skipped = 0;
   let unlinkedCustomers = 0;
+  let ambiguousPayments = 0;
   const upsert = db.transaction(() => {
     for (const row of sheet.rows) {
       const externalRef = cleanText(value(
@@ -1155,7 +1160,11 @@ function importDeployments(sheet) {
         db.prepare("UPDATE customers SET email = ? WHERE id = ? AND (email IS NULL OR trim(email) = '')")
           .run(deployment.email, deployment.customer_id);
       }
-      if (deployment) paymentEntriesImported += importDeploymentPayment(deployment, record.payment_mode);
+      if (deployment) {
+        const paymentResult = importDeploymentPayment(deployment, record.payment_mode);
+        paymentEntriesImported += paymentResult.changes;
+        if (paymentResult.needsReview) ambiguousPayments += 1;
+      }
     }
   });
   upsert();
@@ -1166,7 +1175,8 @@ function importDeployments(sheet) {
     deploymentsUpdated: updated,
     paymentEntriesImported,
     rowsSkipped: skipped,
-    unlinkedCustomers
+    unlinkedCustomers,
+    ambiguousPayments
   };
 }
 
@@ -1244,6 +1254,7 @@ function ensureCustomerForIncome(name, customerType) {
 function importIncome(sheet) {
   let imported = 0;
   let skipped = 0;
+  let unlinkedCustomers = 0;
   const insert = db.prepare(`
     INSERT INTO accounting_ledger (
       customer_id, entry_date, inv_no, customer_name, customer_type, type, category,
@@ -1295,6 +1306,7 @@ function importIncome(sheet) {
       }
       const inferredCustomerType = inferCustomerType(value(row, 'customer type', 'type'), '');
       const customer = ensureCustomerForIncome(customerName, inferredCustomerType);
+      if (!customer) unlinkedCustomers += 1;
       const customerType = customer?.customer_type || inferredCustomerType;
       const invoiceNo = cleanText(value(row, 'invoice number', 'invoice no', 'invoice', 'inv no'))
         || legacyRowReference('INCOME', sheet, row);
@@ -1328,7 +1340,7 @@ function importIncome(sheet) {
     }
   });
   run();
-  return { source: sheet.source, type: 'Income day book', ledgerEntriesImported: imported, rowsSkipped: skipped };
+  return { source: sheet.source, type: 'Income day book', ledgerEntriesImported: imported, rowsSkipped: skipped, unlinkedCustomers };
 }
 
 const importOrder = { customers: 0, income: 1, deployments: 2, queries: 3, daybook: 4, profile_history: 5, raw: 6 };

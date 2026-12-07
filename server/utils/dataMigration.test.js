@@ -358,3 +358,48 @@ test('conflicting query identifiers stay unlinked and unmatched deployments are 
   ]);
   assert.equal(db.prepare('SELECT customer_id FROM deployments WHERE external_ref = ?').get('VND-UNMATCHED').customer_id, null);
 });
+
+test('deployment payments do not overwrite unrelated or ambiguous ledger entries', () => {
+  importLegacyFiles([workbookFile('ledger-fixture-customers.xlsx', [
+    ['Customer ID', 'Name', 'Service Type'],
+    ['VN-LEDGER-A', 'Ledger Fixture A', 'FTTH'],
+    ['VN-LEDGER-B', 'Ledger Fixture B', 'FTTH'],
+    ['VN-LEDGER-C', 'Ledger Fixture C', 'FTTH']
+  ])]);
+  const ids = Object.fromEntries(db.prepare("SELECT voix_no, id FROM customers WHERE voix_no LIKE 'VN-LEDGER-%'").all().map((row) => [row.voix_no, row.id]));
+  const insert = db.prepare(`INSERT INTO accounting_ledger (customer_id, entry_date, inv_no, customer_name, type, category, description, gross_amount, net_amount, reference_id)
+    VALUES (?, '2025-01-10', ?, ?, 'Income', 'Installation service', 'Original ledger row', 4200, 4200, ?)`);
+  insert.run(ids['VN-LEDGER-B'], 'FOREIGN-FIXTURE', 'Ledger Fixture A', null);
+  insert.run(ids['VN-LEDGER-C'], 'AMBIG-FIXTURE-1', 'Ledger Fixture C', null);
+  insert.run(ids['VN-LEDGER-C'], 'AMBIG-FIXTURE-2', 'Ledger Fixture C', null);
+  const file = workbookFile('ledger-fixture-deployments.xlsx', [
+    ['VND', 'Customer', 'Location', 'Status', 'Amount Paid', 'Date of Payment'],
+    ['VND-LEDGER-1', 'Ledger Fixture A', 'Fixture location', 'Completed', 4200, '1/10/2025'],
+    ['VND-LEDGER-2', 'Ledger Fixture A', 'Fixture location', 'Completed', 4200, '1/10/2025'],
+    ['VND-LEDGER-3', 'Ledger Fixture C', 'Fixture location', 'Completed', 4200, '1/10/2025']
+  ]);
+  for (let i = 0; i < 2; i += 1) {
+    const result = importLegacyFiles([file]);
+    const summary = result.summaries.find((item) => item.type === 'Deployments');
+    assert.equal(summary.ambiguousPayments, 1);
+    assert.equal(summary.paymentEntriesImported, i === 0 ? 2 : 0);
+  }
+  const foreign = db.prepare('SELECT customer_id, description, reference_id FROM accounting_ledger WHERE inv_no = ?').get('FOREIGN-FIXTURE');
+  assert.deepEqual(foreign, { customer_id: ids['VN-LEDGER-B'], description: 'Original ledger row', reference_id: null });
+  assert.equal(db.prepare("SELECT count(*) AS count FROM accounting_ledger WHERE reference_id IN (SELECT id FROM deployments WHERE external_ref IN ('VND-LEDGER-1', 'VND-LEDGER-2'))").get().count, 2);
+  assert.equal(db.prepare("SELECT count(*) AS count FROM accounting_ledger WHERE reference_id = (SELECT id FROM deployments WHERE external_ref = 'VND-LEDGER-3')").get().count, 0);
+});
+
+test('income rows with ambiguous customer names remain unlinked and are reported', () => {
+  importLegacyFiles([workbookFile('income-ambiguous-customers.xlsx', [
+    ['Customer ID', 'Name', 'Service Type'],
+    ['VN-INCOME-A', 'Income Ambiguous Fixture', 'FTTH'],
+    ['VN-INCOME-B', 'Income Ambiguous Fixture', 'FTTH']
+  ])]);
+  const result = importLegacyFiles([workbookFile('income-ambiguous.xlsx', [
+    ['Date', 'Invoice No', 'Customer Name', 'Gross Amount'],
+    ['1/10/2025', 'INC-AMBIG-FIXTURE', 'Income Ambiguous Fixture', 4200]
+  ])]);
+  assert.equal(result.summaries.find((item) => item.type === 'Income day book').unlinkedCustomers, 1);
+  assert.equal(db.prepare('SELECT customer_id FROM accounting_ledger WHERE inv_no = ?').get('INC-AMBIG-FIXTURE').customer_id, null);
+});
