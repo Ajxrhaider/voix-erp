@@ -440,3 +440,29 @@ describe('local grouping assistant', () => {
     expect(JSON.parse(call[1].body).house).toBe('House 5');
   });
 });
+
+describe('customer advanced filtering and sorting', () => {
+  it('combines filters, sorts numerically, and resets the result', () => {
+    const rows = [
+      { ...customer, id: 'C-FILTER-1', name: 'Filter Alpha', customer_type: 'FTTH', service_plan: 'Home', status: 'Active', outstanding_balance: 10, next_due_date: '2026-12-11' },
+      { ...customer, id: 'C-FILTER-2', name: 'Filter Beta', customer_type: 'FTTH', service_plan: 'Home', status: 'Active', outstanding_balance: 100, next_due_date: '2026-12-12' },
+      { ...customer, id: 'C-FILTER-3', name: 'Filter Gamma', customer_type: 'Enterprise', service_plan: 'Business', status: 'Suspended', outstanding_balance: 30, next_due_date: '2026-12-13' }
+    ];
+    const { container } = renderCustomers(createAuthFetch(async () => ({})), rows);
+    fireEvent.click(screen.getByText('More filters and sorting'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Customer type' }), { target: { value: 'FTTH' } });
+    fireEvent.change(screen.getByLabelText('Minimum outstanding balance'), { target: { value: '10' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sort customers by' }), { target: { value: 'outstanding_balance' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sort direction' }), { target: { value: 'desc' } });
+    const visibleNames = () => [...container.querySelector('tbody').querySelectorAll('tr')].map((row) => row.textContent);
+    expect(visibleNames()).toHaveLength(2);
+    expect(visibleNames()[0]).toContain('Filter Beta');
+    expect(visibleNames()[1]).toContain('Filter Alpha');
+    fireEvent.change(screen.getByLabelText('Next due on or before'), { target: { value: '2026-12-11' } });
+    expect(visibleNames()).toHaveLength(1);
+    expect(visibleNames()[0]).toContain('Filter Alpha');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(visibleNames()).toHaveLength(3);
+    expect(visibleNames()[0]).toContain('Filter Alpha');
+  });
+});
