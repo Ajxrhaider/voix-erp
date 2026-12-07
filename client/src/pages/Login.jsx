@@ -28,17 +28,17 @@ export default function Login() {
     setIsSubmitting(true);
     try {
       let response;
+      let data;
       try {
-        response = await fetchWithTimeout(apiUrl('/api/auth/login'), {
+        ({ response, data } = await fetchWithTimeout(apiUrl('/api/auth/login'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username, password })
-        });
+        }, undefined, async (result) => ({ response: result, data: await result.json().catch(() => ({})) })));
       } catch (requestError) {
         if (requestError?.name === 'TimeoutError') throw requestError;
         throw new Error('Unable to reach the Voix ERP API. Check your connection and try again.');
       }
-      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
         if (response.status === 429) {

@@ -68,3 +68,35 @@ test('a pre-cancelled request never invokes fetch', async () => {
   await assert.rejects(fetchWithTimeout('/api/mutation', { method: 'POST', signal: controller.signal }), { name: 'AbortError' });
   assert.equal(calls, 0);
 });
+
+test('the optional response consumer remains within the deadline even when a body stalls', async () => {
+  let signal;
+  globalThis.fetch = async (_input, init) => {
+    signal = init.signal;
+    return { json: () => new Promise(() => {}) };
+  };
+  await assert.rejects(fetchWithTimeout('/api/slow-body', {}, 10, (response) => response.json()), { name: 'TimeoutError' });
+  assert.equal(signal.aborted, true);
+});
+
+test('caller cancellation remains active while consuming a response', async () => {
+  const controller = new AbortController();
+  let startBody;
+  const bodyStarted = new Promise((resolve) => { startBody = resolve; });
+  globalThis.fetch = async () => ({ json: () => { startBody(); return new Promise(() => {}); } });
+  const request = fetchWithTimeout('/api/slow-body', { signal: controller.signal }, 1000, (response) => response.json());
+  await bodyStarted;
+  controller.abort();
+  await assert.rejects(request, { name: 'AbortError' });
+});
+
+test('a late response after timeout never runs its consumer', async () => {
+  let resolveFetch;
+  let consumed = false;
+  globalThis.fetch = () => new Promise((resolve) => { resolveFetch = resolve; });
+  const request = fetchWithTimeout('/api/late', {}, 10, () => { consumed = true; });
+  await assert.rejects(request, { name: 'TimeoutError' });
+  resolveFetch({ status: 401 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(consumed, false);
+});

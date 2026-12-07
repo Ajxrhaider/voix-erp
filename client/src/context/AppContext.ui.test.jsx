@@ -42,6 +42,7 @@ afterEach(() => {
   socketHarness.calls.length = 0;
   socketHarness.sockets.length = 0;
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function ContextProbe() {
@@ -199,6 +200,28 @@ describe('role-scoped ERP context loading', () => {
     await waitFor(() => expect(screen.getByTestId('context-sync-status').textContent).toBe('ready'));
     expect(screen.getByTestId('context-sync-failures').textContent).toBe('0');
     expect(requestedPaths(fetchMock).filter((path) => path === '/api/tickets')).toHaveLength(2);
+  });
+
+  it('releases a stalled response body and permits a later refresh', async () => {
+    vi.useFakeTimers();
+    localStorage.setItem('token', 'test-session-token');
+    localStorage.setItem('user', JSON.stringify({ id: 'EMP-UI-NOC', roles: ['NOC'] }));
+    localStorage.setItem(SESSION_ACTIVITY_STORAGE_KEY, String(Date.now()));
+    let stalled = true;
+    vi.stubGlobal('fetch', vi.fn(async (url) => ({
+      ok: true, status: 200,
+      json: () => stalled && new URL(url, window.location.origin).pathname === '/api/tickets'
+        ? new Promise(() => {}) : Promise.resolve([])
+    })));
+    render(<AppProvider><ContextProbe /></AppProvider>);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(screen.getByTestId('context-loading').textContent).toBe('false');
+    expect(screen.getByTestId('context-sync-status').textContent).toBe('partial');
+    expect(screen.getByTestId('context-sync-failures').textContent).toBe('1');
+    stalled = false;
+    await act(async () => { fireEvent.click(screen.getByTestId('refresh-context-data')); });
+    expect(screen.getByTestId('context-sync-status').textContent).toBe('ready');
   });
 
   it('rejects malformed successful list responses and keeps the last good records', async () => {
