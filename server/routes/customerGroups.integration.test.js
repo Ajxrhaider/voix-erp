@@ -418,3 +418,23 @@ test('grouping cursor advances past a batch even when earlier customers are assi
     if (previousModel === undefined) delete process.env.GROUPING_OLLAMA_MODEL; else process.env.GROUPING_OLLAMA_MODEL = previousModel;
   }
 });
+
+test('built-in grouping model runs in process and returns review-only suggestions', async () => {
+  const net = await createGroup('Built-in fixture network', 'network');
+  const line = await createGroup('Built-in fixture OLT', 'line', net.id);
+  const estate = await createGroup('Built-in fixture estate', 'estate', line.id);
+  await createCustomer('Built-in example one', 'VN-T-ZZZ-OLT09-001', estate.id);
+  await createCustomer('Built-in example two', 'VN-T-ZZZ-OLT09-002', estate.id);
+  const pending = await createCustomer('Built-in pending', 'VN-T-ZZZ-OLT09-003');
+  const response = await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: { method: 'builtin', after_id: '' } });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  const suggestion = body.suggestions.find((item) => item.customer_id === pending.id);
+  assert.ok(suggestion);
+  assert.equal(suggestion.estate, 'Built-in fixture estate');
+  assert.equal(suggestion.house, '');
+  assert.match(suggestion.reason, /2 assigned accounts/);
+  assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get(pending.id).group_id, null);
+  assert.equal((await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: { method: 'unknown' } })).status, 400);
+  assert.equal((await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: { method: 'builtin' }, authToken: viewerToken })).status, 403);
+});
