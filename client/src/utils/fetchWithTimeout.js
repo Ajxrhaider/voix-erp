@@ -1,6 +1,9 @@
 export const DEFAULT_API_REQUEST_TIMEOUT_MS = 30_000;
 
-export async function fetchWithTimeout(input, init = {}, timeoutMs = DEFAULT_API_REQUEST_TIMEOUT_MS) {
+// Optional consumeResponse keeps the deadline and cancellation active while a
+// response body is consumed. Without it, this behaves like ordinary fetch and
+// resolves as soon as response headers arrive.
+export async function fetchWithTimeout(input, init = {}, timeoutMs = DEFAULT_API_REQUEST_TIMEOUT_MS, consumeResponse) {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new RangeError('Request timeout must be a positive number of milliseconds.');
   }
@@ -49,7 +52,11 @@ export async function fetchWithTimeout(input, init = {}, timeoutMs = DEFAULT_API
 
   try {
     return await Promise.race([
-      fetch(input, { ...init, signal: controller.signal }),
+      (async () => {
+        const response = await fetch(input, { ...init, signal: controller.signal });
+        if (controller.signal.aborted) throw controller.signal.reason;
+        return consumeResponse ? consumeResponse(response) : response;
+      })(),
       timeoutPromise,
       ...(callerAbortPromise ? [callerAbortPromise] : [])
     ]);

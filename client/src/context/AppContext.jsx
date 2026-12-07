@@ -198,10 +198,11 @@ export function AppProvider({ children }) {
       headers.set('Content-Type', 'application/json');
     }
 
-    const { timeoutMs, ...requestConfig } = config || {};
-    const response = await fetchWithTimeout(apiUrl(route), { ...requestConfig, headers }, timeoutMs);
-    if (response.status === 401 && requestToken && tokenRef.current === requestToken) logout();
-    return response;
+    const { timeoutMs, consumeResponse, ...requestConfig } = config || {};
+    return fetchWithTimeout(apiUrl(route), { ...requestConfig, headers }, timeoutMs, (response) => {
+      if (response.status === 401 && requestToken && tokenRef.current === requestToken) logout();
+      return consumeResponse ? consumeResponse(response) : response;
+    });
   }, [logout]);
 
   const refreshSystemData = useCallback(async () => {
@@ -223,9 +224,10 @@ export function AppProvider({ children }) {
 
       const safeFetch = async (route, setter, validatePayload = isRecordListPayload) => {
         try {
-          const res = await authFetch(route);
+          const { res, data } = await authFetch(route, {
+            consumeResponse: async (res) => ({ res, data: res.ok ? await res.json() : null })
+          });
           if (!res.ok || tokenRef.current !== syncToken || dataAccessGenerationRef.current !== syncAccessGeneration) return false;
-          const data = await res.json();
           if (!validatePayload(data) || tokenRef.current !== syncToken || dataAccessGenerationRef.current !== syncAccessGeneration) return false;
           setter(data);
           return true;

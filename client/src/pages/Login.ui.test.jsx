@@ -95,4 +95,18 @@ describe('sign-in flow', () => {
     expect(screen.getByRole('alert').textContent).toContain('API request timed out.');
     expect(screen.getByRole('button', { name: 'Sign In' }).disabled).toBe(false);
   });
+
+  it('recovers when the API sends headers but stalls while sending the body', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200, json: () => new Promise(() => {})
+    })));
+    renderLogin();
+    fillCredentials();
+    fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form'));
+    await act(async () => { await Promise.resolve(); vi.advanceTimersByTime(30_000); });
+    expect(screen.getByRole('alert').textContent).toContain('API request timed out.');
+    expect(screen.getByRole('button', { name: 'Sign In' }).disabled).toBe(false);
+  });
+
 });
