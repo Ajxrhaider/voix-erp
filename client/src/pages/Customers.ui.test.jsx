@@ -326,3 +326,17 @@ describe('legacy import feedback', () => {
     expect(await screen.findByText(/import finished, but the customer list could not be refreshed/i)).toBeTruthy();
   });
 });
+
+describe('unlinked legacy records', () => {
+  it('flags unlinked imports for review and shows the count', async () => {
+    const authFetch = vi.fn((route) => {
+      if (route === '/api/crm/customers/import') return Promise.resolve({ ok: true, json: async () => ({ totals: {}, summaries: [{ source: 'queries.xlsx', type: 'Customer queries / tickets', queriesCreated: 2, queriesUpdated: 0, unlinkedCustomers: 1 }] }) });
+      if (route === '/api/crm/customers/customer-groups') return Promise.resolve({ ok: true, json: async () => [] });
+      return Promise.resolve({ ok: true, json: async () => ({ notice_days: 7 }) });
+    });
+    const { container } = renderCustomers(authFetch);
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'queries.xlsx')] } });
+    expect(await screen.findByText(/Import finished with items needing review/)).toBeTruthy();
+    expect(screen.getByText(/1 records unlinked; review customer identities/)).toBeTruthy();
+  });
+});

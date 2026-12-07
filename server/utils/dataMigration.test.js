@@ -327,3 +327,34 @@ test('ambiguous names do not update arbitrary customers or attach profile histor
   const history = db.prepare('SELECT source_sheet, customer_id FROM legacy_customer_payments WHERE source_name = ? ORDER BY source_sheet').all(profile.originalname);
   assert.deepEqual(history, [{ source_sheet: '001', customer_id: third.id }, { source_sheet: '002', customer_id: null }]);
 });
+
+test('conflicting query identifiers stay unlinked and unmatched deployments are reported', () => {
+  importLegacyFiles([workbookFile('conflict-customers.xlsx', [
+    ['Customer ID', 'Name', 'Service Type', 'IP Address'],
+    ['VN-CONFLICT-A', 'Conflict Fixture A', 'FTTH', '192.0.2.11'],
+    ['VN-CONFLICT-B', 'Conflict Fixture B', 'FTTH', '192.0.2.12']
+  ])]);
+  const files = [
+    workbookFile('conflict-queries.xlsx', [
+      ['VNQ', 'Issue', 'Status', 'Customer Name', 'Customer IP'],
+      ['VNQ-CONFLICT', 'Synthetic problem', 'Open', 'Conflict Fixture A', '192.0.2.12'],
+      ['VNQ-AGREE', 'Synthetic problem', 'Open', 'Conflict Fixture A', '192.0.2.11'],
+      ['VNQ-NAME', 'Synthetic problem', 'Open', 'Conflict Fixture A', '']
+    ]),
+    workbookFile('unmatched-deployments.xlsx', [
+      ['VND', 'Customer', 'Location', 'Status', 'Amount Paid', 'Date of Payment'],
+      ['VND-UNMATCHED', 'Missing Synthetic Customer', 'Synthetic location', 'Completed', 1000, '1/10/2025']
+    ])
+  ];
+  const result = importLegacyFiles(files);
+  assert.equal(result.summaries.find((item) => item.type === 'Customer queries / tickets').unlinkedCustomers, 1);
+  assert.equal(result.summaries.find((item) => item.type === 'Deployments').unlinkedCustomers, 1);
+  const customer = db.prepare('SELECT id FROM customers WHERE voix_no = ?').get('VN-CONFLICT-A');
+  const tickets = db.prepare("SELECT external_ref, customer_id FROM tickets WHERE external_ref LIKE 'VNQ-%' AND external_ref IN ('VNQ-CONFLICT','VNQ-AGREE','VNQ-NAME') ORDER BY external_ref").all();
+  assert.deepEqual(tickets, [
+    { external_ref: 'VNQ-AGREE', customer_id: customer.id },
+    { external_ref: 'VNQ-CONFLICT', customer_id: null },
+    { external_ref: 'VNQ-NAME', customer_id: customer.id }
+  ]);
+  assert.equal(db.prepare('SELECT customer_id FROM deployments WHERE external_ref = ?').get('VND-UNMATCHED').customer_id, null);
+});

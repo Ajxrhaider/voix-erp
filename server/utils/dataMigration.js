@@ -480,12 +480,12 @@ function customerMap() {
 
 function resolveCustomerId(name, ipAddress = '') {
   const { byName, byIp } = customerMap();
-  if (ipAddress) {
-    const match = byIp.get(String(ipAddress).trim().toLowerCase());
-    if (match) return match.id;
-  }
+  const ipMatch = ipAddress ? byIp.get(String(ipAddress).trim().toLowerCase()) : null;
   const exactName = normalizeName(name);
-  return exactName ? byName.get(exactName)?.id || null : null;
+  const nameMatch = exactName ? byName.get(exactName) : null;
+  // Conflicting independent identifiers must not choose an arbitrary account.
+  if (ipMatch && nameMatch && ipMatch.id !== nameMatch.id) return null;
+  return ipMatch?.id || nameMatch?.id || null;
 }
 
 function upsertCustomerFromRow(row, options = {}) {
@@ -860,6 +860,7 @@ function importQueries(sheet) {
   let created = 0;
   let updated = 0;
   let skipped = 0;
+  let unlinkedCustomers = 0;
   const lookup = new Map();
   const upsert = db.transaction(() => {
     for (const row of sheet.rows) {
@@ -891,6 +892,7 @@ function importQueries(sheet) {
         : findCustomerGroupByName(rawLocation);
       const scopeGroupIds = [...new Set([namedScopeGroup?.id, locationScopeGroup?.id].filter(Boolean))];
       const scopeGroupId = scopeGroupIds[0] || null;
+      if (!customerId && !scopeGroupId && (customerNameRaw || customerIp)) unlinkedCustomers += 1;
       const dateReceived = toIsoDate(value(row, 'date received'), { dayFirst: false });
       const resolutionRaw = cleanText(value(row, 'resolution date time'));
       const resolutionDate = toIsoDate(resolutionRaw, { dayFirst: false });
@@ -967,7 +969,7 @@ function importQueries(sheet) {
     }
   });
   upsert();
-  return { source: sheet.source, type: 'Customer queries / tickets', queriesCreated: created, queriesUpdated: updated, rowsSkipped: skipped };
+  return { source: sheet.source, type: 'Customer queries / tickets', queriesCreated: created, queriesUpdated: updated, rowsSkipped: skipped, unlinkedCustomers };
 }
 
 function normalizeDeploymentStatus(raw) {
@@ -1084,6 +1086,7 @@ function importDeployments(sheet) {
   let updated = 0;
   let paymentEntriesImported = 0;
   let skipped = 0;
+  let unlinkedCustomers = 0;
   const upsert = db.transaction(() => {
     for (const row of sheet.rows) {
       const externalRef = cleanText(value(
@@ -1096,6 +1099,7 @@ function importDeployments(sheet) {
         continue;
       }
       const customerId = resolveCustomerId(customerName);
+      if (!customerId) unlinkedCustomers += 1;
       const linkedCustomer = customerId
         ? db.prepare('SELECT customer_type FROM customers WHERE id = ?').get(customerId)
         : null;
@@ -1161,7 +1165,8 @@ function importDeployments(sheet) {
     deploymentsCreated: created,
     deploymentsUpdated: updated,
     paymentEntriesImported,
-    rowsSkipped: skipped
+    rowsSkipped: skipped,
+    unlinkedCustomers
   };
 }
 
