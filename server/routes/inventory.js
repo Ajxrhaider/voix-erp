@@ -210,8 +210,17 @@ router.patch('/:id/adjust', authenticateToken, requireRoles(['Inventory', 'Accou
       });
     }
 
-    emitChange(req);
+    // The transaction has committed; a failed broadcast must not be reported
+    // as a failed adjustment that operators might try to repeat.
+    const warnings = [];
+    try {
+      emitChange(req);
+    } catch (error) {
+      logServerError('inventory_adjustment_notification_failed', error, req);
+      warnings.push('The stock count was saved, but live updates could not be sent to other sessions.');
+    }
     return res.json({
+      ...(warnings.length ? { warnings } : {}),
       id: result.item.id,
       previous_qty: result.previousQuantity,
       counted_qty: result.countedQuantity,

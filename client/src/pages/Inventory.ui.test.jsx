@@ -18,6 +18,11 @@ function renderInventory(roles, item, requisitions = [], inventoryRows = [item],
     ...contextOverrides
   };
 
+  const fetchResponse = contextValue.authFetch;
+  contextValue.authFetch = async (route, options) => {
+    const response = await fetchResponse(route, options);
+    return options?.consumeResponse ? options.consumeResponse(response) : response;
+  };
   render(
     <FeedbackProvider>
       <AppContext.Provider value={contextValue}>
@@ -41,7 +46,7 @@ describe('inventory field projection rendering', () => {
 
   it('allows inventory staff to submit a reasoned physical stock count', async () => {
     const item = { id: 'INV-UI-COUNT', item_name: 'Synthetic Stocktake Cable', qty: 12, is_low_stock: 0 };
-    const authFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: 'Stock count reconciled.' }) }));
+    const authFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ id: item.id, counted_qty: 10, changed: true, message: 'Stock count reconciled.' }) }));
     const refreshSystemData = vi.fn(async () => {});
     renderInventory(['Inventory'], item, [], [item], { authFetch, refreshSystemData });
 
@@ -55,6 +60,55 @@ describe('inventory field projection rendering', () => {
     expect(authFetch.mock.calls[0][0]).toBe('/api/inventory/INV-UI-COUNT/adjust');
     expect(JSON.parse(authFetch.mock.calls[0][1].body)).toEqual({ counted_qty: '10', reason: 'Quarterly physical count', expected_qty: 12 });
     expect(refreshSystemData).toHaveBeenCalledTimes(1);
+  });
+
+  it('prevents duplicate counts and reports committed warnings and refresh failures', async () => {
+    const item = { id: 'INV-COUNT-PENDING', item_name: 'Synthetic Count', qty: 12 };
+    let resolveCount;
+    const authFetch = vi.fn(() => new Promise((resolve) => { resolveCount = resolve; }));
+    const refreshSystemData = vi.fn(async () => { throw new Error('offline'); });
+    renderInventory(['Inventory'], item, [], [item], { authFetch, refreshSystemData });
+    fireEvent.click(screen.getByRole('button', { name: `Count stock: ${item.item_name}` }));
+    fireEvent.change(screen.getByLabelText('Physically counted quantity'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Reason for adjustment'), { target: { value: 'Physical count' } });
+    const form = screen.getByRole('button', { name: 'Save stock count' }).closest('form');
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog', { name: 'Reconcile stock count' }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByLabelText('Physically counted quantity').closest('fieldset').disabled).toBe(true);
+    await act(async () => resolveCount({ ok: true, status: 200, json: async () => ({ id: item.id, changed: true, counted_qty: 10, warnings: ['Live updates failed.'] }) }));
+    expect(screen.queryByRole('dialog', { name: 'Reconcile stock count' })).toBeNull();
+    expect(screen.getByText('Live updates failed.')).toBeTruthy();
+    expect(screen.getByText(/stock count was saved, but inventory could not be refreshed/i)).toBeTruthy();
+  });
+
+  it('shows a definite stale-count rejection without claiming a save', async () => {
+    const item = { id: 'INV-COUNT-STALE', item_name: 'Synthetic Stale Count', qty: 12 };
+    const authFetch = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ message: 'Stock changed. Refresh and recount.' }) }));
+    renderInventory(['Inventory'], item, [], [item], { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: `Count stock: ${item.item_name}` }));
+    fireEvent.change(screen.getByLabelText('Reason for adjustment'), { target: { value: 'Physical count' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save stock count' }).closest('form'));
+    expect(await screen.findByText('Stock changed. Refresh and recount.')).toBeTruthy();
+    expect(screen.queryByText(/status is unknown/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' }).disabled).toBe(false);
+  });
+
+  it('locks a count with an unknown outcome until the operator acknowledges review', async () => {
+    const item = { id: 'INV-COUNT-UNKNOWN', item_name: 'Synthetic Uncertain Count', qty: 12 };
+    const authFetch = vi.fn(async () => { throw new Error('offline'); });
+    renderInventory(['Inventory'], item, [], [item], { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: `Count stock: ${item.item_name}` }));
+    fireEvent.change(screen.getByLabelText('Reason for adjustment'), { target: { value: 'Physical count' } });
+    const form = screen.getByRole('button', { name: 'Save stock count' }).closest('form');
+    fireEvent.submit(form);
+    expect(await screen.findByText(/Stock count status is unknown/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save stock count' }).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /I checked stock and audit history/ }));
+    expect(screen.queryByRole('dialog', { name: 'Reconcile stock count' })).toBeNull();
   });
 
   it('prevents duplicate material-issuance clicks while the request is in flight', async () => {

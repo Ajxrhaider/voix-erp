@@ -114,7 +114,7 @@ The four named Google workbooks (VOIX NETWORKS QUERY, VOIX NETWORKS DEPLOYMENT, 
 - **CRM:** Sales captures the FTTH or Enterprise customer type and contact details → Closing/Won creates a deployment → provisioning completion creates/updates the customer profile. Completing a deployment records its initial payment as an installation-income entry on that customer's payment history and accounting ledger, and updates the profile's latest-payment summary. Completion is safe to retry without duplicating the payment.
 - **Support:** Customer Service or NOC logs a query → Fiber work order → resolution and closure.
 - **Financials:** Customer payment → linked customer history and accounting ledger; requisitions and operating expenses flow through accounting.
-- **Field operations:** Deployment/work order → team assignment → materials → fulfillment and inventory reconciliation. Materials requests show a role-safe low-stock warning, while issuance rechecks current stock before committing.
+- **Field operations:** Deployment/work order → team assignment → materials → fulfillment and inventory reconciliation. Materials requests show a role-safe low-stock warning, while issuance rechecks current stock before committing. Stock counts compare against the balance when opened and log actual adjustments. If a count response is lost, check current stock and audit history (for example in another tab) before acknowledging and recounting; this safeguard is not server-side idempotency.
 
 ### No-setup local learning model
 

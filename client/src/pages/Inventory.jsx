@@ -23,6 +23,9 @@ export default function Inventory() {
   const [adjustingItem, setAdjustingItem] = useState(null);
   const [adjustmentData, setAdjustmentData] = useState({ counted_qty: '', reason: '' });
   const [isAdjusting, setIsAdjusting] = useState(false);
+  const adjustmentRequestRef = useRef(false);
+  const adjustmentUnknownRef = useRef(false);
+  const [adjustmentUnknown, setAdjustmentUnknown] = useState(false);
   const [issuingRequisitionIds, setIssuingRequisitionIds] = useState(() => new Set());
   const [formData, setFormData] = useState(blankInventoryForm);
   const [errorMessage, setErrorMessage] = useState('');
@@ -143,28 +146,54 @@ export default function Inventory() {
 
   const handleAdjustStock = async (event) => {
     event.preventDefault();
-    if (!adjustingItem) return;
+    if (!adjustingItem || adjustmentRequestRef.current || adjustmentUnknownRef.current) return;
+    adjustmentRequestRef.current = true;
     setErrorMessage('');
     setIsAdjusting(true);
     try {
-      const response = await authFetch(`/api/inventory/${encodeURIComponent(adjustingItem.id)}/adjust`, {
+      const { response, body } = await authFetch(`/api/inventory/${encodeURIComponent(adjustingItem.id)}/adjust`, {
         method: 'PATCH',
-        body: JSON.stringify({ ...adjustmentData, expected_qty: Number(adjustingItem.qty) })
+        body: JSON.stringify({ ...adjustmentData, expected_qty: Number(adjustingItem.qty) }),
+        consumeResponse: async (response) => ({ response, body: await response.json() })
       });
-      const body = await readResponse(response, 'The stock count could not be saved.');
+      if (!response.ok) {
+        const error = new Error(body?.message || 'The stock count could not be saved.');
+        error.definiteRejection = response.status >= 400 && response.status < 500 && response.status !== 408;
+        throw error;
+      }
+      if (body?.id !== adjustingItem.id || typeof body.changed !== 'boolean' || !Number.isSafeInteger(body.counted_qty)) {
+        throw new Error('Invalid stock count response');
+      }
       setAdjustingItem(null);
       setAdjustmentData({ counted_qty: '', reason: '' });
-      await refreshSystemData();
-      notify(body.message || 'Stock count reconciled and audit logged.', { type: 'success' });
+      const warnings = Array.isArray(body.warnings) ? body.warnings : [];
+      for (const warning of warnings) notify(warning, { type: 'error' });
+      try {
+        await refreshSystemData();
+        if (!warnings.length) notify(body.message || 'Stock count reconciled and audit logged.', { type: 'success' });
+      } catch {
+        notify('The stock count was saved, but inventory could not be refreshed. Refresh before starting another count.', { type: 'error' });
+      }
     } catch (error) {
-      setErrorMessage(error.message || 'The stock count could not be saved.');
+      if (error.definiteRejection) {
+        setErrorMessage(error.message);
+      } else {
+        // A timeout, server error or malformed response can follow a commit.
+        // Require a deliberate check before the operator opens another count.
+        adjustmentUnknownRef.current = true;
+        setAdjustmentUnknown(true);
+        setErrorMessage('Stock count status is unknown. Check the current stock and audit history before starting another count.');
+      }
     } finally {
+      adjustmentRequestRef.current = false;
       setIsAdjusting(false);
     }
   };
 
   const openStockCount = (item) => {
     setErrorMessage('');
+    adjustmentUnknownRef.current = false;
+    setAdjustmentUnknown(false);
     setAdjustmentData({ counted_qty: String(item.qty ?? ''), reason: '' });
     setAdjustingItem(item);
   };
@@ -198,7 +227,7 @@ export default function Inventory() {
         )
       }
     >
-      {errorMessage && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
+      {errorMessage && !adjustingItem && !isModalOpen && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
       {pendingIssuances.length > 0 && hasRole(['Inventory', 'Management', 'GM', 'Dev']) && (
         <div className="mb-6 bg-blue-50 border border-blue-200 rounded-xl p-4 sm:p-5 w-full">
           <h3 className="font-bold text-blue-900 mb-3 flex items-center gap-2"><ArrowRightSquare className="w-5 h-5"/> Pending Material Issuances</h3>
@@ -260,11 +289,12 @@ export default function Inventory() {
 
       {adjustingItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="inventory-count-title" className="max-h-[90vh] w-[95%] max-w-md overflow-y-auto rounded-xl bg-white p-4 shadow-2xl sm:p-6">
+          <div role="dialog" aria-modal="true" aria-busy={isAdjusting} aria-labelledby="inventory-count-title" className="max-h-[90vh] w-[95%] max-w-md overflow-y-auto rounded-xl bg-white p-4 shadow-2xl sm:p-6">
             <h3 id="inventory-count-title" className="mb-1 border-b border-slate-200 pb-2 text-lg font-bold text-slate-950">Reconcile stock count</h3>
             <p className="mb-4 text-sm text-slate-600">{adjustingItem.item_name} · system quantity: <strong>{adjustingItem.qty}</strong></p>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleAdjustStock} className="space-y-4">
+              <fieldset disabled={isAdjusting || adjustmentUnknown} className="space-y-4">
               <label htmlFor="inventory-counted-quantity" className="block text-xs font-bold text-slate-800">Physically counted quantity
                 <input id="inventory-counted-quantity" aria-label="Physically counted quantity" type="number" min="0" step="1" required value={adjustmentData.counted_qty} onChange={(event) => setAdjustmentData((current) => ({ ...current, counted_qty: event.target.value }))} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-voix-600" />
               </label>
@@ -272,9 +302,11 @@ export default function Inventory() {
               <label htmlFor="inventory-count-reason" className="block text-xs font-bold text-slate-800">Reason for adjustment
                 <textarea id="inventory-count-reason" aria-label="Reason for adjustment" required maxLength={500} value={adjustmentData.reason} onChange={(event) => setAdjustmentData((current) => ({ ...current, reason: event.target.value }))} rows={3} placeholder="e.g. Physical stocktake found damaged or missing units" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-950 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-voix-600" />
               </label>
+              </fieldset>
+              {adjustmentUnknown && <button type="button" onClick={() => { adjustmentUnknownRef.current = false; setAdjustmentUnknown(false); setAdjustingItem(null); setErrorMessage(''); }} className="min-h-11 w-full rounded-lg border border-amber-700 px-4 py-2 text-sm font-bold text-amber-900">I checked stock and audit history; close and recount</button>}
               <div className="flex flex-col justify-end gap-2 border-t border-slate-200 pt-3 sm:flex-row">
-                <button type="button" disabled={isAdjusting} onClick={() => { setAdjustingItem(null); setErrorMessage(''); }} className="min-h-11 rounded-lg bg-slate-200 px-4 py-2 text-sm font-bold text-slate-900 hover:bg-slate-300 disabled:opacity-60">Cancel</button>
-                <button type="submit" disabled={isAdjusting} className="min-h-11 rounded-lg bg-voix-700 px-4 py-2 text-sm font-bold text-white hover:bg-voix-800 disabled:cursor-wait disabled:opacity-60">{isAdjusting ? 'Saving count…' : 'Save stock count'}</button>
+                <button type="button" disabled={isAdjusting || adjustmentUnknown} onClick={() => { setAdjustingItem(null); setErrorMessage(''); }} className="min-h-11 rounded-lg bg-slate-200 px-4 py-2 text-sm font-bold text-slate-900 hover:bg-slate-300 disabled:opacity-60">Cancel</button>
+                <button type="submit" disabled={isAdjusting || adjustmentUnknown} className="min-h-11 rounded-lg bg-voix-700 px-4 py-2 text-sm font-bold text-white hover:bg-voix-800 disabled:cursor-wait disabled:opacity-60">{isAdjusting ? 'Saving count…' : 'Save stock count'}</button>
               </div>
             </form>
           </div>
