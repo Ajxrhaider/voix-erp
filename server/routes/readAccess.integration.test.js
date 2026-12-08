@@ -18,9 +18,10 @@ const { default: teamRoutes } = await import('./teams.js');
 const { default: ticketRoutes } = await import('./tickets.js');
 
 const app = express();
+let failLiveUpdates = false;
 app.use(express.json());
 app.use((req, _res, next) => {
-  req.io = { emit() {} };
+  req.io = { emit() { if (failLiveUpdates) throw new Error('Synthetic live update failure'); } };
   next();
 });
 app.use('/api/inventory', inventoryRoutes);
@@ -548,6 +549,26 @@ test('inventory and requisition reads gate roles and minimize cost and approval 
   const accountingRequisitionsResponse = await api('/api/inventory/requisitions', { authToken: tokens.accounting });
   const accountingCashRequest = (await accountingRequisitionsResponse.json()).find((requisition) => requisition.id === 'REQ-READ-CASH');
   assert.equal(accountingCashRequest.amount, 123456.75, 'approval roles can see amounts needed for review');
+});
+
+test('a committed stock count returns success when the live update fails', async () => {
+  db.prepare('INSERT INTO inventory (id, item_name, category, qty, unit_cost, min_alert_qty) VALUES (?, ?, ?, ?, ?, ?)')
+    .run('INV-COUNT-NOTIFY', 'Synthetic Count Notify', 'Other', 7, 1, 0);
+  failLiveUpdates = true;
+  try {
+    const response = await api('/api/inventory/INV-COUNT-NOTIFY/adjust', {
+      authToken: tokens.inventory, method: 'PATCH',
+      body: { counted_qty: 5, expected_qty: 7, reason: 'Physical count' }
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.changed, true);
+    assert.match(body.warnings[0], /saved.*live updates/i);
+    assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get('INV-COUNT-NOTIFY').qty, 5);
+    assert.equal(db.prepare("SELECT count(*) AS count FROM audit_logs WHERE entity_id = ? AND action = 'inventory_stock_adjusted'").get('INV-COUNT-NOTIFY').count, 1);
+  } finally {
+    failLiveUpdates = false;
+  }
 });
 
 test('inventory stocktake adjustments are role-gated, validated, and auditable', async () => {

@@ -636,6 +636,18 @@ async function main() {
     const inventoryRow = page.getByRole('row', { name: new RegExp(fiberInventoryItemName) });
     await inventoryRow.getByText(String(fiberInventoryInitialQuantity), { exact: true }).waitFor({ timeout: 15000 });
 
+    // Exercise the count dialog at phone and desktop sizes without changing
+    // the stock needed by the subsequent fulfillment scenario.
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1365, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await page.getByRole('button', { name: `Count stock: ${fiberInventoryItemName}` }).click();
+      const countDialog = page.getByRole('dialog', { name: 'Reconcile stock count' });
+      await countDialog.getByLabel('Reason for adjustment').fill('Synthetic verification count');
+      await countDialog.getByRole('button', { name: 'Save stock count' }).click();
+      await countDialog.waitFor({ state: 'hidden' });
+      await page.getByText('The physical count matches the current stock quantity; no adjustment was needed.').waitFor();
+    }
+
     await primaryNavigation.getByRole('link', { name: 'Customer Service', exact: true }).click();
     await page.getByRole('heading', { name: 'Customer Service & Queries' }).waitFor();
     await page.getByRole('button', { name: 'Log New Query', exact: true }).click();
