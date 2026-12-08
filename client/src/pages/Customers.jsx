@@ -492,7 +492,7 @@ export default function Customers() {
       const importedCustomers = body.totals?.customersCreated || 0;
       const importedTickets = body.totals?.queriesCreated || 0;
       const needsReview = (Array.isArray(body.warnings) && body.warnings.length > 0) || body.summaries.some((summary) =>
-        summary.type === 'Import error' || summary.type === 'Not recognized'
+        summary.type === 'Import error' || summary.type === 'Not recognized' || summary.type === 'Formula review'
         || summary.rowsSkipped > 0 || summary.profileTabsFailed > 0 || summary.unlinkedProfiles > 0 || summary.unlinkedCustomers > 0 || summary.ambiguousPayments > 0 || summary.invoiceConflicts > 0
       );
       setMessage({ type: needsReview ? 'error' : 'success', text: needsReview
@@ -680,11 +680,13 @@ export default function Customers() {
                   {summary.unlinkedCustomers > 0 && ` · ${summary.unlinkedCustomers} records unlinked; review customer identities`}
                   {summary.ambiguousPayments > 0 && ` · ${summary.ambiguousPayments} deployment payments need ledger review`}
                   {summary.invoiceConflicts > 0 && ` · ${summary.invoiceConflicts} invoice conflicts skipped; review ledger entries`}
+                  {summary.type === 'Formula review' && `${summary.formulaCells} formula cells · ${summary.unavailableFormulaCells} missing or error results${summary.importBlocked ? ' · workbook not imported' : ' · saved results used'}`}
                   {summary.queriesCreated !== undefined && `${summary.queriesCreated} queries created · ${summary.queriesUpdated || 0} updated`}
                   {summary.deploymentsCreated !== undefined && `${summary.deploymentsCreated} deployments created · ${summary.deploymentsUpdated || 0} updated`}
                   {summary.ledgerEntriesImported !== undefined && `${summary.ledgerEntriesImported} ledger rows imported`}
                   {summary.rowsSkipped > 0 && ` · ${summary.rowsSkipped} empty, invalid, or ambiguous rows skipped`}
                 </p>
+                {summary.type === 'Formula review' && summary.formulaLocations?.length > 0 && <p className="mt-2 break-words text-xs text-rose-800">Cells to check (up to 20): {summary.formulaLocations.map((item) => `${item.sheet}!${item.cell}`).join(', ')}</p>}
                 {summary.type === 'Original file archived' && (
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-blue-50 px-2.5 py-2 text-xs text-blue-900">
                     <span>{summary.fileBytes?.toLocaleString()} bytes · {summary.sheetsArchived} sheets · {summary.sourceRowsPreserved?.toLocaleString()} source rows retained</span>
@@ -846,6 +848,7 @@ export default function Customers() {
           <section ref={importDialogRef} role="dialog" aria-modal="true" aria-labelledby="import-confirm-title" aria-busy={isImporting} className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
             <h2 id="import-confirm-title" className="text-lg font-black text-slate-900">Confirm legacy import</h2>
             <p className="mt-2 text-sm text-rose-900">Importing can overwrite existing records. A conflict-by-conflict preview is not available. Back up the database and test on a non-production copy first.</p>
+            <p className="mt-2 text-sm text-slate-700">Formulas are not recalculated. Saved spreadsheet results may be stale, and scripts, macros and custom functions are not converted or executed. Recalculate and verify exports before importing.</p>
             <p className="mt-3 text-sm font-bold text-slate-800">Selected files ({pendingImportFiles.length})</p>
             <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded-lg bg-slate-50 p-2 text-sm text-slate-700">
               {pendingImportFiles.map((file, index) => <li key={`${index}-${file.name}`} className="break-all">{file.name} · {file.size.toLocaleString()} bytes</li>)}

@@ -436,3 +436,49 @@ test('income and expense imports preserve conflicting ledger invoices', () => {
   assert.equal(db.prepare("SELECT count(*) AS count FROM accounting_ledger WHERE inv_no IN ('CONFLICT-EXPENSE','CONFLICT-INCOME','CONFLICT-SAME-NAME','MIG-DAYBOOK-CONFLICT') AND description = 'Original entry' AND gross_amount = 500").get().count, 4);
   assert.equal(db.prepare('SELECT gross_amount FROM accounting_ledger WHERE inv_no = ?').get('NEW-INVOICE-GUARD').gross_amount, 900);
 });
+
+test('formula results are reported and missing or error caches block the entire workbook without losing original bytes', () => {
+  const workbook = XLSX.utils.book_new();
+  const accounts = XLSX.utils.aoa_to_sheet([
+    ['Name', 'VoixNumber', 'ServiceType', 'Amount Payable'],
+    ['Synthetic Formula Blocked', 'VN-FORMULA-BLOCKED', 'FTTH', 100]
+  ]);
+  accounts.D2 = { t: 'n', f: '50+50' }; // Missing cached result.
+  XLSX.utils.book_append_sheet(workbook, accounts, 'Accounts');
+  const another = XLSX.utils.aoa_to_sheet([
+    ['Name', 'VoixNumber', 'ServiceType'], ['Synthetic Other Tab', 'VN-FORMULA-OTHER', 'FTTH']
+  ]);
+  another.D2 = { t: 'e', v: 7, f: '1/0' };
+  another['!ref'] = 'A1:D2';
+  XLSX.utils.book_append_sheet(workbook, another, 'Other');
+  const file = { originalname: 'Synthetic Formula Blocked.xlsx', buffer: XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) };
+  const report = importLegacyFiles([file]);
+  const formula = report.summaries.find((summary) => summary.type === 'Formula review');
+  assert.equal(formula.formulaCells, 2);
+  assert.equal(formula.unavailableFormulaCells, 2);
+  assert.equal(formula.importBlocked, true);
+  assert.deepEqual(formula.formulaLocations, [{ sheet: 'Accounts', cell: 'D2' }, { sheet: 'Other', cell: 'D2' }]);
+  assert.equal(db.prepare("SELECT count(*) AS count FROM customers WHERE voix_no IN ('VN-FORMULA-BLOCKED', 'VN-FORMULA-OTHER')").get().count, 0);
+  const archived = report.summaries.find((summary) => summary.type === 'Original file archived');
+  assert.ok(Buffer.from(db.prepare('SELECT file_data FROM import_archives WHERE id = ?').get(archived.archiveId).file_data).equals(file.buffer));
+});
+
+test('cached formula values, including zero, are imported with an explicit stale-data warning', () => {
+  const workbook = XLSX.utils.book_new();
+  const sheet = XLSX.utils.aoa_to_sheet([
+    ['Name', 'VoixNumber', 'ServiceType', 'Amount Payable'],
+    ['Synthetic Cached Formula', 'VN-FORMULA-CACHED', 'FTTH', 100]
+  ]);
+  sheet.D2 = { t: 'n', f: '50+50', v: 100 };
+  sheet.E2 = { t: 'n', f: '1-1', v: 0 };
+  sheet['!ref'] = 'A1:E2';
+  XLSX.utils.book_append_sheet(workbook, sheet, 'Accounts');
+  const file = { originalname: 'Synthetic Formula Cached.xlsx', buffer: XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) };
+  const report = importLegacyFiles([file]);
+  const formula = report.summaries.find((summary) => summary.type === 'Formula review');
+  assert.equal(formula.formulaCells, 2);
+  assert.equal(formula.unavailableFormulaCells, 0);
+  assert.equal(formula.importBlocked, false);
+  assert.match(formula.message, /stale/);
+  assert.equal(db.prepare('SELECT amount_payable FROM customers WHERE voix_no = ?').get('VN-FORMULA-CACHED').amount_payable, 100);
+});
