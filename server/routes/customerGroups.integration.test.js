@@ -337,6 +337,7 @@ test('customer location groups can be built and assigned, and multi-group ticket
 test('legacy import reports post-commit notification failures without hiding the saved data', async () => {
   const form = new FormData();
   form.append('files', new Blob(['Name,VoixNumber,ServiceType\nSynthetic Import Notify,VN-NOTIFY-IMPORT,FTTH\n'], { type: 'text/csv' }), 'notify-fixture.csv');
+  form.append('acknowledge_overwrite', 'true');
   const response = await fetch(`${baseUrl}/api/crm/customers/import`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${managerToken}`, 'x-test-emit-failure': 'yes' },
@@ -526,4 +527,17 @@ test('ticket creation reports committed saves if notification delivery fails', a
   assert.match(body.warnings.join(' '), /No reporting customer profile was linked/);
   assert.match(body.warnings.join(' '), /saved.*live updates/);
   assert.equal(db.prepare('SELECT count(*) AS count FROM tickets WHERE id = ?').get(body.id).count, 1);
+});
+
+test('legacy import requires explicit acknowledgement before any writes', async () => {
+  for (const endpoint of ['import', 'bulk-import']) {
+    const form = new FormData();
+    form.append('files', new Blob(['Name,VoixNumber,ServiceType\nSynthetic Ack Fixture,VN-ACK-FIXTURE,FTTH\n'], { type: 'text/csv' }), 'ack-fixture.csv');
+    const before = db.prepare('SELECT count(*) AS count FROM import_archives').get().count;
+    const response = await fetch(`${baseUrl}/api/crm/customers/${endpoint}`, { method: 'POST', headers: { Authorization: `Bearer ${managerToken}` }, body: form });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).message, /Confirm/);
+    assert.equal(db.prepare('SELECT count(*) AS count FROM import_archives').get().count, before);
+    assert.equal(db.prepare('SELECT count(*) AS count FROM customers WHERE voix_no = ?').get('VN-ACK-FIXTURE').count, 0);
+  }
 });

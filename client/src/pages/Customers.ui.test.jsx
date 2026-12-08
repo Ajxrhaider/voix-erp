@@ -242,6 +242,11 @@ describe('customer subscription payment form', () => {
   });
 });
 
+function confirmLegacyImport() {
+  fireEvent.click(screen.getByRole('checkbox', { name: /I understand existing records may be overwritten/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm and import' }));
+}
+
 describe('archived customer import downloads', () => {
   it('keeps the original-upload URL active until the browser can start downloading it', async () => {
     const archiveId = 'ARCHIVE-UI-001';
@@ -293,6 +298,7 @@ describe('archived customer import downloads', () => {
     fireEvent.change(container.querySelector('input[type="file"]'), {
       target: { files: [new File(['xlsx'], 'original.xlsx')] }
     });
+    confirmLegacyImport();
     fireEvent.click(await screen.findByRole('button', { name: 'Download original' }));
 
     await waitFor(() => expect(linkClick).toHaveBeenCalledTimes(1));
@@ -316,6 +322,7 @@ describe('legacy import feedback', () => {
     });
     const { container } = renderCustomers(authFetch);
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'synthetic.xlsx')] } });
+    confirmLegacyImport();
     expect(await screen.findByText(/Import finished with items needing review/)).toBeTruthy();
     expect(screen.getByText(/No matching sheets/)).toBeTruthy();
   });
@@ -328,6 +335,7 @@ describe('legacy import feedback', () => {
     });
     const { container } = render(<AppContext.Provider value={{ customers: [], authFetch: async (route, options) => { const response = await authFetch(route, options); return options?.consumeResponse ? options.consumeResponse(response) : response; }, refreshSystemData: vi.fn().mockRejectedValue(new Error('offline')), hasRole: () => true, user: { roles: [] } }}><Customers /></AppContext.Provider>);
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'synthetic.xlsx')] } });
+    confirmLegacyImport();
     expect(await screen.findByText(/import finished, but the customer list could not be refreshed/i)).toBeTruthy();
   });
 });
@@ -341,6 +349,7 @@ describe('unlinked legacy records', () => {
     });
     const { container } = renderCustomers(authFetch);
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'queries.xlsx')] } });
+    confirmLegacyImport();
     expect(await screen.findByText(/Import finished with items needing review/)).toBeTruthy();
     expect(screen.getByText(/1 records unlinked; review customer identities/)).toBeTruthy();
   });
@@ -355,6 +364,7 @@ describe('deployment payment review feedback', () => {
     });
     const { container } = renderCustomers(authFetch);
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'deployments.xlsx')] } });
+    confirmLegacyImport();
     expect(await screen.findByText(/Import finished with items needing review/)).toBeTruthy();
     expect(screen.getByText(/1 deployment payments need ledger review/)).toBeTruthy();
   });
@@ -369,6 +379,7 @@ describe('invoice conflict feedback', () => {
     });
     const { container } = renderCustomers(authFetch);
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'income.xlsx')] } });
+    confirmLegacyImport();
     expect(await screen.findByText(/Import finished with items needing review/)).toBeTruthy();
     expect(screen.getByText(/1 invoice conflicts skipped; review ledger entries/)).toBeTruthy();
   });
@@ -386,7 +397,8 @@ describe('import request reliability', () => {
     const input = container.querySelector('input[type="file"]');
     const file = new File(['test'], 'synthetic.xlsx');
     fireEvent.change(input, { target: { files: [file] } });
-    expect((await screen.findByRole('button', { name: 'Importing…' })).disabled).toBe(true);
+    confirmLegacyImport();
+    expect((await screen.findAllByRole('button', { name: 'Importing…' }))[0].disabled).toBe(true);
     expect(input.disabled).toBe(true);
     fireEvent.change(input, { target: { files: [file] } });
     expect(authFetch.mock.calls.filter(([route]) => route === '/api/crm/customers/import')).toHaveLength(1);
@@ -402,6 +414,7 @@ describe('import request reliability', () => {
     });
     const { container } = renderCustomers(authFetch);
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'synthetic.xlsx')] } });
+    confirmLegacyImport();
     expect(await screen.findByText(/Import status is unknown/)).toBeTruthy();
     expect(screen.queryByText(/Import complete/)).toBeNull();
   });
@@ -414,6 +427,7 @@ describe('import request reliability', () => {
     });
     const { container } = renderCustomers(authFetch);
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['test'], 'synthetic.xlsx')] } });
+    confirmLegacyImport();
     expect(await screen.findByText(/Import finished with items needing review/)).toBeTruthy();
     expect(screen.getByText(/payment reminders could not be synchronized/)).toBeTruthy();
   });
@@ -521,5 +535,48 @@ describe('customer profile loading', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading profile' }));
     expect(await screen.findByText('No query or ticket history is linked to this customer yet.')).toBeTruthy();
     expect(attempts).toBe(2);
+  });
+});
+
+describe('legacy import acknowledgement', () => {
+  it('shows the selected files, requires acknowledgement and lets the user cancel without writing', () => {
+    const authFetch = createAuthFetch(() => {});
+    const { container } = renderCustomers(authFetch);
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['csv'], 'synthetic.csv')] } });
+    const dialog = screen.getByRole('dialog', { name: 'Confirm legacy import' });
+    expect(dialog.textContent).toContain('synthetic.csv');
+    expect(dialog.textContent).toContain('conflict-by-conflict preview is not available');
+    expect(screen.getByRole('button', { name: 'Confirm and import' }).disabled).toBe(true);
+    expect(authFetch.mock.calls.filter(([route]) => route === '/api/crm/customers/import')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Confirm legacy import' })).toBeNull();
+    expect(authFetch.mock.calls.filter(([route]) => route === '/api/crm/customers/import')).toHaveLength(0);
+  });
+});
+
+describe('legacy import response safety', () => {
+  it('includes acknowledgement in the multipart request and treats server errors as an unknown outcome', async () => {
+    const authFetch = vi.fn((route) => {
+      if (route === '/api/crm/customers/import') return Promise.resolve({ ok: false, status: 500, json: async () => ({ message: 'Synthetic server error' }) });
+      return Promise.resolve({ ok: true, json: async () => route.endsWith('customer-groups') ? [] : {} });
+    });
+    const { container } = renderCustomers(authFetch);
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['csv'], 'synthetic.csv')] } });
+    confirmLegacyImport();
+    expect(await screen.findByText(/Import status is unknown/)).toBeTruthy();
+    const options = authFetch.mock.calls.find(([route]) => route === '/api/crm/customers/import')[1];
+    expect(options.body.get('acknowledge_overwrite')).toBe('true');
+    expect(options.body.getAll('files')).toHaveLength(1);
+  });
+
+  it('focuses cancellation and closes on Escape before import', () => {
+    const authFetch = createAuthFetch(() => {});
+    const { container } = renderCustomers(authFetch);
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['csv'], 'synthetic.csv')] } });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Confirm legacy import' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Import legacy sheets' }));
+    expect(authFetch.mock.calls.filter(([route]) => route === '/api/crm/customers/import')).toHaveLength(0);
   });
 });

@@ -340,6 +340,9 @@ async function main() {
     writeFileSync(legacyImportPath, legacyImportCsv, 'utf8');
     const legacyImportInput = page.locator('input[type="file"]');
     await legacyImportInput.setInputFiles(legacyImportPath);
+    const importDialog = page.getByRole('dialog', { name: 'Confirm legacy import' });
+    await importDialog.getByRole('checkbox', { name: /I understand existing records may be overwritten/ }).check();
+    await importDialog.getByRole('button', { name: 'Confirm and import' }).click();
     await page.getByRole('heading', { name: 'Legacy import report' }).waitFor({ timeout: 15000 });
     await page.getByText('1 created · 0 merged', { exact: false }).waitFor({ timeout: 15000 });
     const importedCustomerRow = page.getByRole('row', { name: new RegExp(legacyImportCustomerName) });
@@ -358,8 +361,12 @@ async function main() {
       return importButton && !importButton.disabled;
     }, null, { timeout: 15000 });
 
+    await page.setViewportSize({ width: 390, height: 844 });
     await legacyImportInput.setInputFiles(legacyImportPath);
+    await importDialog.getByRole('checkbox', { name: /I understand existing records may be overwritten/ }).check();
+    await importDialog.getByRole('button', { name: 'Confirm and import' }).click();
     await page.getByText('0 created · 1 merged', { exact: false }).waitFor({ timeout: 15000 });
+    await page.setViewportSize({ width: 1365, height: 900 });
     await importedCustomerRow.getByText('Synthetic 50 Mbps', { exact: true }).waitFor();
 
     await page.getByRole('button', { name: 'Location groups', exact: true }).click();
