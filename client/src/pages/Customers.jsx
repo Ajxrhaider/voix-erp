@@ -72,6 +72,9 @@ const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2
 export default function Customers() {
   const { customers, authFetch, refreshSystemData, hasRole, user } = useContext(AppContext);
   const fileInputRef = useRef(null);
+  const importButtonRef = useRef(null);
+  const importDialogRef = useRef(null);
+  const importCancelRef = useRef(null);
   const importInFlight = useRef(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [accountFilter, setAccountFilter] = useState('all');
@@ -101,12 +104,38 @@ export default function Customers() {
   const [groupAssignmentsPending, setGroupAssignmentsPending] = useState({});
   const groupAssignmentsInFlight = useRef(new Set());
   const [isImporting, setIsImporting] = useState(false);
+  const [pendingImportFiles, setPendingImportFiles] = useState([]);
+  const [importAcknowledged, setImportAcknowledged] = useState(false);
   const [customerForm, setCustomerForm] = useState(blankCustomer);
   const [paymentData, setPaymentData] = useState(() => initialPayment(user));
   const [message, setMessage] = useState(null);
   const [formError, setFormError] = useState('');
   const [importSummary, setImportSummary] = useState(null);
   const [paymentReminderDays, setPaymentReminderDays] = useState(7);
+
+  // Keep keyboard users within the confirmation and return them to the import
+  // action on close. Escape cannot dismiss a request while it is in flight.
+  const importDialogOpen = pendingImportFiles.length > 0;
+  useEffect(() => {
+    if (!importDialogOpen) return undefined;
+    importCancelRef.current?.focus();
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape' && !importInFlight.current) {
+        event.preventDefault();
+        setPendingImportFiles([]);
+        setImportAcknowledged(false);
+      }
+      if (event.key !== 'Tab') return;
+      const controls = [...(importDialogRef.current?.querySelectorAll('button:not(:disabled), input:not(:disabled)') || [])];
+      if (!controls.length) { event.preventDefault(); return; }
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => { document.removeEventListener('keydown', onKeyDown); importButtonRef.current?.focus(); };
+  }, [importDialogOpen]);
 
   const loadCustomerGroups = useCallback(async () => {
     const response = await authFetch('/api/crm/customers/customer-groups');
@@ -422,9 +451,17 @@ export default function Customers() {
     }
   };
 
-  const handleBulkImport = async (event) => {
-    const selectedFiles = Array.from(event.target.files || []);
-    if (selectedFiles.length === 0 || importInFlight.current) return;
+  const selectImportFiles = (event) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = ''; // Allow selecting the same file again after cancel.
+    if (!files.length || importInFlight.current) return;
+    setImportAcknowledged(false);
+    setPendingImportFiles(files);
+  };
+
+  const handleBulkImport = async () => {
+    if (!pendingImportFiles.length || !importAcknowledged || importInFlight.current) return;
+    const selectedFiles = pendingImportFiles;
     importInFlight.current = true;
     setIsImporting(true);
     setImportSummary(null);
@@ -433,6 +470,7 @@ export default function Customers() {
     try {
       const payload = new FormData();
       selectedFiles.forEach((file) => payload.append('files', file));
+      payload.append('acknowledge_overwrite', 'true');
       const { response, body } = await authFetch('/api/crm/customers/import', {
         method: 'POST',
         body: payload,
@@ -441,7 +479,7 @@ export default function Customers() {
       });
       if (!response.ok) {
         const error = new Error(body?.message || 'Import failed.');
-        error.importRejected = true;
+        error.importRejected = response.status >= 400 && response.status < 500 && response.status !== 408;
         throw error;
       }
       if (!body || !Array.isArray(body.summaries) || !body.totals || typeof body.totals !== 'object') {
@@ -467,7 +505,8 @@ export default function Customers() {
     } finally {
       importInFlight.current = false;
       setIsImporting(false);
-      event.target.value = '';
+      setPendingImportFiles([]);
+      setImportAcknowledged(false);
     }
   };
 
@@ -572,8 +611,8 @@ export default function Customers() {
           <button onClick={openCustomerModal} className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-500 sm:w-auto">
             <Plus className="h-4 w-4" /> Add customer
           </button>
-          <input ref={fileInputRef} type="file" disabled={isImporting} accept=".csv,.xlsx,.xls,.html,.htm" multiple onChange={handleBulkImport} className="hidden" />
-          <button onClick={() => fileInputRef.current?.click()} disabled={isImporting} title="Download Google Sheets as Excel files first; this imports a snapshot and does not sync changes." className="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60 sm:w-auto">
+          <input ref={fileInputRef} type="file" disabled={isImporting} accept=".csv,.xlsx,.xls,.html,.htm" multiple onChange={selectImportFiles} className="hidden" />
+          <button ref={importButtonRef} onClick={() => fileInputRef.current?.click()} disabled={isImporting} title="Download Google Sheets as Excel files first; this imports a snapshot and does not sync changes." className="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60 sm:w-auto">
             <Upload className="h-4 w-4" /> {isImporting ? 'Importing…' : 'Import legacy sheets'}
           </button>
         </div>
@@ -586,7 +625,7 @@ export default function Customers() {
         </div>
       )}
 
-      {canManageCustomers && <p className="mb-4 text-xs text-slate-600">Legacy imports currently apply changes immediately and may overwrite matching records. A complete conflict preview and confirmation is not yet available; back up the database and test on a non-production copy before importing.</p>}
+      {canManageCustomers && <p className="mb-4 text-xs text-slate-600">Legacy imports may overwrite matching records after confirmation. A complete conflict-by-conflict preview is not yet available; back up the database and test on a non-production copy before importing.</p>}
 
       {importSummary && (
         <section className="mb-5 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
@@ -772,6 +811,27 @@ export default function Customers() {
           </tbody>
         </table>
       </div>
+
+      {pendingImportFiles.length > 0 && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4">
+          <section ref={importDialogRef} role="dialog" aria-modal="true" aria-labelledby="import-confirm-title" aria-busy={isImporting} className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
+            <h2 id="import-confirm-title" className="text-lg font-black text-slate-900">Confirm legacy import</h2>
+            <p className="mt-2 text-sm text-rose-900">Importing can overwrite existing records. A conflict-by-conflict preview is not available. Back up the database and test on a non-production copy first.</p>
+            <p className="mt-3 text-sm font-bold text-slate-800">Selected files ({pendingImportFiles.length})</p>
+            <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded-lg bg-slate-50 p-2 text-sm text-slate-700">
+              {pendingImportFiles.map((file, index) => <li key={`${index}-${file.name}`} className="break-all">{file.name} · {file.size.toLocaleString()} bytes</li>)}
+            </ul>
+            <label className="mt-4 flex items-start gap-2 text-sm font-semibold text-slate-800">
+              <input type="checkbox" checked={importAcknowledged} disabled={isImporting} onChange={(event) => setImportAcknowledged(event.target.checked)} className="mt-1 h-4 w-4" />
+              <span>I understand existing records may be overwritten without a detailed conflict preview.</span>
+            </label>
+            <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button ref={importCancelRef} type="button" disabled={isImporting} onClick={() => { setPendingImportFiles([]); setImportAcknowledged(false); }} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-bold disabled:opacity-50">Cancel</button>
+              <button type="button" disabled={isImporting || !importAcknowledged} onClick={handleBulkImport} className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{isImporting ? 'Importing…' : 'Confirm and import'}</button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {activeProfile && (
         <CustomerProfileModal

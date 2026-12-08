@@ -918,6 +918,11 @@ router.post(
       ...(req.files?.file || [])
     ];
     if (files.length === 0) return res.status(400).json({ message: 'Select at least one CSV, Excel, or HTML spreadsheet export.' });
+    // This is a general risk acknowledgement, not a conflict preview. It must
+    // be checked before any archive or database writes, even for API clients.
+    if (req.body?.acknowledge_overwrite !== 'true') {
+      return res.status(400).json({ message: 'Confirm that this import may overwrite existing records before proceeding.' });
+    }
 
     const result = importLegacyFiles(files);
     const successfulImports = result.summaries.filter((summary) => !['Import error', 'Not recognized'].includes(summary.type));
