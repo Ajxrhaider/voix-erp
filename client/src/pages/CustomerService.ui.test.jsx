@@ -7,7 +7,7 @@ import CustomerService from './CustomerService.jsx';
 
 afterEach(() => cleanup());
 
-function renderCustomerService(roles, tickets = [], reports = [], authFetchOverride = null, refreshOverride = null) {
+function renderCustomerService(roles, tickets = [], reports = [], authFetchOverride = null, refreshOverride = null, customerRows = []) {
   const roleSet = roles;
   const authFetch = authFetchOverride || vi.fn(async (pathname) => ({
     ok: true,
@@ -16,7 +16,7 @@ function renderCustomerService(roles, tickets = [], reports = [], authFetchOverr
   }));
   const contextValue = {
     tickets,
-    customers: [],
+    customers: customerRows,
     authFetch: async (route, options) => {
       const response = options === undefined ? await authFetch(route) : await authFetch(route, options);
       return options?.consumeResponse ? options.consumeResponse(response) : response;
@@ -234,5 +234,49 @@ describe('new query save safety', () => {
     expect(await within(dialog).findByText('Synthetic validation rejection')).toBeTruthy();
     expect(within(dialog).getByLabelText('Customer Name (Optional)').value).toBe('Synthetic name');
     expect(within(dialog).getByRole('button', { name: 'Log Query' }).disabled).toBe(false);
+  });
+});
+
+describe('customer service payment safety', () => {
+  it('prevents concurrent payment posts and reports saved-but-refresh-failed', async () => {
+    let finishPayment;
+    const customer = { id: 'C-SYNTHETIC-PAY', name: 'Synthetic payment customer', voix_no: 'VN-SYNTHETIC-PAY', customer_type: 'FTTH' };
+    const authFetch = vi.fn((path) => path.endsWith('/payments')
+      ? new Promise((resolve) => { finishPayment = resolve; })
+      : Promise.resolve({ ok: true, json: async () => [] }));
+    renderCustomerService(['Customer Service'], [], [], authFetch, vi.fn().mockRejectedValue(new Error('offline')), [customer]);
+    fireEvent.click(screen.getByRole('button', { name: 'Record Subscription Payment' }));
+    fireEvent.change(screen.getByPlaceholderText('Type customer name or Voix No...'), { target: { value: customer.name } });
+    fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '100' } });
+    const form = screen.getByRole('button', { name: 'Post Payment' }).closest('form');
+    fireEvent.submit(form);
+    expect(form.getAttribute('aria-busy')).toBe('true');
+    fireEvent.submit(form);
+    expect(authFetch.mock.calls.filter(([path]) => path.endsWith('/payments'))).toHaveLength(1);
+    await act(async () => finishPayment({ ok: true, status: 201, json: async () => ({ payment_id: 42, warnings: [] }) }));
+    expect(await screen.findByText(/payment was saved, but the list could not be refreshed/i)).toBeTruthy();
+  });
+});
+
+describe('customer service uncertain payment outcome', () => {
+  it('does not let the user repost until they acknowledge checking the ledger', async () => {
+    const customer = { id: 'C-SYNTHETIC-UNCERTAIN', name: 'Synthetic uncertain customer', voix_no: 'VN-UNCERTAIN' };
+    const authFetch = vi.fn(async (path) => {
+      if (path.endsWith('/payments')) throw new Error('offline');
+      return { ok: true, json: async () => [] };
+    });
+    renderCustomerService(['Customer Service'], [], [], authFetch, null, [customer]);
+    fireEvent.click(screen.getByRole('button', { name: 'Record Subscription Payment' }));
+    const dialog = screen.getByRole('dialog', { name: 'Record Subscription Payment' });
+    fireEvent.change(within(dialog).getByPlaceholderText('Type customer name or Voix No...'), { target: { value: customer.name } });
+    fireEvent.change(within(dialog).getByPlaceholderText('0.00'), { target: { value: '100' } });
+    const form = within(dialog).getByRole('button', { name: 'Post Payment' }).closest('form');
+    fireEvent.submit(form);
+    expect(await within(dialog).findByText(/Payment status is unknown/)).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Post Payment' }).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(authFetch.mock.calls.filter(([path]) => path.endsWith('/payments'))).toHaveLength(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'I checked the ledger; allow retry' }));
+    expect(within(dialog).getByRole('button', { name: 'Post Payment' }).disabled).toBe(false);
   });
 });

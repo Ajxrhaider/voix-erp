@@ -89,6 +89,8 @@ export default function Customers() {
   const customerCreatePendingRef = useRef(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isPaymentSaving, setIsPaymentSaving] = useState(false);
+  const paymentSavingRef = useRef(false);
+  const [paymentOutcomeUnknown, setPaymentOutcomeUnknown] = useState(false);
   const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
   const [isGroupSaving, setIsGroupSaving] = useState(false);
   const [groupSuggestions, setGroupSuggestions] = useState([]);
@@ -518,12 +520,13 @@ export default function Customers() {
       customer_name: customer?.name || ''
     });
     setFormError('');
+    setPaymentOutcomeUnknown(false);
     setIsPaymentModalOpen(true);
   };
 
   const handleRecordPayment = async (event) => {
     event.preventDefault();
-    if (isPaymentSaving) return;
+    if (paymentSavingRef.current || paymentOutcomeUnknown) return;
     setFormError('');
     if (!paymentData.customer_id) {
       setFormError('Select a customer profile from the suggestions before posting a payment.');
@@ -543,9 +546,10 @@ export default function Customers() {
       return;
     }
 
+    paymentSavingRef.current = true;
     setIsPaymentSaving(true);
     try {
-      const response = await authFetch(`/api/crm/customers/${encodeURIComponent(paymentData.customer_id)}/payments`, {
+      const { response, body } = await authFetch(`/api/crm/customers/${encodeURIComponent(paymentData.customer_id)}/payments`, {
         method: 'POST',
         body: JSON.stringify({
           entry_date: paymentData.date,
@@ -561,19 +565,34 @@ export default function Customers() {
           duration_months: durationMonths,
           next_due_date: calculatedDueDate,
           received_by: paymentData.receivedBy || user?.fullname || 'Customer Service'
-        })
+        }),
+        consumeResponse: async (response) => ({ response, body: await response.json() })
       });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.message || 'Payment could not be recorded.');
-
+      if (!response.ok) {
+        if (response.status >= 400 && response.status < 500 && response.status !== 408) {
+          setFormError(body.message || 'Payment was rejected.');
+        } else {
+          setPaymentOutcomeUnknown(true);
+          setFormError('Payment status is unknown. Check the customer ledger before retrying to avoid a duplicate.');
+        }
+        return;
+      }
+      if (!body || !Number.isSafeInteger(body.payment_id)) throw new Error('Invalid payment response');
       setIsPaymentModalOpen(false);
       setPaymentData(initialPayment(user));
-      setMessage({ type: 'success', text: `Payment recorded. Next due date: ${dateText(body.next_due_date)}.` });
-      await refreshSystemData();
-      if (activeProfile) await loadProfile(activeProfile);
-    } catch (error) {
-      setFormError(error.message || 'Payment could not be recorded.');
+      const warnings = Array.isArray(body.warnings) ? body.warnings.filter((warning) => typeof warning === 'string') : [];
+      try {
+        await refreshSystemData();
+        if (activeProfile) await loadProfile(activeProfile);
+      } catch {
+        warnings.push('The payment was saved, but the customer list could not be refreshed. Refresh before trying again.');
+      }
+      setMessage({ type: warnings.length ? 'error' : 'success', text: warnings.length ? warnings.join(' ') : `Payment recorded. Next due date: ${dateText(body.next_due_date)}.` });
+    } catch {
+      setPaymentOutcomeUnknown(true);
+      setFormError('Payment status is unknown. Check the customer ledger before retrying to avoid a duplicate.');
     } finally {
+      paymentSavingRef.current = false;
       setIsPaymentSaving(false);
     }
   };
@@ -943,7 +962,8 @@ export default function Customers() {
 
                 <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:col-span-2 sm:flex-row sm:justify-end">
                   <button type="button" onClick={() => setIsPaymentModalOpen(false)} className="rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-slate-200 disabled:cursor-wait disabled:opacity-60">Cancel</button>
-                  <button type="submit" disabled={isPaymentSaving} className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60">
+                  {paymentOutcomeUnknown && <button type="button" onClick={() => { setPaymentOutcomeUnknown(false); setFormError(''); }} className="rounded-lg border border-amber-500 px-4 py-2.5 text-sm font-bold text-amber-900">I checked the ledger; allow retry</button>}
+                  <button type="submit" disabled={isPaymentSaving || paymentOutcomeUnknown} className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60">
                     {isPaymentSaving ? 'Posting payment…' : 'Post payment'}
                   </button>
                 </div>
