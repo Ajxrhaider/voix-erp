@@ -708,9 +708,24 @@ async function main() {
     await materialsForm.getByPlaceholder('Qty').fill(String(fiberInventoryRequestedQuantity));
     await materialsForm.getByRole('button', { name: 'Add to Request List', exact: true }).click();
     await materialsForm.getByText(`${fiberInventoryItemName} x2`, { exact: false }).waitFor();
+    // Simulate a committed request with a lost response and confirm it on a phone viewport.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const workOrderRequestRoute = '**/api/inventory/requisitions';
+    await page.route(workOrderRequestRoute, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const response = await route.fetch();
+      assert.equal(response.status(), 201);
+      await route.abort();
+    });
     await materialsForm.getByRole('button', { name: 'Submit Requisition', exact: true }).click();
-    await page.getByRole('status').getByText(`Materials requisition linked to ${workOrderId} and sent for approval.`, { exact: true }).waitFor();
-    await materialsForm.waitFor({ state: 'hidden' });
+    await materialsForm.getByText(/Materials request status is unknown/).waitFor();
+    await materialsForm.getByRole('button', { name: 'Check request status' }).click();
+    await materialsForm.getByText(/Saved as REQ-.*Pending Accounting/).waitFor();
+    await materialsForm.getByRole('button', { name: 'I checked the requisition list; close' }).click();
+    await page.unroute(workOrderRequestRoute);
+    await page.setViewportSize({ width: 1365, height: 900 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Field Work Orders' }).waitFor();
 
     await primaryNavigation.getByRole('link', { name: 'Requisitions', exact: true }).click();
     await page.getByRole('heading', { name: 'Requisitions Pipeline' }).waitFor();

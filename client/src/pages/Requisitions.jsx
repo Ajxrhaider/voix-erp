@@ -97,7 +97,7 @@ export default function Requisitions() {
       setSelectedQty('');
       const warnings = Array.isArray(body.warnings) ? body.warnings : [];
       for (const warning of warnings) notify(warning, { type: 'error' });
-      if (!warnings.length) notify('Requisition submitted for approval.', { type: 'success' });
+      if (!warnings.length) notify(body.replayed ? 'This requisition was already saved; check its current approval stage.' : 'Requisition submitted for approval.', { type: 'success' });
       try {
         await refreshSystemData();
       } catch {
