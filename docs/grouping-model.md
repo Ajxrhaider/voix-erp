@@ -1,0 +1,11 @@
+# Customer grouping: developer notes
+
+The grouping assistant offers three explicit methods behind `POST /api/crm/customers/customer-groups/suggestions`. All are preview-only: applying a single edited suggestion is a separate authenticated endpoint that rejects stale identifiers and existing assignments. An incorrect location can affect outage scope, so none of the methods is an authority on customer locations.
+
+- `learned`: `server/services/learnedGroupingModel.js` constructs an in-memory supervised nearest-neighbor classifier from the names of currently assigned customers and their ancestor estate. It tokenizes bounded names, indexes words, measures cosine similarity of binary word vectors, requires at least three strong same-estate neighbors, and abstains if a competing estate has even one weaker neighbor. It never predicts houses. The thresholds are conservative heuristics, not calibrated probabilities. A common name or incorrect source assignments can still lead to a bad suggestion. It is not a language model and cannot learn without existing examples.
+- `builtin`: `server/services/builtinGroupingModel.js` uses a strict Voix prefix and requires two agreeing examples. It is a rule-based matcher, not the learned name model.
+- `ollama`: `server/services/groupingAssistant.js` calls an explicitly enabled local Ollama service. Its model output is validated and untrusted. Only the requested batch of IDs and names is sent, and only on user request.
+
+The first two run in the backend process without keys, downloads, external requests or persistent model weights. Each request rebuilds its evidence from current assignments and can consume more CPU and memory as the dataset grows; the response batch is limited to 20, not the training set. The name model uses Latin-letter tokens, so it can omit names in other scripts. The prefix matcher and learned model need assigned examples; a fresh database generally produces no suggestions.
+
+The UI defaults to `learned`, but the API retains its existing `ollama` default for compatibility with older callers that omit `method`. Authorization and no-store headers apply to all methods. Unit tests use synthetic examples; integration tests check the endpoint, roles and non-mutation; browser smoke tests cover mobile and desktop controls. Do not treat test success as evidence of accuracy on real data.

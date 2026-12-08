@@ -496,3 +496,21 @@ test('legacy customer matching checks the full name and IP intersection', async 
     assert.equal(result.queries.some((ticket) => ticket.id === ambiguous), false);
   }
 });
+
+test('learned grouping model runs locally without Ollama and only produces reviewable suggestions', async () => {
+  const network = await createGroup('Learning fixture network', 'network');
+  const estate = await createGroup('Learning fixture estate', 'estate', network.id);
+  const insert = db.prepare('INSERT INTO customers (id, name, voix_no, group_id) VALUES (?, ?, ?, ?)');
+  for (let i = 1; i <= 3; i += 1) insert.run(`LEARN-TRAIN-${i}`, `Wonderland Garden Unit ${i}`, `VN-LEARN-${i}`, estate.id);
+  insert.run('ZZ-LEARN-TARGET', 'Wonderland Garden Unit 4', 'VN-LEARN-4', null);
+  const response = await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: { method: 'learned', after_id: 'ZZ-LEARN-' } });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  const result = await response.json();
+  const suggestion = result.suggestions.find((item) => item.customer_id === 'ZZ-LEARN-TARGET');
+  assert.equal(suggestion.estate, 'Learning fixture estate');
+  assert.equal(suggestion.house, '');
+  assert.match(suggestion.reason, /3 assigned accounts/);
+  assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get('ZZ-LEARN-TARGET').group_id, null);
+  assert.equal((await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: { method: 'learned' }, authToken: viewerToken })).status, 403);
+});

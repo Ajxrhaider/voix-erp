@@ -364,6 +364,14 @@ async function main() {
 
     await page.getByRole('button', { name: 'Location groups', exact: true }).click();
     const locationGroupDialog = page.getByRole('dialog', { name: 'Network location groups' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await locationGroupDialog.getByLabel('Suggestion method').inputValue(), 'learned');
+    await locationGroupDialog.getByRole('button', { name: 'Generate suggestions' }).click();
+    await locationGroupDialog.getByText(/Examined \d+; suggested \d+/).waitFor();
+    await page.setViewportSize({ width: 1365, height: 900 });
+    await locationGroupDialog.getByLabel('Suggestion method').selectOption('builtin');
+    await locationGroupDialog.getByRole('button', { name: 'Generate suggestions' }).click();
+    await locationGroupDialog.getByText(/Examined \d+; suggested \d+/).waitFor();
     await locationGroupDialog.getByLabel('Group type').selectOption('network');
     await locationGroupDialog.getByLabel('Group name').fill(customerNetworkName);
     await locationGroupDialog.getByRole('button', { name: 'Save group', exact: true }).click();
