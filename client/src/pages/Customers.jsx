@@ -1,3 +1,4 @@
+import { customerSelectionLabel, resolveCustomerSelection } from '../utils/customerSelection.js';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CreditCard, LoaderCircle, MapPin, Plus, Search, Upload, Users, X } from 'lucide-react';
 import { AppContext } from '../context/AppContext';
@@ -17,7 +18,7 @@ const blankCustomer = () => ({
 });
 
 const initialPayment = (user) => ({
-  customer_id: '', customer_name: '', date: todayIso(), amount: '', method: 'Bank Transfer',
+  customer_id: '', customer_name: '', expected_customer_name: '', expected_voix_no: null, date: todayIso(), amount: '', method: 'Bank Transfer',
   reference: '', durationMonths: 1, customMonths: '', isVatExempt: false,
   vatCalculationType: 'INCLUSIVE', receivedBy: user?.fullname || 'Customer Service'
 });
@@ -517,7 +518,9 @@ export default function Customers() {
     setPaymentData({
       ...initial,
       customer_id: customer?.id || '',
-      customer_name: customer?.name || ''
+      customer_name: customer?.name || '',
+      expected_customer_name: customer?.name || '',
+      expected_voix_no: customer?.voix_no ?? null
     });
     setFormError('');
     setPaymentOutcomeUnknown(false);
@@ -528,8 +531,13 @@ export default function Customers() {
     event.preventDefault();
     if (paymentSavingRef.current || paymentOutcomeUnknown) return;
     setFormError('');
-    if (!paymentData.customer_id) {
-      setFormError('Select a customer profile from the suggestions before posting a payment.');
+    const selectedCustomer = customers.find((item) => item.id === paymentData.customer_id);
+    if (!selectedCustomer) {
+      setFormError('Select an unambiguous customer profile from the suggestions before posting a payment.');
+      return;
+    }
+    if (selectedCustomer.name !== paymentData.expected_customer_name || (selectedCustomer.voix_no ?? null) !== paymentData.expected_voix_no) {
+      setFormError('Customer details changed. Select the customer again before posting.');
       return;
     }
     if (calculatedTax.gross <= 0) {
@@ -553,6 +561,8 @@ export default function Customers() {
         method: 'POST',
         body: JSON.stringify({
           entry_date: paymentData.date,
+          expected_customer_name: paymentData.expected_customer_name,
+          expected_voix_no: paymentData.expected_voix_no,
           inv_no: paymentData.reference || undefined,
           category: 'Monthly Bandwidth Subscription',
           description: `Subscription renewal (${durationMonths || 'one-off'} month${durationMonths === 1 ? '' : 's'})`,
@@ -889,14 +899,15 @@ export default function Customers() {
                     value={paymentData.customer_name}
                     onChange={(event) => {
                       const selectedName = event.target.value;
-                      const customer = customers.find((item) => item.name === selectedName || item.voix_no === selectedName);
-                      setPaymentData((current) => ({ ...current, customer_name: selectedName, customer_id: customer?.id || '' }));
+                      const customer = resolveCustomerSelection(customers, selectedName);
+                      setPaymentData((current) => ({ ...current, customer_name: selectedName, customer_id: customer?.id || '', expected_customer_name: customer?.name || '', expected_voix_no: customer?.voix_no ?? null }));
                     }}
                     className={inputClass}
                   />
                   <datalist id="payment-customers">
-                    {customers.map((customer) => <option key={customer.id} value={customer.name}>{customer.voix_no}</option>)}
+                    {customers.map((customer) => <option key={customer.id} value={customerSelectionLabel(customer)} />)}
                   </datalist>
+                  <span className="mt-1 block text-xs text-slate-600">{paymentData.customer_id && activePaymentCustomer ? `Selected: ${customerSelectionLabel(activePaymentCustomer)}` : 'Select a unique customer; use a listed name and ID when names or Voix numbers are shared.'}</span>
                 </Field>
 
                 <Field label="Payment date">

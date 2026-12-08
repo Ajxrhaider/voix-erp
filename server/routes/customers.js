@@ -948,6 +948,16 @@ router.post(
 function recordSubscriptionPayment(req, res) {
   const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(req.params.id);
   if (!customer) return res.status(404).json({ message: 'Customer not found.' });
+  // New clients send the displayed identity. Old API clients remain supported,
+  // but a stale selection must not silently post to a changed customer profile.
+  if (Object.hasOwn(req.body, 'expected_customer_name') || Object.hasOwn(req.body, 'expected_voix_no')) {
+    if (typeof req.body.expected_customer_name !== 'string' || !(req.body.expected_voix_no === null || typeof req.body.expected_voix_no === 'string')) {
+      return res.status(400).json({ message: 'Provide valid selected customer details.' });
+    }
+    if (customer.name !== req.body.expected_customer_name || (customer.voix_no ?? null) !== req.body.expected_voix_no) {
+      return res.status(409).json({ message: 'The selected customer details changed. Refresh and select the customer again.' });
+    }
+  }
 
   const submittedAmount = numericValue(req.body.gross_amount ?? req.body.amount_paid ?? req.body.amount, NaN);
   const grossKobo = Math.round(submittedAmount * 100);
