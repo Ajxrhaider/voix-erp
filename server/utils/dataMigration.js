@@ -37,7 +37,9 @@ function parseAmount(value) {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   const raw = cleanText(value);
-  if (!raw || raw.startsWith('=') || /^(?:#|n\/a$|na$|-)$/i.test(raw)) return null;
+  // Spreadsheet error strings can contain digits (for example #DIV/0!).
+  // Never strip those digits into a seemingly valid financial value.
+  if (!raw || raw.startsWith('=') || raw.startsWith('#') || /^(?:n\/a|na|-)$/i.test(raw)) return null;
   const negative = /^\(.*\)$/.test(raw);
   const numeric = raw.replace(/[₦$€£,\s()]/g, '').replace(/[^0-9.+-]/g, '');
   if (!numeric || !/\d/.test(numeric)) return null;
@@ -431,6 +433,23 @@ function inspectFormulaCells(worksheet) {
   return { formulaCells, unavailableCells, unavailableAddresses };
 }
 
+// CSV has no dependable formula metadata, but standard spreadsheet error
+// tokens are identifiable. A bounded list of locations helps repair the export
+// without exposing cell contents in the import report.
+function inspectCsvErrors(worksheet) {
+  const errorToken = /^#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|SPILL!|CALC!|GETTING_DATA|FIELD!|BLOCKED!|UNKNOWN!|CONNECT!|BUSY!|PYTHON!|DATA!)$/i;
+  let errorCells = 0;
+  const errorAddresses = [];
+  for (const [address, cell] of Object.entries(worksheet)) {
+    if (!/^[A-Z]+\d+$/i.test(address) || !cell) continue;
+    if (cell.t === 'e' || (typeof cell.v === 'string' && errorToken.test(cell.v.trim()))) {
+      errorCells += 1;
+      if (errorAddresses.length < 20) errorAddresses.push(address);
+    }
+  }
+  return { errorCells, errorAddresses };
+}
+
 export function readMigrationFile(file) {
   const originalName = String(file.originalname || 'Uploaded spreadsheet');
   const extension = originalName.split('.').pop().toLowerCase();
@@ -453,6 +472,7 @@ export function readMigrationFile(file) {
     }
     // CSV is a text snapshot and does not reliably preserve formula metadata.
     if (extension === 'xlsx' || extension === 'xls') sheets.at(-1).formulaStats = inspectFormulaCells(worksheet);
+    if (extension === 'csv') sheets.at(-1).csvErrorStats = inspectCsvErrors(worksheet);
   }
   return sheets;
 }
@@ -1493,6 +1513,18 @@ export function importLegacyFiles(files) {
     }
     if (sheets.length === 0) {
       summaries.push({ source: originalName, type: 'Not recognized', rowsSkipped: 0, message: 'The file is retained unchanged, but no readable spreadsheet tables were found.' });
+      continue;
+    }
+    const csvErrorSheets = sheets.filter((sheet) => sheet.csvErrorStats?.errorCells > 0);
+    const csvErrorCells = csvErrorSheets.reduce((count, sheet) => count + sheet.csvErrorStats.errorCells, 0);
+    if (csvErrorCells) {
+      summaries.push({
+        source: originalName,
+        type: 'CSV error review',
+        errorCells: csvErrorCells,
+        errorLocations: csvErrorSheets.flatMap((sheet) => sheet.csvErrorStats.errorAddresses.map((cell) => ({ sheet: sheet.sheetName, cell }))).slice(0, 20),
+        message: 'This CSV was archived but not imported because it contains spreadsheet error values. Correct and verify the source, then export again.'
+      });
       continue;
     }
     const formulaSheets = sheets.filter((sheet) => (sheet.formulaStats?.formulaCells > 0 || sheet.formulaStats?.unavailableCells > 0));

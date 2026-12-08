@@ -554,6 +554,26 @@ describe('legacy import acknowledgement', () => {
   });
 });
 
+describe('legacy CSV error report', () => {
+  it('explains skipped CSV files and exposes the locations for review', async () => {
+    const authFetch = vi.fn((route) => {
+      if (route === '/api/crm/customers/import') return Promise.resolve({ ok: true, json: async () => ({
+        totals: {}, warnings: [], summaries: [{ source: 'synthetic.csv', type: 'CSV error review', errorCells: 2,
+          errorLocations: [{ sheet: 'Sheet1', cell: 'D2' }, { sheet: 'Sheet1', cell: 'D3' }],
+          message: 'This CSV was archived but not imported because it contains spreadsheet error values.' }]
+      }) });
+      return Promise.resolve({ ok: true, json: async () => route.endsWith('customer-groups') ? [] : {} });
+    });
+    const { container } = renderCustomers(authFetch);
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['csv'], 'synthetic.csv')] } });
+    expect(screen.getByRole('dialog', { name: 'Confirm legacy import' }).textContent).toContain('CSV files containing recognized spreadsheet error values');
+    confirmLegacyImport();
+    expect(await screen.findByText(/2 spreadsheet error cells · CSV not imported/)).toBeTruthy();
+    expect(screen.getByText(/Sheet1!D2, Sheet1!D3/)).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('items needing review');
+  });
+});
+
 describe('legacy import response safety', () => {
   it('includes acknowledgement in the multipart request and treats server errors as an unknown outcome', async () => {
     const authFetch = vi.fn((route) => {

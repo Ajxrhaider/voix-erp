@@ -482,3 +482,29 @@ test('cached formula values, including zero, are imported with an explicit stale
   assert.match(formula.message, /stale/);
   assert.equal(db.prepare('SELECT amount_payable FROM customers WHERE voix_no = ?').get('VN-FORMULA-CACHED').amount_payable, 100);
 });
+
+test('CSV spreadsheet errors block only the affected file and preserve existing financial values', () => {
+  const id = 'VN-CSV-ERROR-SAFETY';
+  importLegacyFiles([csvFile('csv-before.csv', [
+    ['Name', 'VoixNumber', 'ServiceType', 'Amount Payable'],
+    ['Synthetic CSV Error Account', id, 'FTTH', 1234]
+  ])]);
+  const bad = csvFile('csv-errors.csv', [
+    ['Name', 'VoixNumber', 'ServiceType', 'Amount Payable'],
+    ['Synthetic CSV Error Account', id, 'FTTH', '#DIV/0!'],
+    ['Synthetic CSV Error Other', 'VN-CSV-ERROR-OTHER', 'FTTH', '#REF!']
+  ]);
+  const good = csvFile('csv-good.csv', [
+    ['Name', 'VoixNumber', 'ServiceType', 'Amount Payable'],
+    ['Synthetic CSV Valid Account', 'VN-CSV-VALID', 'FTTH', 0]
+  ]);
+  const report = importLegacyFiles([bad, good]);
+  const review = report.summaries.find((summary) => summary.type === 'CSV error review');
+  assert.equal(review.errorCells, 2);
+  assert.deepEqual(review.errorLocations.map((location) => location.cell), ['D2', 'D3']);
+  assert.equal(db.prepare('SELECT amount_payable FROM customers WHERE voix_no = ?').get(id).amount_payable, 1234);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM customers WHERE voix_no = ?').get('VN-CSV-ERROR-OTHER').count, 0);
+  assert.equal(db.prepare('SELECT amount_payable FROM customers WHERE voix_no = ?').get('VN-CSV-VALID').amount_payable, 0);
+  const archived = report.summaries.find((summary) => summary.originalName === 'csv-errors.csv');
+  assert.ok(Buffer.from(db.prepare('SELECT file_data FROM import_archives WHERE id = ?').get(archived.archiveId).file_data).equals(bad.buffer));
+});
