@@ -224,13 +224,23 @@ router.post('/', authenticateToken, requireRoles(CAN_CREATE_TICKETS), (req, res)
         action: 'ticket_created',
         newValue: { status: 'Open', category: cleanCategory, priority: cleanPriority }
       });
-      return ticketId;
+      const affectedCustomerCount = db.prepare('SELECT count(*) AS count FROM ticket_customer_links WHERE ticket_id = ?').get(ticketId).count;
+      return { ticketId, affectedCustomerCount };
     });
-    const ticketId = createTicket();
-    const affectedCustomerCount = db.prepare('SELECT count(*) AS count FROM ticket_customer_links WHERE ticket_id = ?').get(ticketId).count;
-    emitChange(req);
+    const { ticketId, affectedCustomerCount } = createTicket();
+    const warnings = [];
+    if (!linkedCustomer && (rawName || String(customer_ip || '').trim())) {
+      warnings.push('No reporting customer profile was linked. Check the name and IP; selected impact groups may still link affected customers.');
+    }
+    // Broadcast failures happen after commit and must not make a saved ticket
+    // look unsaved, otherwise users may accidentally create duplicates.
+    try { emitChange(req); } catch (error) {
+      logServerError('ticket_creation_notification_failed', error, req);
+      warnings.push('The query was saved, but live updates could not be sent to other sessions.');
+    }
     res.status(201).json({
       id: ticketId,
+      warnings,
       scope_group_id: requestedGroupIds[0] || null,
       scope_group_ids: requestedGroupIds,
       scope_group_paths: scopeGroupPaths,
