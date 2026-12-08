@@ -1038,18 +1038,25 @@ function recordSubscriptionPayment(req, res) {
         UPDATE notifications SET is_read = 1
         WHERE reference_id = ? AND type = 'Payment Due' AND is_read = 0
       `).run(customer.id);
-      return result.lastInsertRowid;
+      return { paymentId: result.lastInsertRowid, updatedCustomer: db.prepare('SELECT * FROM customers WHERE id = ?').get(customer.id) };
     });
 
-    const paymentId = insertPayment();
-    const updatedCustomer = db.prepare('SELECT * FROM customers WHERE id = ?').get(customer.id);
-    notifyPaymentReceived({ customer: updatedCustomer, amount: grossAmount, invoiceNumber }, req.io);
-    syncUpcomingPaymentNotifications(req.io);
-    emitChange(req);
+    const { paymentId, updatedCustomer } = insertPayment();
+    // Payment is committed already. Side-effect failures must not be reported
+    // as a failed payment, which could prompt a duplicate retry.
+    const warnings = [];
+    for (const [event, message, action] of [
+      ['payment_notification_failed', 'The payment was saved, but payment notifications may not have been sent.', () => notifyPaymentReceived({ customer: updatedCustomer, amount: grossAmount, invoiceNumber }, req.io)],
+      ['payment_reminder_sync_failed', 'The payment was saved, but payment reminders could not be synchronized.', () => syncUpcomingPaymentNotifications(req.io)],
+      ['payment_change_notification_failed', 'The payment was saved, but live updates could not be sent to other sessions.', () => emitChange(req)]
+    ]) {
+      try { action(); } catch (error) { logServerError(event, error, req); warnings.push(message); }
+    }
     return res.status(201).json({
       message: 'Payment saved to the customer profile and accounting ledger.',
       payment_id: paymentId,
-      next_due_date: nextDueDate
+      next_due_date: nextDueDate,
+      warnings
     });
   } catch (error) {
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {

@@ -474,6 +474,7 @@ async function main() {
     await primaryNavigation.getByRole('link', { name: 'CRM Profiles', exact: true }).click();
     const crmPaymentCustomerRow = page.getByRole('row', { name: new RegExp(crmCustomerName) });
     await crmPaymentCustomerRow.getByRole('button', { name: 'View full profile' }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
     await customerProfileDialog.getByRole('button', { name: 'Record payment' }).click();
     const paymentDialog = page.getByRole('dialog', { name: 'Record subscription payment' });
     await paymentDialog.getByLabel('Amount received (₦)').fill('2000');
@@ -484,6 +485,7 @@ async function main() {
     await paymentDialog.getByRole('button', { name: 'Post payment', exact: true }).click();
     await paymentDialog.waitFor({ state: 'hidden' });
     await page.getByText('Payment recorded.', { exact: false }).waitFor();
+    await page.setViewportSize({ width: 1365, height: 900 });
 
     const paymentRow = customerProfileDialog.getByRole('row', { name: new RegExp(paymentReference) });
     const receiptButton = paymentRow.getByRole('button', { name: 'PDF receipt' });

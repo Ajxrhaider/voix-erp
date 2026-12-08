@@ -192,7 +192,7 @@ describe('customer subscription payment form', () => {
     await act(async () => {
       resolvePayment({
         ok: true,
-        json: async () => ({ next_due_date: '2027-01-01' })
+        json: async () => ({ payment_id: 123, next_due_date: '2027-01-01' })
       });
     });
 
@@ -205,7 +205,7 @@ describe('customer subscription payment form', () => {
   it('rejects a fractional custom subscription duration before sending a payment request', async () => {
     const authFetch = createAuthFetch(async () => ({
       ok: true,
-      json: async () => ({ next_due_date: '2027-01-01' })
+      json: async () => ({ payment_id: 123, next_due_date: '2027-01-01' })
     }));
     renderCustomers(authFetch);
 
@@ -578,5 +578,36 @@ describe('legacy import response safety', () => {
     expect(screen.queryByRole('dialog', { name: 'Confirm legacy import' })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Import legacy sheets' }));
     expect(authFetch.mock.calls.filter(([route]) => route === '/api/crm/customers/import')).toHaveLength(0);
+  });
+});
+
+describe('customer payment outcomes', () => {
+  const preparePayment = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Record payment' }));
+    fireEvent.change(screen.getByPlaceholderText('Type a customer name or Voix Number…'), { target: { value: customer.name } });
+    fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '100' } });
+    return screen.getByRole('button', { name: 'Post payment' }).closest('form');
+  };
+
+  it('reports saved payment and notification warnings when refresh fails', async () => {
+    const authFetch = createAuthFetch(async () => ({ ok: true, json: async () => ({ payment_id: 42, warnings: ['The payment was saved, but live updates could not be sent.'] }) }));
+    render(<AppContext.Provider value={{ customers: [customer], authFetch: async (route, options) => { const response = await authFetch(route, options); return options?.consumeResponse ? options.consumeResponse(response) : response; }, refreshSystemData: vi.fn().mockRejectedValue(new Error('offline')), hasRole: () => true, user: { roles: [] } }}><Customers /></AppContext.Provider>);
+    fireEvent.submit(preparePayment());
+    expect(await screen.findByText(/payment was saved, but live updates/i)).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('customer list could not be refreshed');
+    expect(screen.queryByRole('dialog', { name: 'Record subscription payment' })).toBeNull();
+  });
+
+  it('blocks retries after an unknown response until the ledger is checked', async () => {
+    const authFetch = createAuthFetch(async () => { throw new Error('offline'); });
+    renderCustomers(authFetch);
+    const form = preparePayment();
+    fireEvent.submit(form);
+    expect(await screen.findByText(/Payment status is unknown/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Post payment' }).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(authFetch.mock.calls.filter(([route]) => route.endsWith('/payments'))).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'I checked the ledger; allow retry' }));
+    expect(screen.getByRole('button', { name: 'Post payment' }).disabled).toBe(false);
   });
 });

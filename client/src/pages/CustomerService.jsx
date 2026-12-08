@@ -39,6 +39,9 @@ export default function CustomerService() {
   const [ticketOutcomeUnknown, setTicketOutcomeUnknown] = useState(false);
   const ticketSavePending = useRef(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [paymentOutcomeUnknown, setPaymentOutcomeUnknown] = useState(false);
+  const paymentSavingRef = useRef(false);
   const [closingTicket, setClosingTicket] = useState(null);
   const [activityTicket, setActivityTicket] = useState(null);
   const [reviewingDowntimeTicket, setReviewingDowntimeTicket] = useState(null);
@@ -285,6 +288,7 @@ export default function CustomerService() {
 
   const handleRecordPayment = async (e) => {
     e.preventDefault();
+    if (paymentSavingRef.current || paymentOutcomeUnknown) return;
     if (!paymentData.customer_id) {
       notify('Select a valid customer from the list before recording payment.', { type: 'error' });
       return;
@@ -299,8 +303,11 @@ export default function CustomerService() {
     const monthsNum = paymentData.durationMonths === -1 ? customMonths : paymentData.durationMonths;
     const custType = customers.find(c => c.id === paymentData.customer_id)?.customer_type || 'FTTH';
 
+    paymentSavingRef.current = true;
+    setPaymentSaving(true);
+    setErrorMessage('');
     try {
-      const response = await authFetch(`/api/crm/customers/${encodeURIComponent(paymentData.customer_id)}/payments`, {
+      const { response, body: result } = await authFetch(`/api/crm/customers/${encodeURIComponent(paymentData.customer_id)}/payments`, {
         method: 'POST',
         body: JSON.stringify({
           entry_date: paymentData.date,
@@ -318,18 +325,31 @@ export default function CustomerService() {
           duration_months: monthsNum,
           next_due_date: calculatedDueDate,
           received_by: paymentData.receivedBy || user?.fullname || 'Customer Service'
-        })
+        }),
+        consumeResponse: async (response) => ({ response, body: await response.json() })
       });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.message || 'Payment could not be recorded.');
-
+      if (!response.ok) {
+        if (response.status >= 400 && response.status < 500 && response.status !== 408) {
+          setErrorMessage(result.message || 'Payment was rejected.');
+        } else {
+          setPaymentOutcomeUnknown(true);
+          setErrorMessage('Payment status is unknown. Check the customer ledger before retrying to avoid a duplicate.');
+        }
+        return;
+      }
+      if (!result || !Number.isSafeInteger(result.payment_id)) throw new Error('Invalid payment response');
       setIsPaymentModalOpen(false);
       setPaymentData({ customer_id: '', customer_name: '', date: getBusinessIsoDate(), amount: '', method: 'Bank Transfer', reference: '', durationMonths: 1, customMonths: '', isVatExempt: false, vatCalculationType: 'INCLUSIVE', receivedBy: user?.fullname || 'Customer Service' });
-      await refreshSystemData();
-      notify('Payment saved to the customer profile and accounting ledger.', { type: 'success' });
-    } catch (error) {
-      setErrorMessage(error.message || 'Payment could not be recorded.');
-      notify(error.message || 'Payment could not be recorded.', { type: 'error' });
+      const warnings = Array.isArray(result.warnings) ? result.warnings.filter((warning) => typeof warning === 'string') : [];
+      try { await refreshSystemData(); } catch { warnings.push('The payment was saved, but the list could not be refreshed. Refresh before trying again.'); }
+      if (warnings.length) setErrorMessage(warnings.join(' '));
+      else notify('Payment saved to the customer profile and accounting ledger.', { type: 'success' });
+    } catch {
+      setPaymentOutcomeUnknown(true);
+      setErrorMessage('Payment status is unknown. Check the customer ledger before retrying to avoid a duplicate.');
+    } finally {
+      paymentSavingRef.current = false;
+      setPaymentSaving(false);
     }
   };
 
@@ -387,7 +407,7 @@ export default function CustomerService() {
       headerActions={
         activeTab === 'queries' && hasRole(['NOC', 'Customer Service', 'Management', 'Dev']) && (
           <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
-            <button onClick={() => setIsPaymentModalOpen(true)} className="bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><CreditCard className="w-4 h-4"/> Record Subscription Payment</button>
+            <button onClick={() => { setPaymentOutcomeUnknown(false); setErrorMessage(''); setIsPaymentModalOpen(true); }} className="bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><CreditCard className="w-4 h-4"/> Record Subscription Payment</button>
             <button onClick={() => { setFormData(blankTicketForm()); setErrorMessage(''); setTicketOutcomeUnknown(false); setIsModalOpen(true); }} className="bg-emerald-500 hover:bg-emerald-400 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Log New Query</button>
           </div>
         )
@@ -511,10 +531,11 @@ export default function CustomerService() {
       {/* RECORD PAYMENT MODAL */}
       {isPaymentModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
-            <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900 flex items-center gap-2"><CreditCard className="w-5 h-5 text-emerald-600"/> Record Subscription Payment</h3>
+          <div role="dialog" aria-modal="true" aria-labelledby="cs-payment-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+            <h3 id="cs-payment-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900 flex items-center gap-2"><CreditCard className="w-5 h-5 text-emerald-600"/> Record Subscription Payment</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
-            <form onSubmit={handleRecordPayment} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+            <form onSubmit={handleRecordPayment} aria-busy={paymentSaving} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+              <fieldset disabled={paymentSaving} className="contents">
               <div className="sm:col-span-2">
                 <label className="text-[10px] font-bold text-slate-900 block mb-1">Search Customer Profile</label>
                 <input list="pay-customers" required placeholder="Type customer name or Voix No..." value={paymentData.customer_name} onChange={e => {
@@ -578,8 +599,10 @@ export default function CustomerService() {
 
               <div className="sm:col-span-2 flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
                 <button type="button" onClick={() => setIsPaymentModalOpen(false)} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
-                <button type="submit" className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition">Post Payment</button>
+                {paymentOutcomeUnknown && <button type="button" onClick={() => { setPaymentOutcomeUnknown(false); setErrorMessage(''); }} className="rounded-lg border border-amber-500 px-4 py-2.5 text-sm font-bold text-amber-900">I checked the ledger; allow retry</button>}
+                <button type="submit" disabled={paymentSaving || paymentOutcomeUnknown} className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition disabled:opacity-50">{paymentSaving ? 'Posting payment…' : 'Post Payment'}</button>
               </div>
+              </fieldset>
             </form>
           </div>
         </div>

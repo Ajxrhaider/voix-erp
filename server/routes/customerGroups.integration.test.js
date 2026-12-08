@@ -541,3 +541,19 @@ test('legacy import requires explicit acknowledgement before any writes', async 
     assert.equal(db.prepare('SELECT count(*) AS count FROM customers WHERE voix_no = ?').get('VN-ACK-FIXTURE').count, 0);
   }
 });
+
+test('payment remains committed and successful when live notifications fail', async () => {
+  const customer = await createCustomer('Synthetic Payment Notify', 'VN-PAY-NOTIFY');
+  const response = await fetch(`${baseUrl}/api/crm/customers/${customer.id}/payments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json', 'x-test-emit-failure': 'yes' },
+    body: JSON.stringify({ gross_amount: 125, entry_date: '2026-11-01', inv_no: 'SYNTH-PAY-NOTIFY', duration_months: 1 })
+  });
+  assert.equal(response.status, 201);
+  const result = await response.json();
+  assert.match(result.warnings.join(' '), /payment was saved/i);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM accounting_ledger WHERE inv_no = ?').get('SYNTH-PAY-NOTIFY').count, 1);
+  assert.equal(db.prepare('SELECT amount_paid FROM customers WHERE id = ?').get(customer.id).amount_paid, 125);
+  const duplicate = await api(`/api/crm/customers/${customer.id}/payments`, { method: 'POST', body: { gross_amount: 125, inv_no: 'SYNTH-PAY-NOTIFY' } });
+  assert.equal(duplicate.status, 409);
+});

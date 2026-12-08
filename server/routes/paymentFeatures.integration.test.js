@@ -691,7 +691,8 @@ test('NOC payment recording returns only the payment metadata needed by the clie
   });
   assert.equal(response.status, 201);
   const body = await response.json();
-  assert.deepEqual(Object.keys(body).sort(), ['message', 'payment_id', 'next_due_date'].sort());
+  assert.deepEqual(Object.keys(body).sort(), ['message', 'payment_id', 'next_due_date', 'warnings'].sort());
+  assert.deepEqual(body.warnings, []);
   assert.equal(Object.hasOwn(body, 'customer'), false, 'a NOC payment response does not bypass the limited customer lookup');
   assert.equal(body.next_due_date, '2027-01-01');
   const savedPayment = db.prepare('SELECT gross_amount, vat_rate, vat_amount, net_amount, is_vat_exempt FROM accounting_ledger WHERE id = ?')
