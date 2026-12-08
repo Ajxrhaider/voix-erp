@@ -199,6 +199,50 @@ describe('inventory field projection rendering', () => {
     expect(screen.getByText(/Stock and expense were saved, but inventory could not be refreshed/)).toBeTruthy();
   });
 
+  it.each([
+    ['network failure', async () => { throw new Error('offline'); }],
+    ['server error', async () => ({ ok: false, status: 500, json: async () => ({ message: 'server error' }) })],
+    ['malformed success', async () => ({ ok: true, status: 201, json: async () => ({}) })]
+  ])('blocks another procurement after %s until the operator reviews the result', async (_label, request) => {
+    const item = { id: 'INV-UI-UNKNOWN', item_name: 'Existing stock', qty: 1 };
+    const authFetch = vi.fn(request);
+    renderInventory(['Accounting'], item, [], [item], { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: /Add Stock/ }));
+    fireEvent.change(screen.getByLabelText('Item Name'), { target: { value: 'Synthetic Uncertain Stock' } });
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Cost/Unit (₦)'), { target: { value: '10.99' } });
+    const form = screen.getByRole('button', { name: 'Add & Post Expense' }).closest('form');
+    fireEvent.submit(form);
+    expect(await screen.findByText(/Procurement status is unknown/)).toBeTruthy();
+    expect(screen.getByLabelText('Item Name').value).toBe('Synthetic Uncertain Stock');
+    expect(screen.getByRole('button', { name: 'Add & Post Expense' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Cancel' }).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /I checked inventory and the expense ledger/ }));
+    expect(screen.queryByRole('dialog', { name: 'Procure New Stock' })).toBeNull();
+  });
+
+  it('shows a definite validation rejection and allows correction', async () => {
+    const item = { id: 'INV-UI-REJECT', item_name: 'Existing', qty: 1 };
+    const authFetch = vi.fn(async () => ({ ok: false, status: 400, json: async () => ({ message: 'Invalid quantity.' }) }));
+    renderInventory(['Accounting'], item, [], [item], { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: /Add Stock/ }));
+    fireEvent.submit(screen.getByRole('button', { name: 'Add & Post Expense' }).closest('form'));
+    expect(await screen.findByText('Invalid quantity.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add & Post Expense' }).disabled).toBe(false);
+  });
+
+  it('surfaces live-update warnings after a successful procurement', async () => {
+    const item = { id: 'INV-UI-WARNING', item_name: 'Existing', qty: 1 };
+    const authFetch = vi.fn(async () => ({ ok: true, status: 201, json: async () => ({ id: 'INV-NEW', warnings: ['Live updates failed after saving.'] }) }));
+    renderInventory(['Accounting'], item, [], [item], { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: /Add Stock/ }));
+    fireEvent.submit(screen.getByRole('button', { name: 'Add & Post Expense' }).closest('form'));
+    expect(await screen.findByText('Live updates failed after saving.')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Procure New Stock' })).toBeNull();
+  });
+
   it('resets a cancelled procurement draft before the next stock item', () => {
     const item = { id: 'INV-UI-PROCURE-RESET', item_name: 'Synthetic Procurement Draft', qty: 4, is_low_stock: 0 };
     renderInventory(['Accounting'], item);

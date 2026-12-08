@@ -625,6 +625,15 @@ async function main() {
 
     await primaryNavigation.getByRole('link', { name: 'Inventory', exact: true }).click();
     await page.getByRole('heading', { name: 'Master Inventory' }).waitFor();
+    // Preview and cancel the procurement form at phone width, then post at desktop width.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Add Stock (Auto-Expense)', exact: true }).click();
+    const mobileStockDialog = page.getByRole('dialog', { name: 'Procure New Stock' });
+    await mobileStockDialog.getByLabel('Quantity').fill('3');
+    await mobileStockDialog.getByLabel('Cost/Unit (₦)').fill('12.34');
+    await mobileStockDialog.getByText('Total expense to post: ₦37.02').waitFor();
+    await mobileStockDialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.setViewportSize({ width: 1365, height: 900 });
     await page.getByRole('button', { name: 'Add Stock (Auto-Expense)', exact: true }).click();
     const stockForm = page.getByRole('heading', { name: 'Procure New Stock' }).locator('xpath=..');
     await stockForm.getByPlaceholder('Item Name').fill(fiberInventoryItemName);

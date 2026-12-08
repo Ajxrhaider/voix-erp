@@ -551,6 +551,24 @@ test('inventory and requisition reads gate roles and minimize cost and approval 
   assert.equal(accountingCashRequest.amount, 123456.75, 'approval roles can see amounts needed for review');
 });
 
+test('procurement retains its committed stock and expense when broadcasting fails', async () => {
+  failLiveUpdates = true;
+  try {
+    const response = await api('/api/inventory', {
+      authToken: tokens.accounting, method: 'POST',
+      body: { item_name: 'Synthetic Broadcast Procurement', category: 'Accessories', qty: 3, unit_cost: '12.34' }
+    });
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    assert.match(body.warnings[0], /saved.*live updates/i);
+    assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(body.id).qty, 3);
+    const ledger = db.prepare('SELECT gross_amount, net_amount FROM accounting_ledger WHERE reference_id = ?').all(body.id);
+    assert.deepEqual(ledger, [{ gross_amount: 37.02, net_amount: 37.02 }]);
+  } finally {
+    failLiveUpdates = false;
+  }
+});
+
 test('a committed stock count returns success when the live update fails', async () => {
   db.prepare('INSERT INTO inventory (id, item_name, category, qty, unit_cost, min_alert_qty) VALUES (?, ?, ?, ?, ?, ?)')
     .run('INV-COUNT-NOTIFY', 'Synthetic Count Notify', 'Other', 7, 1, 0);

@@ -20,6 +20,8 @@ export default function Inventory() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAddingItem, setIsAddingItem] = useState(false);
   const addItemRequestRef = useRef(false);
+  const procurementUnknownRef = useRef(false);
+  const [procurementUnknown, setProcurementUnknown] = useState(false);
   const [adjustingItem, setAdjustingItem] = useState(null);
   const [adjustmentData, setAdjustmentData] = useState({ counted_qty: '', reason: '' });
   const [isAdjusting, setIsAdjusting] = useState(false);
@@ -78,26 +80,41 @@ export default function Inventory() {
 
   const handleAddItem = async (e) => {
     e.preventDefault();
-    if (addItemRequestRef.current) return;
+    if (addItemRequestRef.current || procurementUnknownRef.current) return;
     addItemRequestRef.current = true;
     setIsAddingItem(true);
     setErrorMessage('');
     try {
-      const response = await authFetch('/api/inventory', { method: 'POST', body: JSON.stringify(formData) });
-      await readResponse(response, 'Inventory stock could not be added.');
-      addItemRequestRef.current = false;
-      setIsAddingItem(false);
+      const { response, body } = await authFetch('/api/inventory', {
+        method: 'POST', body: JSON.stringify(formData),
+        consumeResponse: async (response) => ({ response, body: await response.json() })
+      });
+      if (!response.ok) {
+        const error = new Error(body?.message || 'Inventory stock could not be added.');
+        error.definiteRejection = response.status >= 400 && response.status < 500 && response.status !== 408;
+        throw error;
+      }
+      if (typeof body?.id !== 'string' || !body.id.trim()) throw new Error('Invalid procurement response');
       setIsModalOpen(false);
       setFormData(blankInventoryForm());
+      const warnings = Array.isArray(body.warnings) ? body.warnings : [];
+      for (const warning of warnings) notify(warning, { type: 'error' });
       try {
         await refreshSystemData();
-        notify('Inventory stock added and expense recorded.', { type: 'success' });
-      } catch (refreshError) {
-        const detail = refreshError.message ? `: ${refreshError.message}` : '';
-        notify(`Stock and expense were saved, but inventory could not be refreshed${detail}.`, { type: 'error' });
+        if (!warnings.length) notify('Inventory stock added and expense recorded.', { type: 'success' });
+      } catch {
+        notify('Stock and expense were saved, but inventory could not be refreshed. Refresh before posting another item.', { type: 'error' });
       }
     } catch (error) {
-      setErrorMessage(error.message || 'Inventory stock could not be added.');
+      if (error.definiteRejection) {
+        setErrorMessage(error.message);
+      } else {
+        // The server may have committed before a timeout or malformed response.
+        // Keep the draft visible and block retries until the operator checks it.
+        procurementUnknownRef.current = true;
+        setProcurementUnknown(true);
+        setErrorMessage('Procurement status is unknown. Check inventory and the expense ledger before posting this item again.');
+      }
     } finally {
       addItemRequestRef.current = false;
       setIsAddingItem(false);
@@ -111,7 +128,7 @@ export default function Inventory() {
   };
 
   const cancelProcurement = () => {
-    if (isAddingItem) return;
+    if (addItemRequestRef.current || procurementUnknownRef.current) return;
     setFormData(blankInventoryForm());
     setErrorMessage('');
     setIsModalOpen(false);
@@ -320,20 +337,21 @@ export default function Inventory() {
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[11px] font-bold leading-tight text-amber-900 sm:text-xs">The total procurement value will be posted automatically to the Accounting Expense Ledger.</p>
             <form onSubmit={handleAddItem} aria-busy={isAddingItem} className="space-y-4">
-              <div><label htmlFor="inventory-new-item-name" className="text-[10px] font-bold text-slate-900 block mb-1">Item Name</label><input id="inventory-new-item-name" type="text" required placeholder="Item Name" value={formData.item_name} disabled={isAddingItem} onChange={e => setFormData((current) => ({ ...current, item_name: e.target.value }))} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 disabled:opacity-60" /></div>
-              <div><label htmlFor="inventory-new-item-category" className="text-[10px] font-bold text-slate-900 block mb-1">Category</label><select id="inventory-new-item-category" value={formData.category} disabled={isAddingItem} onChange={e => setFormData((current) => ({ ...current, category: e.target.value }))} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold disabled:opacity-60"><option>Active Equipment</option><option>Passive Fiber</option><option>Drop Cable</option><option>Accessories</option></select></div>
+              <div><label htmlFor="inventory-new-item-name" className="text-[10px] font-bold text-slate-900 block mb-1">Item Name</label><input id="inventory-new-item-name" type="text" required placeholder="Item Name" value={formData.item_name} disabled={isAddingItem || procurementUnknown} onChange={e => setFormData((current) => ({ ...current, item_name: e.target.value }))} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 disabled:opacity-60" /></div>
+              <div><label htmlFor="inventory-new-item-category" className="text-[10px] font-bold text-slate-900 block mb-1">Category</label><select id="inventory-new-item-category" value={formData.category} disabled={isAddingItem || procurementUnknown} onChange={e => setFormData((current) => ({ ...current, category: e.target.value }))} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold disabled:opacity-60"><option>Active Equipment</option><option>Passive Fiber</option><option>Drop Cable</option><option>Accessories</option></select></div>
               <div className="grid grid-cols-2 gap-3">
-                <div><label htmlFor="inventory-new-item-quantity" className="text-[10px] font-bold text-slate-900 block mb-1">Quantity</label><input id="inventory-new-item-quantity" type="number" min="1" step="1" required placeholder="Qty" value={formData.qty} disabled={isAddingItem} onChange={e => setFormData((current) => ({ ...current, qty: e.target.value }))} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono font-bold disabled:opacity-60" /></div>
-                <div><label htmlFor="inventory-new-item-unit-cost" className="text-[10px] font-bold text-slate-900 block mb-1">Cost/Unit (₦)</label><input id="inventory-new-item-unit-cost" type="number" min="0.01" step="0.01" required placeholder="Cost/Unit (₦)" value={formData.unit_cost} disabled={isAddingItem} onChange={e => setFormData((current) => ({ ...current, unit_cost: e.target.value }))} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono font-bold disabled:opacity-60" /></div>
+                <div><label htmlFor="inventory-new-item-quantity" className="text-[10px] font-bold text-slate-900 block mb-1">Quantity</label><input id="inventory-new-item-quantity" type="number" min="1" step="1" required placeholder="Qty" value={formData.qty} disabled={isAddingItem || procurementUnknown} onChange={e => setFormData((current) => ({ ...current, qty: e.target.value }))} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono font-bold disabled:opacity-60" /></div>
+                <div><label htmlFor="inventory-new-item-unit-cost" className="text-[10px] font-bold text-slate-900 block mb-1">Cost/Unit (₦)</label><input id="inventory-new-item-unit-cost" type="number" min="0.01" step="0.01" required placeholder="Cost/Unit (₦)" value={formData.unit_cost} disabled={isAddingItem || procurementUnknown} onChange={e => setFormData((current) => ({ ...current, unit_cost: e.target.value }))} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono font-bold disabled:opacity-60" /></div>
               </div>
               <p role="status" aria-live="polite" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900">
                 {estimatedProcurementTotal === null
                   ? 'Enter a supported whole quantity and unit cost (up to two decimal places) to preview the total.'
                   : `Total expense to post: ₦${estimatedProcurementTotal.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
               </p>
+              {procurementUnknown && <button type="button" onClick={() => { procurementUnknownRef.current = false; setProcurementUnknown(false); setFormData(blankInventoryForm()); setErrorMessage(''); setIsModalOpen(false); }} className="min-h-11 w-full rounded-lg border border-amber-700 px-4 py-2 text-sm font-bold text-amber-900">I checked inventory and the expense ledger; close</button>}
               <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
-                <button type="button" onClick={cancelProcurement} disabled={isAddingItem} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-sm w-full sm:w-auto transition shadow-sm disabled:cursor-wait disabled:opacity-60">Cancel</button>
-                <button type="submit" disabled={isAddingItem} className="inline-flex items-center justify-center px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition disabled:cursor-wait disabled:opacity-60">
+                <button type="button" onClick={cancelProcurement} disabled={isAddingItem || procurementUnknown} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-sm w-full sm:w-auto transition shadow-sm disabled:cursor-wait disabled:opacity-60">Cancel</button>
+                <button type="submit" disabled={isAddingItem || procurementUnknown} className="inline-flex items-center justify-center px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition disabled:cursor-wait disabled:opacity-60">
                   {isAddingItem && <LoaderCircle aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" />}
                   {isAddingItem ? 'Adding stock…' : 'Add & Post Expense'}
                 </button>
