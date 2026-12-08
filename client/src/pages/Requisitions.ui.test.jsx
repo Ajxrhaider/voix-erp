@@ -30,6 +30,11 @@ function renderRequisitions(roles, amount, materialsList = '[]', type = 'Cash', 
     ...overrides
   };
 
+  const fetchResponse = contextValue.authFetch;
+  contextValue.authFetch = async (route, options) => {
+    const response = await fetchResponse(route, options);
+    return options?.consumeResponse ? options.consumeResponse(response) : response;
+  };
   render(
     <FeedbackProvider>
       <AppContext.Provider value={contextValue}>
@@ -119,6 +124,49 @@ describe('requisition amount projection', () => {
     resolveRequest({ ok: true, status: 201, json: async () => ({ id: 'REQ-UI-CASH' }) });
     await waitFor(() => expect(refreshSystemData).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Submit Requisition' })).toBeNull());
+  });
+
+  it.each([
+    ['network interruption', async () => { throw new Error('offline'); }],
+    ['server error', async () => ({ ok: false, status: 500, json: async () => ({ message: 'server error' }) })],
+    ['malformed response', async () => ({ ok: true, status: 201, json: async () => ({}) })]
+  ])('requires review before retry after %s', async (_label, request) => {
+    const authFetch = vi.fn(request);
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
+    const dialog = screen.getByRole('dialog', { name: 'Submit Requisition' });
+    fireEvent.change(screen.getByPlaceholderText('Detailed justification...'), { target: { value: 'Synthetic repair' } });
+    fireEvent.change(screen.getByLabelText('Amount Requested'), { target: { value: '10.00' } });
+    const form = screen.getByRole('button', { name: 'Submit Request' }).closest('form');
+    fireEvent.submit(form);
+    expect(await screen.findByText(/Requisition status is unknown/)).toBeTruthy();
+    expect(dialog.querySelector('fieldset').disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'I checked the requisition list; close' }));
+    expect(screen.queryByRole('dialog', { name: 'Submit Requisition' })).toBeNull();
+  });
+
+  it('allows correction after a definite rejection', async () => {
+    const authFetch = vi.fn(async () => ({ ok: false, status: 400, json: async () => ({ message: 'Invalid request.' }) }));
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
+    fireEvent.change(screen.getByLabelText('Amount Requested'), { target: { value: '10' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit Request' }).closest('form'));
+    expect(await screen.findByText('Invalid request.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Submit Request' }).disabled).toBe(false);
+  });
+
+  it('shows committed warnings and refresh failure without suggesting resubmission', async () => {
+    const authFetch = vi.fn(async () => ({ ok: true, status: 201, json: async () => ({ id: 'REQ-UI-WARNING', warnings: ['Live updates failed after saving.'] }) }));
+    const refreshSystemData = vi.fn(async () => { throw new Error('offline'); });
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', { authFetch, refreshSystemData });
+    fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
+    fireEvent.change(screen.getByLabelText('Amount Requested'), { target: { value: '10' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit Request' }).closest('form'));
+    expect(await screen.findByText('Live updates failed after saving.')).toBeTruthy();
+    expect(screen.getByText(/requisition was saved, but the list could not be refreshed/i)).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Submit Requisition' })).toBeNull();
   });
 
   it('filters pending requests by approval stage and keeps the export scoped to the filtered list', () => {

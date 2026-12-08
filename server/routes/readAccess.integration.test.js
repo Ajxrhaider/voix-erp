@@ -570,6 +570,23 @@ test('developer changelog requires an authorized admin role and returns private 
   }
 });
 
+test('a saved requisition returns a warning rather than a failure when broadcasting fails', async () => {
+  failLiveUpdates = true;
+  try {
+    const response = await api('/api/inventory/requisitions', {
+      authToken: requesterToken, method: 'POST',
+      body: { type: 'Cash', purpose: 'Synthetic communication failure', amount: '12.34' }
+    });
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    assert.match(body.warnings[0], /saved.*live updates/i);
+    const request = db.prepare('SELECT purpose, amount, approval_stage FROM requisitions WHERE id = ?').get(body.id);
+    assert.deepEqual(request, { purpose: 'Synthetic communication failure', amount: 12.34, approval_stage: 'Pending Accounting' });
+  } finally {
+    failLiveUpdates = false;
+  }
+});
+
 test('procurement retains its committed stock and expense when broadcasting fails', async () => {
   failLiveUpdates = true;
   try {

@@ -714,6 +714,21 @@ async function main() {
 
     await primaryNavigation.getByRole('link', { name: 'Requisitions', exact: true }).click();
     await page.getByRole('heading', { name: 'Requisitions Pipeline' }).waitFor();
+    // Keep the request form readable on phones and desktops before continuing
+    // with the linked material approval flow below.
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1365, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await page.getByRole('button', { name: 'New Request', exact: true }).click();
+      const requestDialog = page.getByRole('dialog', { name: 'Submit Requisition' });
+      await requestDialog.getByLabel('Amount Requested').fill('12.34');
+      await requestDialog.getByText(/Cash request: ₦12.34/).waitFor();
+      const bounds = await requestDialog.evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, width: window.innerWidth };
+      });
+      assert.ok(bounds.left >= -1 && bounds.right <= bounds.width + 1, `Requisition dialog should fit viewport: ${JSON.stringify(bounds)}`);
+      await requestDialog.getByRole('button', { name: 'Cancel' }).click();
+    }
     const requisitionCard = page.getByText(fiberRequisitionPurpose, { exact: true }).locator('xpath=../../..');
     await requisitionCard.getByRole('button', { name: 'Sign & Approve', exact: true }).waitFor({ state: 'visible' });
     for (let approvalStep = 0; approvalStep < 3; approvalStep += 1) {

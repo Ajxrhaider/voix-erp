@@ -318,8 +318,16 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
     });
 
     const id = createRequest();
-    emitChange(req);
-    res.status(201).json({ id });
+    // This transaction is committed. Notification failure must not invite a
+    // duplicate requisition by presenting the saved request as a failure.
+    const warnings = [];
+    try {
+      emitChange(req);
+    } catch (error) {
+      logServerError('requisition_creation_notification_failed', error, req);
+      warnings.push('The requisition was saved, but live updates could not be sent to other sessions.');
+    }
+    res.status(201).json({ id, ...(warnings.length ? { warnings } : {}) });
   } catch (error) {
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The requisition could not be saved because a linked record is invalid.' });

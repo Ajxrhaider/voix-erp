@@ -26,6 +26,8 @@ export default function Requisitions() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
   const createRequestPendingRef = useRef(false);
+  const createOutcomeUnknownRef = useRef(false);
+  const [createOutcomeUnknown, setCreateOutcomeUnknown] = useState(false);
   const [formData, setFormData] = useState({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' });
   const [selectedItem, setSelectedItem] = useState('');
   const [selectedQty, setSelectedQty] = useState('');
@@ -61,7 +63,7 @@ export default function Requisitions() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    if (createRequestPendingRef.current) return;
+    if (createRequestPendingRef.current || createOutcomeUnknownRef.current) return;
     if (formData.type === 'Cash' && cashAmountMinorUnits === null) {
       setErrorMessage('Enter a positive cash amount with no more than two decimal places.');
       return;
@@ -70,21 +72,38 @@ export default function Requisitions() {
     setIsSubmittingRequest(true);
     setErrorMessage('');
     try {
-      const response = await authFetch('/api/inventory/requisitions', { method: 'POST', body: JSON.stringify(formData) });
-      await readResponse(response, 'Requisition could not be submitted.');
+      const { response, body } = await authFetch('/api/inventory/requisitions', {
+        method: 'POST', body: JSON.stringify(formData),
+        consumeResponse: async (response) => ({ response, body: await response.json() })
+      });
+      if (!response.ok) {
+        const error = new Error(body?.message || 'Requisition could not be submitted.');
+        error.definiteRejection = response.status >= 400 && response.status < 500 && response.status !== 408;
+        throw error;
+      }
+      if (typeof body?.id !== 'string' || !body.id.trim()) throw new Error('Invalid requisition response');
       setIsModalOpen(false);
       setFormData({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' });
       setSelectedItem('');
       setSelectedQty('');
-      notify('Requisition submitted for approval.', { type: 'success' });
+      const warnings = Array.isArray(body.warnings) ? body.warnings : [];
+      for (const warning of warnings) notify(warning, { type: 'error' });
+      if (!warnings.length) notify('Requisition submitted for approval.', { type: 'success' });
       try {
         await refreshSystemData();
-      } catch (refreshError) {
-        const detail = refreshError.message ? `: ${refreshError.message}` : '';
-        notify(`The requisition was saved, but the list could not be refreshed${detail}.`, { type: 'error' });
+      } catch {
+        notify('The requisition was saved, but the list could not be refreshed. Refresh before submitting again.', { type: 'error' });
       }
     } catch (error) {
-      setErrorMessage(error.message || 'Requisition could not be submitted.');
+      if (error.definiteRejection) {
+        setErrorMessage(error.message);
+      } else {
+        // An interrupted response may follow a successful commit. Keep the
+        // draft and block retry until the requester checks the current list.
+        createOutcomeUnknownRef.current = true;
+        setCreateOutcomeUnknown(true);
+        setErrorMessage('Requisition status is unknown. Check the requisition list before submitting this request again.');
+      }
     } finally {
       createRequestPendingRef.current = false;
       setIsSubmittingRequest(false);
@@ -236,7 +255,7 @@ export default function Requisitions() {
         <button onClick={() => { setErrorMessage(''); setFormData({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' }); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> New Request</button>
       }
     >
-      {errorMessage && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
+      {errorMessage && !isModalOpen && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
       <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
         {filteredReqs.map(req => (
           <div key={req.id} className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm w-full overflow-hidden flex flex-col justify-between hover:shadow-md transition">
@@ -284,11 +303,11 @@ export default function Requisitions() {
 
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
-            <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Submit Requisition</h3>
+          <div role="dialog" aria-modal="true" aria-labelledby="requisition-dialog-title" aria-busy={isSubmittingRequest} className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+            <h3 id="requisition-dialog-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Submit Requisition</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCreate} aria-busy={isSubmittingRequest}>
-              <fieldset disabled={isSubmittingRequest} className="min-w-0 space-y-4 border-0 p-0">
+              <fieldset disabled={isSubmittingRequest || createOutcomeUnknown} className="min-w-0 space-y-4 border-0 p-0">
               <div>
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Requisition Type</label>
                 <select aria-label="Requisition Type" value={formData.type} onChange={e => setFormData({...formData, type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
@@ -360,6 +379,7 @@ export default function Requisitions() {
                 <button type="submit" disabled={isSubmittingRequest} className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition disabled:cursor-wait disabled:opacity-60">{isSubmittingRequest ? 'Submitting…' : 'Submit Request'}</button>
               </div>
               </fieldset>
+              {createOutcomeUnknown && <button type="button" onClick={() => { createOutcomeUnknownRef.current = false; setCreateOutcomeUnknown(false); setErrorMessage(''); setIsModalOpen(false); }} className="mt-4 min-h-11 w-full rounded-lg border border-amber-700 px-4 py-2 text-sm font-bold text-amber-900">I checked the requisition list; close</button>}
             </form>
           </div>
         </div>
