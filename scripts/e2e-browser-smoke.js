@@ -493,6 +493,7 @@ async function main() {
 
     await primaryNavigation.getByRole('link', { name: 'Customer Service', exact: true }).click();
     await page.getByRole('heading', { name: 'Customer Service & Queries' }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Log New Query', exact: true }).click();
     const createQueryForm = page.getByRole('heading', { name: 'Log Customer Query' }).locator('xpath=..');
     await createQueryForm.getByPlaceholder('Customer Name').fill(crmCustomerName);
@@ -502,6 +503,7 @@ async function main() {
     await createQueryForm.getByPlaceholder('Detailed Issue Description').fill(ticketDescription);
     await createQueryForm.getByRole('button', { name: 'Log Query', exact: true }).click();
     await page.getByText(ticketDescription, { exact: true }).waitFor({ timeout: 15000 });
+    await page.setViewportSize({ width: 1365, height: 900 });
 
     const ticketCard = page.getByText(ticketDescription, { exact: true }).locator('xpath=../..');
     await ticketCard.getByRole('button', { name: 'Close Query', exact: true }).click();

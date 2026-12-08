@@ -1,13 +1,13 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AppContext } from '../context/AppContext.jsx';
 import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import CustomerService from './CustomerService.jsx';
 
 afterEach(() => cleanup());
 
-function renderCustomerService(roles, tickets = [], reports = [], authFetchOverride = null) {
+function renderCustomerService(roles, tickets = [], reports = [], authFetchOverride = null, refreshOverride = null) {
   const roleSet = roles;
   const authFetch = authFetchOverride || vi.fn(async (pathname) => ({
     ok: true,
@@ -17,8 +17,11 @@ function renderCustomerService(roles, tickets = [], reports = [], authFetchOverr
   const contextValue = {
     tickets,
     customers: [],
-    authFetch,
-    refreshSystemData: vi.fn(),
+    authFetch: async (route, options) => {
+      const response = options === undefined ? await authFetch(route) : await authFetch(route, options);
+      return options?.consumeResponse ? options.consumeResponse(response) : response;
+    },
+    refreshSystemData: refreshOverride || vi.fn(),
     user: { id: 'EMP-UI-CS', fullname: 'Synthetic Support User', roles },
     hasRole: (allowedRoles = []) => roleSet.some((role) => [
       ...allowedRoles, 'Management', 'GM', 'Dev'
@@ -175,5 +178,61 @@ describe('new query matching guidance', () => {
     expect(screen.getByLabelText('Customer Name (Optional)')).toBeTruthy();
     expect(screen.getByLabelText('Customer IP Number')).toBeTruthy();
     expect(screen.getByText(/If they are ambiguous or conflict/)).toBeTruthy();
+  });
+});
+
+describe('new query save safety', () => {
+  function openForm() {
+    fireEvent.click(screen.getByRole('button', { name: /Log New Query/i }));
+    return screen.getByRole('dialog', { name: 'Log Customer Query' });
+  }
+
+  it('blocks concurrent submissions and reports a saved query even when refresh fails', async () => {
+    let resolveSave;
+    const authFetch = vi.fn((path) => path === '/api/tickets'
+      ? new Promise((resolve) => { resolveSave = resolve; })
+      : Promise.resolve({ ok: true, json: async () => [] }));
+    renderCustomerService(['Customer Service'], [], [], authFetch, vi.fn().mockRejectedValue(new Error('offline')));
+    const dialog = openForm();
+    const form = dialog.querySelector('form');
+    fireEvent.submit(form);
+    expect(dialog.getAttribute('aria-busy')).toBe('true');
+    expect(within(dialog).getByRole('button', { name: 'Saving…' }).disabled).toBe(true);
+    expect(form.querySelector('fieldset').disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(authFetch.mock.calls.filter(([path]) => path === '/api/tickets')).toHaveLength(1);
+    await act(async () => resolveSave({ ok: true, status: 201, json: async () => ({ id: 'TKT-SYNTHETIC', warnings: ['No reporting customer profile was linked.'] }) }));
+    expect(screen.queryByRole('dialog', { name: 'Log Customer Query' })).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('No reporting customer profile was linked.');
+    expect(screen.getByRole('alert').textContent).toContain('query was saved, but the list could not be refreshed');
+  });
+
+  it('does not silently retry an uncertain save and allows an explicit retry only after checking', async () => {
+    const authFetch = vi.fn(async (path) => {
+      if (path === '/api/tickets') throw new Error('offline');
+      return { ok: true, json: async () => [] };
+    });
+    renderCustomerService(['Customer Service'], [], [], authFetch);
+    const dialog = openForm();
+    fireEvent.submit(dialog.querySelector('form'));
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toContain('Save status is unknown'));
+    expect(within(dialog).getByRole('button', { name: 'Log Query' }).disabled).toBe(true);
+    fireEvent.submit(dialog.querySelector('form'));
+    expect(authFetch.mock.calls.filter(([path]) => path === '/api/tickets')).toHaveLength(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'I checked the list; allow retry' }));
+    expect(within(dialog).getByRole('button', { name: 'Log Query' }).disabled).toBe(false);
+  });
+
+  it('preserves the form and exposes a definite validation rejection', async () => {
+    const authFetch = vi.fn(async (path) => path === '/api/tickets'
+      ? { ok: false, status: 400, json: async () => ({ message: 'Synthetic validation rejection' }) }
+      : { ok: true, json: async () => [] });
+    renderCustomerService(['Customer Service'], [], [], authFetch);
+    const dialog = openForm();
+    fireEvent.change(within(dialog).getByLabelText('Customer Name (Optional)'), { target: { value: 'Synthetic name' } });
+    fireEvent.submit(dialog.querySelector('form'));
+    expect(await within(dialog).findByText('Synthetic validation rejection')).toBeTruthy();
+    expect(within(dialog).getByLabelText('Customer Name (Optional)').value).toBe('Synthetic name');
+    expect(within(dialog).getByRole('button', { name: 'Log Query' }).disabled).toBe(false);
   });
 });

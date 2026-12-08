@@ -514,3 +514,16 @@ test('learned grouping model runs locally without Ollama and only produces revie
   assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get('ZZ-LEARN-TARGET').group_id, null);
   assert.equal((await api('/api/crm/customers/customer-groups/suggestions', { method: 'POST', body: { method: 'learned' }, authToken: viewerToken })).status, 403);
 });
+
+test('ticket creation reports committed saves if notification delivery fails', async () => {
+  const response = await fetch(`${baseUrl}/api/tickets`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json', 'x-test-emit-failure': 'yes' },
+    body: JSON.stringify({ customer_name: 'Synthetic unidentified reporter', title: 'Synthetic notification failure ticket', category: 'General inquiry' })
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.match(body.warnings.join(' '), /No reporting customer profile was linked/);
+  assert.match(body.warnings.join(' '), /saved.*live updates/);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM tickets WHERE id = ?').get(body.id).count, 1);
+});

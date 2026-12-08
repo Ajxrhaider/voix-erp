@@ -1,4 +1,4 @@
-import React, { useState, useContext, useEffect, useMemo } from 'react';
+import React, { useState, useContext, useEffect, useMemo, useRef } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import CustomerGroupScopeSelect from '../components/CRM/CustomerGroupScopeSelect';
@@ -35,6 +35,9 @@ export default function CustomerService() {
   const { confirm, notify } = useFeedback();
   const [activeTab, setActiveTab] = useState('queries');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [ticketSaving, setTicketSaving] = useState(false);
+  const [ticketOutcomeUnknown, setTicketOutcomeUnknown] = useState(false);
+  const ticketSavePending = useRef(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [closingTicket, setClosingTicket] = useState(null);
   const [activityTicket, setActivityTicket] = useState(null);
@@ -130,21 +133,45 @@ export default function CustomerService() {
 
   const handleCreateTicket = async (e) => {
     e.preventDefault();
+    if (ticketSavePending.current || ticketOutcomeUnknown) return;
+    ticketSavePending.current = true;
+    setTicketSaving(true);
     setErrorMessage('');
     try {
-      const response = await authFetch('/api/tickets', {
+      const { response, body } = await authFetch('/api/tickets', {
         method: 'POST',
         body: JSON.stringify({
           ...formData,
           outage_start_at: formData.is_full_outage ? localDateTimeToIso(formData.outage_start_at) : null
-        })
+        }),
+        consumeResponse: async (response) => ({ response, body: await response.json() })
       });
-      await readResponse(response, 'The customer query could not be created.');
+      if (!response.ok) {
+        if (response.status >= 400 && response.status < 500 && response.status !== 408) {
+          setErrorMessage(body.message || 'The customer query was rejected.');
+        } else {
+          setTicketOutcomeUnknown(true);
+          setErrorMessage('Save status is unknown. Check the query list before retrying to avoid a duplicate.');
+        }
+        return;
+      }
+      if (typeof body?.id !== 'string' || !body.id.trim()) throw new Error('Invalid response');
       setIsModalOpen(false);
       setFormData(blankTicketForm());
-      await refreshSystemData();
-    } catch (error) {
-      setErrorMessage(error.message || 'The customer query could not be created.');
+      const warnings = Array.isArray(body.warnings) ? body.warnings.filter((warning) => typeof warning === 'string') : [];
+      try {
+        await refreshSystemData();
+      } catch {
+        warnings.push('The query was saved, but the list could not be refreshed. Refresh before trying again.');
+      }
+      if (warnings.length) setErrorMessage(warnings.join(' '));
+      else notify(`Query ${body.id} saved.`, { type: 'success' });
+    } catch {
+      setTicketOutcomeUnknown(true);
+      setErrorMessage('Save status is unknown. Check the query list before retrying to avoid a duplicate.');
+    } finally {
+      ticketSavePending.current = false;
+      setTicketSaving(false);
     }
   };
 
@@ -361,12 +388,12 @@ export default function CustomerService() {
         activeTab === 'queries' && hasRole(['NOC', 'Customer Service', 'Management', 'Dev']) && (
           <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
             <button onClick={() => setIsPaymentModalOpen(true)} className="bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><CreditCard className="w-4 h-4"/> Record Subscription Payment</button>
-            <button onClick={() => { setFormData(blankTicketForm()); setIsModalOpen(true); }} className="bg-emerald-500 hover:bg-emerald-400 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Log New Query</button>
+            <button onClick={() => { setFormData(blankTicketForm()); setErrorMessage(''); setTicketOutcomeUnknown(false); setIsModalOpen(true); }} className="bg-emerald-500 hover:bg-emerald-400 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Log New Query</button>
           </div>
         )
       }
     >
-      {errorMessage && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
+      {errorMessage && !isModalOpen && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
       {/* TAB: ACTIVE QUERIES */}
       {activeTab === 'queries' && (
         <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
@@ -706,10 +733,11 @@ export default function CustomerService() {
       {/* NEW QUERY MODAL */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-labelledby="new-query-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-3xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-busy={ticketSaving} aria-labelledby="new-query-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-3xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="new-query-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Log Customer Query</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCreateTicket} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+              <fieldset disabled={ticketSaving} className="contents">
               <p className="sm:col-span-2 md:col-span-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">Customer name and IP are used to match an existing profile. If they are ambiguous or conflict, the query is not automatically linked to a reporting customer. Selected impact groups can still link their affected customers.</p>
               <div className="sm:col-span-2"><label htmlFor="new-query-customer-name" className="text-[10px] font-bold block mb-1 text-slate-900">Customer Name (Optional)</label><input id="new-query-customer-name" type="text" placeholder="Customer Name" onChange={e => setFormData({...formData, customer_name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Date Received</label><input type="date" required value={formData.date_received} onChange={e => setFormData({...formData, date_received: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
@@ -740,8 +768,10 @@ export default function CustomerService() {
               
               <div className="sm:col-span-2 md:col-span-4 flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
-                <button type="submit" className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition">Log Query</button>
+                {ticketOutcomeUnknown && <button type="button" onClick={() => { setTicketOutcomeUnknown(false); setErrorMessage(''); }} className="px-4 py-2.5 rounded-lg border border-amber-600 text-amber-900 font-bold text-sm w-full sm:w-auto">I checked the list; allow retry</button>}
+                <button type="submit" disabled={ticketSaving || ticketOutcomeUnknown} className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition disabled:opacity-50">{ticketSaving ? 'Saving…' : 'Log Query'}</button>
               </div>
+              </fieldset>
             </form>
           </div>
         </div>
