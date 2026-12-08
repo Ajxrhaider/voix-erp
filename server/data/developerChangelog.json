@@ -1,5 +1,19 @@
 [
   {
+    "id": "requisition-outcome-safety",
+    "title": "Protect requisition creation outcomes",
+    "kind": "Fix",
+    "mergedAt": null,
+    "summary": "Distinguishes saved requests from live-update and refresh failures, and prompts for review after an uncertain response; the prompt is not server-side idempotency."
+  },
+  {
+    "id": "dependency-compatible-updates",
+    "title": "Update compatible runtime and development dependencies",
+    "kind": "Upgrade",
+    "mergedAt": null,
+    "summary": "Updates selected same-major releases for routing, charts, PDF tables, email and CSS tooling; larger framework migrations remain separately reviewable."
+  },
+  {
     "id": "admin-developer-changelog",
     "title": "Developer changelog in IT Admin",
     "kind": "Feature",
