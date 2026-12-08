@@ -14,6 +14,7 @@ process.env.JWT_SECRET = 'voix_test_read_access_secret';
 
 const { default: db } = await import('../db.js');
 const { default: inventoryRoutes } = await import('./inventory.js');
+const { default: developerChangelogRoutes } = await import('./developerChangelog.js');
 const { default: teamRoutes } = await import('./teams.js');
 const { default: ticketRoutes } = await import('./tickets.js');
 
@@ -25,6 +26,7 @@ app.use((req, _res, next) => {
   next();
 });
 app.use('/api/inventory', inventoryRoutes);
+app.use('/api/admin/developer-changelog', developerChangelogRoutes);
 app.use('/api/teams', teamRoutes);
 app.use('/api/tickets', ticketRoutes);
 
@@ -549,6 +551,23 @@ test('inventory and requisition reads gate roles and minimize cost and approval 
   const accountingRequisitionsResponse = await api('/api/inventory/requisitions', { authToken: tokens.accounting });
   const accountingCashRequest = (await accountingRequisitionsResponse.json()).find((requisition) => requisition.id === 'REQ-READ-CASH');
   assert.equal(accountingCashRequest.amount, 123456.75, 'approval roles can see amounts needed for review');
+});
+
+test('developer changelog requires an authorized admin role and returns private build records', async () => {
+  const anonymous = await api('/api/admin/developer-changelog');
+  assert.equal(anonymous.status, 401);
+  for (const authToken of [tokens.sales, tokens.inventory, tokens.accounting]) {
+    const denied = await api('/api/admin/developer-changelog', { authToken });
+    assert.equal(denied.status, 403);
+  }
+  for (const authToken of [tokens.admin, tokens.management]) {
+    const response = await api('/api/admin/developer-changelog', { authToken });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control'), /no-store/);
+    const { entries } = await response.json();
+    assert.ok(entries.some((entry) => entry.id === 'admin-developer-changelog'));
+    assert.ok(entries.some((entry) => entry.pullRequest === 84));
+  }
 });
 
 test('procurement retains its committed stock and expense when broadcasting fails', async () => {

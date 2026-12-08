@@ -1,0 +1,597 @@
+[
+  {
+    "id": "admin-developer-changelog",
+    "title": "Developer changelog in IT Admin",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "Adds a searchable, role-restricted record of selected project changes and links to historical pull requests. Future entries require developer maintenance."
+  },
+  {
+    "id": "pr-84",
+    "title": "Make inventory procurement outcomes safer",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-08T15:53:48Z",
+    "pullRequest": 84
+  },
+  {
+    "id": "pr-83",
+    "title": "Make inventory stock count outcomes safer",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-08T15:37:59Z",
+    "pullRequest": 83
+  },
+  {
+    "id": "pr-82",
+    "title": "Protect CSV imports from spreadsheet error values",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-08T15:22:05Z",
+    "pullRequest": 82
+  },
+  {
+    "id": "pr-81",
+    "title": "Protect imports from unavailable spreadsheet formula results",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-08T14:12:01Z",
+    "pullRequest": 81
+  },
+  {
+    "id": "pr-80",
+    "title": "Prevent payments to ambiguous customer profiles",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-08T13:43:06Z",
+    "pullRequest": 80
+  },
+  {
+    "id": "pr-79",
+    "title": "Protect subscription payment outcomes",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-08T13:22:34Z",
+    "pullRequest": 79
+  },
+  {
+    "id": "pr-78",
+    "title": "Require confirmation before legacy imports",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-08T10:13:44Z",
+    "pullRequest": 78
+  },
+  {
+    "id": "pr-77",
+    "title": "Make customer query creation safer",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-08T09:58:45Z",
+    "pullRequest": 77
+  },
+  {
+    "id": "pr-76",
+    "title": "Add no-setup local grouping learning model",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-08T09:48:12Z",
+    "pullRequest": 76
+  },
+  {
+    "id": "pr-75",
+    "title": "Fix ambiguous customer query matching",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-08T09:34:17Z",
+    "pullRequest": 75
+  },
+  {
+    "id": "pr-74",
+    "title": "Safeguard customer profile history matching",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T16:48:30Z",
+    "pullRequest": 74
+  },
+  {
+    "id": "pr-73",
+    "title": "Keep customer profile dialogs in the viewport",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T16:41:30Z",
+    "pullRequest": 73
+  },
+  {
+    "id": "pr-72",
+    "title": "Protect concurrent customer location updates",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T16:34:39Z",
+    "pullRequest": 72
+  },
+  {
+    "id": "pr-71",
+    "title": "Add in-process customer grouping matcher",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T16:29:22Z",
+    "pullRequest": 71
+  },
+  {
+    "id": "pr-70",
+    "title": "Add composable customer filters and sorting",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T16:23:34Z",
+    "pullRequest": 70
+  },
+  {
+    "id": "pr-69",
+    "title": "Make AI grouping reviews editable and stable",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T16:15:11Z",
+    "pullRequest": 69
+  },
+  {
+    "id": "pr-68",
+    "title": "Add review-first local AI customer grouping",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T16:09:26Z",
+    "pullRequest": 68
+  },
+  {
+    "id": "pr-67",
+    "title": "Make legacy import outcomes reliable",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T15:46:45Z",
+    "pullRequest": 67
+  },
+  {
+    "id": "pr-66",
+    "title": "Guard legacy ledger invoice conflicts",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T13:36:18Z",
+    "pullRequest": 66
+  },
+  {
+    "id": "pr-65",
+    "title": "Protect deployment payment reconciliation",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T13:06:26Z",
+    "pullRequest": 65
+  },
+  {
+    "id": "pr-64",
+    "title": "Flag conflicting and unlinked legacy customer records",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T13:01:29Z",
+    "pullRequest": 64
+  },
+  {
+    "id": "pr-63",
+    "title": "Guard ambiguous customer imports and clarify results",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T12:08:14Z",
+    "pullRequest": 63
+  },
+  {
+    "id": "pr-62",
+    "title": "Protect customer imports from duplicate headers and mismatched IDs",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T11:02:35Z",
+    "pullRequest": 62
+  },
+  {
+    "id": "pr-61",
+    "title": "Recover from stalled API response bodies",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-07T10:46:36Z",
+    "pullRequest": 61
+  },
+  {
+    "id": "pr-60",
+    "title": "Preserve concurrent login limits and improve ticket detection",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-05T13:24:45Z",
+    "pullRequest": 60
+  },
+  {
+    "id": "pr-59",
+    "title": "Protect session synchronization and active rate limits",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-05T13:01:50Z",
+    "pullRequest": 59
+  },
+  {
+    "id": "pr-58",
+    "title": "Improve readiness checks and recovery",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-05T07:38:08Z",
+    "pullRequest": 58
+  },
+  {
+    "id": "pr-57",
+    "title": "Keep payment alerts accurate and prevent notification races",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-05T05:17:05Z",
+    "pullRequest": 57
+  },
+  {
+    "id": "pr-56",
+    "title": "Harden request handling and improve export feedback",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-05T05:07:34Z",
+    "pullRequest": 56
+  },
+  {
+    "id": "pr-55",
+    "title": "Align customer and accounting dates to Lagos business day",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T23:27:03Z",
+    "pullRequest": 55
+  },
+  {
+    "id": "pr-54",
+    "title": "Align field operations with Lagos business dates",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T23:11:56Z",
+    "pullRequest": 54
+  },
+  {
+    "id": "pr-53",
+    "title": "Prevent duplicate Accounting ledger entries",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T22:52:44Z",
+    "pullRequest": 53
+  },
+  {
+    "id": "pr-52",
+    "title": "Harden manual customer creation and billing data",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T22:17:23Z",
+    "pullRequest": 52
+  },
+  {
+    "id": "pr-51",
+    "title": "Prevent long Voix numbers overlapping CRM customer names",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T21:52:22Z",
+    "pullRequest": 51
+  },
+  {
+    "id": "pr-50",
+    "title": "Harden inventory procurement and business-date handling",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T21:46:20Z",
+    "pullRequest": 50
+  },
+  {
+    "id": "pr-49",
+    "title": "Fix CRM billing layout and strengthen customer workflows",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T21:34:01Z",
+    "pullRequest": 49
+  },
+  {
+    "id": "pr-48",
+    "title": "Validate and preview cash requisitions",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T21:26:19Z",
+    "pullRequest": 48
+  },
+  {
+    "id": "pr-47",
+    "title": "Prevent duplicate requisition approvals",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T21:14:05Z",
+    "pullRequest": 47
+  },
+  {
+    "id": "pr-46",
+    "title": "Preview and validate inventory procurement totals",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T21:06:10Z",
+    "pullRequest": 46
+  },
+  {
+    "id": "pr-45",
+    "title": "Make inventory material issuance retries safe",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T20:49:18Z",
+    "pullRequest": 45
+  },
+  {
+    "id": "pr-44",
+    "title": "Clear canceled staff registration data",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T20:08:35Z",
+    "pullRequest": 44
+  },
+  {
+    "id": "pr-43",
+    "title": "Guard deployment completion actions",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T19:52:28Z",
+    "pullRequest": 43
+  },
+  {
+    "id": "pr-42",
+    "title": "Improve Fiber report archive and data validation",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T19:44:45Z",
+    "pullRequest": 42
+  },
+  {
+    "id": "pr-41",
+    "title": "Add ticket export and validate ticket creation payloads",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T19:36:25Z",
+    "pullRequest": 41
+  },
+  {
+    "id": "pr-40",
+    "title": "Guard ticket closure requests and pending actions",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T18:38:09Z",
+    "pullRequest": 40
+  },
+  {
+    "id": "pr-39",
+    "title": "Harden sales pipeline updates and stage validation",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T16:39:34Z",
+    "pullRequest": 39
+  },
+  {
+    "id": "pr-38",
+    "title": "Harden customer archive downloads and payment references",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T16:16:20Z",
+    "pullRequest": 38
+  },
+  {
+    "id": "pr-37",
+    "title": "Harden receipt downloads and generated customer numbers",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T16:06:11Z",
+    "pullRequest": 37
+  },
+  {
+    "id": "pr-36",
+    "title": "Fix accounting error handling and validate sync rows",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T15:50:25Z",
+    "pullRequest": 36
+  },
+  {
+    "id": "pr-35",
+    "title": "Harden ERP data sync and deployment summary recovery",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T13:53:10Z",
+    "pullRequest": 35
+  },
+  {
+    "id": "pr-34",
+    "title": "Harden deployment customer linking and stock signals",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T13:42:19Z",
+    "pullRequest": 34
+  },
+  {
+    "id": "pr-33",
+    "title": "Add audited inventory stocktake reconciliation",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T13:25:55Z",
+    "pullRequest": 33
+  },
+  {
+    "id": "pr-32",
+    "title": "Improve ticket inbox search and resolution details",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T13:12:52Z",
+    "pullRequest": 32
+  },
+  {
+    "id": "pr-31",
+    "title": "Harden customer profile loading and legacy ticket matching",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T12:45:36Z",
+    "pullRequest": 31
+  },
+  {
+    "id": "pr-30",
+    "title": "Surface safe low-stock warnings in materials requests",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T12:34:21Z",
+    "pullRequest": 30
+  },
+  {
+    "id": "pr-29",
+    "title": "Respect notification visibility in read actions",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T12:24:52Z",
+    "pullRequest": 29
+  },
+  {
+    "id": "pr-28",
+    "title": "Add role-scoped notification center",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T10:46:21Z",
+    "pullRequest": 28
+  },
+  {
+    "id": "pr-27",
+    "title": "Harden notification feeds and payment reminders",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T10:23:55Z",
+    "pullRequest": 27
+  },
+  {
+    "id": "pr-26",
+    "title": "Add secure audit event explorer",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T10:05:29Z",
+    "pullRequest": 26
+  },
+  {
+    "id": "pr-25",
+    "title": "Improve ERP exports and operational filtering",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T09:51:48Z",
+    "pullRequest": 25
+  },
+  {
+    "id": "pr-24",
+    "title": "feat: add ticket activity history and NOC triage",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T09:31:36Z",
+    "pullRequest": 24
+  },
+  {
+    "id": "pr-23",
+    "title": "Add role-scoped global search",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T08:56:23Z",
+    "pullRequest": 23
+  },
+  {
+    "id": "pr-22",
+    "title": "Harden work-order materials reconciliation",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T08:40:34Z",
+    "pullRequest": 22
+  },
+  {
+    "id": "pr-21",
+    "title": "Harden customer subscription payment posting",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T06:50:26Z",
+    "pullRequest": 21
+  },
+  {
+    "id": "pr-20",
+    "title": "Stop page guides stacking across navigation",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T06:41:16Z",
+    "pullRequest": 20
+  },
+  {
+    "id": "pr-19",
+    "title": "Validate and improve account profile updates",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T06:32:21Z",
+    "pullRequest": 19
+  },
+  {
+    "id": "pr-18",
+    "title": "Handle malformed JSON safely across ERP workflows",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T06:12:57Z",
+    "pullRequest": 18
+  },
+  {
+    "id": "pr-17",
+    "title": "Add role-based workspace overviews",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T05:59:16Z",
+    "pullRequest": 17
+  },
+  {
+    "id": "pr-16",
+    "title": "Secure realtime ERP updates and improve client sync resilience",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T05:28:22Z",
+    "pullRequest": 16
+  },
+  {
+    "id": "pr-15",
+    "title": "Harden password updates and bound client API requests",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T05:08:32Z",
+    "pullRequest": 15
+  },
+  {
+    "id": "pr-14",
+    "title": "Modernize ERP interface and harden API",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T04:48:33Z",
+    "pullRequest": 14
+  },
+  {
+    "id": "pr-13",
+    "title": "Improve ERP data UX, safety, and sales workflow",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-04T04:04:37Z",
+    "pullRequest": 13
+  },
+  {
+    "id": "pr-12",
+    "title": "Improve sign-in security and service health visibility",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-03T20:25:51Z",
+    "pullRequest": 12
+  },
+  {
+    "id": "pr-11",
+    "title": "Improve UI feedback and API diagnostics",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-03T20:10:13Z",
+    "pullRequest": 11
+  },
+  {
+    "id": "pr-10",
+    "title": "Pin Vercel builds to Node 24",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-03T19:46:10Z",
+    "pullRequest": 10
+  },
+  {
+    "id": "pr-9",
+    "title": "Harden ERP authorization and role-scoped data access",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-03T19:37:27Z",
+    "pullRequest": 9
+  },
+  {
+    "id": "pr-8",
+    "title": "Improve data readability and add guarded test reset",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-03T12:35:27Z",
+    "pullRequest": 8
+  },
+  {
+    "id": "pr-7",
+    "title": "Add secure NIN capture, receipts and payment reconciliation",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-03T10:43:03Z",
+    "pullRequest": 7
+  },
+  {
+    "id": "pr-6",
+    "title": "Add auditable subscription outage credits",
+    "kind": "Pull request",
+    "mergedAt": "2026-12-03T10:03:24Z",
+    "pullRequest": 6
+  },
+  {
+    "id": "pr-5",
+    "title": "Add customer location groups and legacy imports",
+    "kind": "Pull request",
+    "mergedAt": "2026-11-19T10:10:16Z",
+    "pullRequest": 5
+  },
+  {
+    "id": "pr-4",
+    "title": "Align customer payment reminders with configured window",
+    "kind": "Pull request",
+    "mergedAt": "2026-11-17T10:47:42Z",
+    "pullRequest": 4
+  },
+  {
+    "id": "pr-3",
+    "title": "Enforce ten-minute idle session timeout",
+    "kind": "Pull request",
+    "mergedAt": "2026-11-17T09:40:08Z",
+    "pullRequest": 3
+  },
+  {
+    "id": "pr-2",
+    "title": "Fix missing Tailwind styles in Vercel build",
+    "kind": "Pull request",
+    "mergedAt": "2026-11-17T08:06:23Z",
+    "pullRequest": 2
+  },
+  {
+    "id": "pr-1",
+    "title": "Complete Voix ERP workflows and legacy imports",
+    "kind": "Pull request",
+    "mergedAt": "2026-11-16T23:45:07Z",
+    "pullRequest": 1
+  }
+]

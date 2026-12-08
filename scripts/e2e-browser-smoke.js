@@ -283,6 +283,22 @@ async function main() {
     await page.waitForURL(`${clientOrigin}/`, { timeout: 30000 });
     await primaryNavigation.getByRole('link', { name: 'Accounting', exact: true }).waitFor({ state: 'visible', timeout: 30000 });
 
+    await primaryNavigation.getByRole('link', { name: 'IT Admin', exact: true }).click();
+    await page.getByRole('heading', { name: 'IT Admin Center' }).waitFor();
+    const changeSection = page.getByRole('region', { name: 'Developer changelog' });
+    await changeSection.getByText('Developer changelog in IT Admin', { exact: true }).waitFor();
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1365, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await changeSection.getByLabel('Search changes').fill('#84');
+      await changeSection.getByText('Make inventory procurement outcomes safer', { exact: true }).waitFor();
+      const bounds = await changeSection.evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, width: window.innerWidth };
+      });
+      assert.ok(bounds.left >= -1 && bounds.right <= bounds.width + 1, `Changelog should fit viewport: ${JSON.stringify(bounds)}`);
+      await changeSection.getByLabel('Search changes').fill('');
+    }
+
     await primaryNavigation.getByRole('link', { name: 'Notifications', exact: true }).click();
     await page.getByRole('heading', { name: 'Notifications', exact: true }).waitFor();
     await page.getByRole('heading', { name: 'No notifications found' }).waitFor();
@@ -654,7 +670,7 @@ async function main() {
       await countDialog.getByLabel('Reason for adjustment').fill('Synthetic verification count');
       await countDialog.getByRole('button', { name: 'Save stock count' }).click();
       await countDialog.waitFor({ state: 'hidden' });
-      await page.getByText('The physical count matches the current stock quantity; no adjustment was needed.').waitFor();
+      await page.getByText('The physical count matches the current stock quantity; no adjustment was needed.').last().waitFor();
     }
 
     await primaryNavigation.getByRole('link', { name: 'Customer Service', exact: true }).click();
