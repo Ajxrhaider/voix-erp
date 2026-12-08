@@ -109,6 +109,10 @@ Customer rows are merged by Voix Number/customer ID (or by name when an ID is ab
 
 The four named Google workbooks (VOIX NETWORKS QUERY, VOIX NETWORKS DEPLOYMENT, VOIX Customer Profile Sheet, and VOIX NETWORKS CLIENT LIST) are not connected directly to the app. Download each workbook as an Excel file and upload it to import a snapshot; changes are not synchronized automatically. A metadata/header review found duplicate placeholder headers in the client list, so the importer maps the first occurrence while retaining all original cells in the archive. Customer records with distinct non-empty identifiers are not merged just because their names match. Actual workbook data has not been validated end-to-end; derived or historical tabs can also be imported, so inspect the report and review results carefully. Review the per-file import report and test with a **non-production database copy** before a live batch. Import only original, trusted files and keep source spreadsheets private: they contain personal and payment information. Download a database backup before the first import and after each migration batch.
 
+## Developer changelog
+
+Authorized IT Admin users can search the read-only Developer changelog included with the server build. It starts with historical merged PR titles and links; it is not a complete deployment history or audit log. Developers must document each change in the source-controlled catalog as described in [changelog maintenance](docs/developer-changelog.md).
+
 ## Core workflows
 
 - **CRM:** Sales captures the FTTH or Enterprise customer type and contact details → Closing/Won creates a deployment → provisioning completion creates/updates the customer profile. Completing a deployment records its initial payment as an installation-income entry on that customer's payment history and accounting ledger, and updates the profile's latest-payment summary. Completion is safe to retry without duplicating the payment.

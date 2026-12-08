@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Database, LoaderCircle, LockKeyhole, Server, ShieldAlert, Trash2, UserRoundPlus } from 'lucide-react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import DeveloperChangelog from '../components/DeveloperChangelog.jsx';
 
 const RESET_CONFIRMATION = 'WIPE TEST DATA';
 
@@ -117,6 +118,8 @@ export default function Admin() {
           </p>
         </section>
       </div>
+
+      {canUseResetControls && <DeveloperChangelog authFetch={authFetch} />}
 
       <section className="mt-5 rounded-2xl border border-rose-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="test-data-reset-title">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
