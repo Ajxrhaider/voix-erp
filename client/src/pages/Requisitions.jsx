@@ -28,6 +28,10 @@ export default function Requisitions() {
   const createRequestPendingRef = useRef(false);
   const createOutcomeUnknownRef = useRef(false);
   const [createOutcomeUnknown, setCreateOutcomeUnknown] = useState(false);
+  const creationKeyRef = useRef(null);
+  const statusCheckRef = useRef(false);
+  const [checkingCreation, setCheckingCreation] = useState(false);
+  const [creationStatus, setCreationStatus] = useState('');
   const [formData, setFormData] = useState({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' });
   const [selectedItem, setSelectedItem] = useState('');
   const [selectedQty, setSelectedQty] = useState('');
@@ -69,11 +73,14 @@ export default function Requisitions() {
       return;
     }
     createRequestPendingRef.current = true;
+    // The key lives only for this draft; never persist requisition contents in browser storage.
+    if (!creationKeyRef.current && typeof globalThis.crypto?.randomUUID === 'function') creationKeyRef.current = globalThis.crypto.randomUUID();
     setIsSubmittingRequest(true);
     setErrorMessage('');
     try {
       const { response, body } = await authFetch('/api/inventory/requisitions', {
         method: 'POST', body: JSON.stringify(formData),
+        ...(creationKeyRef.current ? { headers: { 'Idempotency-Key': creationKeyRef.current } } : {}),
         consumeResponse: async (response) => ({ response, body: await response.json() })
       });
       if (!response.ok) {
@@ -83,6 +90,8 @@ export default function Requisitions() {
       }
       if (typeof body?.id !== 'string' || !body.id.trim()) throw new Error('Invalid requisition response');
       setIsModalOpen(false);
+      creationKeyRef.current = null;
+      setCreationStatus('');
       setFormData({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' });
       setSelectedItem('');
       setSelectedQty('');
@@ -96,6 +105,7 @@ export default function Requisitions() {
       }
     } catch (error) {
       if (error.definiteRejection) {
+        creationKeyRef.current = null;
         setErrorMessage(error.message);
       } else {
         // An interrupted response may follow a successful commit. Keep the
@@ -107,6 +117,29 @@ export default function Requisitions() {
     } finally {
       createRequestPendingRef.current = false;
       setIsSubmittingRequest(false);
+    }
+  };
+
+  const checkCreationStatus = async () => {
+    if (!creationKeyRef.current || statusCheckRef.current) return;
+    statusCheckRef.current = true;
+    setCheckingCreation(true);
+    setCreationStatus('');
+    try {
+      const { response, body } = await authFetch('/api/inventory/requisitions/creation-status', {
+        headers: { 'Idempotency-Key': creationKeyRef.current },
+        consumeResponse: async (response) => ({ response, body: await response.json() })
+      });
+      if (!response.ok || typeof body?.found !== 'boolean') throw new Error('Status unavailable');
+      if (body.found && (typeof body.id !== 'string' || typeof body.approval_stage !== 'string')) throw new Error('Invalid status');
+      setCreationStatus(body.found
+        ? `Saved as ${body.id} · ${body.approval_stage}. Do not submit it again.`
+        : 'No matching request found yet. It may still be processing; check again or review the list before submitting a new request.');
+    } catch {
+      setCreationStatus('Status check unavailable. Review the requisition list before submitting again.');
+    } finally {
+      statusCheckRef.current = false;
+      setCheckingCreation(false);
     }
   };
 
@@ -379,7 +412,11 @@ export default function Requisitions() {
                 <button type="submit" disabled={isSubmittingRequest} className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition disabled:cursor-wait disabled:opacity-60">{isSubmittingRequest ? 'Submitting…' : 'Submit Request'}</button>
               </div>
               </fieldset>
-              {createOutcomeUnknown && <button type="button" onClick={() => { createOutcomeUnknownRef.current = false; setCreateOutcomeUnknown(false); setErrorMessage(''); setIsModalOpen(false); }} className="mt-4 min-h-11 w-full rounded-lg border border-amber-700 px-4 py-2 text-sm font-bold text-amber-900">I checked the requisition list; close</button>}
+              {createOutcomeUnknown && <div className="mt-4 space-y-2">
+                {creationKeyRef.current && <button type="button" disabled={checkingCreation} onClick={checkCreationStatus} className="min-h-11 w-full rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-800 disabled:opacity-60">{checkingCreation ? 'Checking…' : 'Check request status'}</button>}
+                {creationStatus && <p role="status" className="break-words rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{creationStatus}</p>}
+                <button type="button" disabled={checkingCreation} onClick={() => { creationKeyRef.current = null; createOutcomeUnknownRef.current = false; setCreateOutcomeUnknown(false); setCreationStatus(''); setErrorMessage(''); setIsModalOpen(false); }} className="min-h-11 w-full rounded-lg border border-amber-700 px-4 py-2 text-sm font-bold text-amber-900 disabled:opacity-60">I checked the requisition list; close</button>
+              </div>}
             </form>
           </div>
         </div>

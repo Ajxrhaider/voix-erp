@@ -480,6 +480,9 @@ const addColumn = (table, column, definition) => {
 const migrateSpreadsheetColumns = () => {
   addColumn('users', 'roles', "TEXT DEFAULT '[]'");
   addColumn('requisitions', 'work_order_id', 'TEXT');
+  // Optional request keys protect new clients without changing legacy imports.
+  addColumn('requisitions', 'creation_key', 'TEXT');
+  addColumn('requisitions', 'creation_hash', 'TEXT');
 
   // Spreadsheet-era ticket fields, plus a stable import reference and customer link.
   addColumn('tickets', 'external_ref', 'TEXT');
@@ -560,6 +563,8 @@ const migrateSpreadsheetColumns = () => {
       ON notifications(dedupe_key) WHERE dedupe_key IS NOT NULL AND dedupe_key <> '';
     CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_groups_parent_name
       ON customer_groups(ifnull(parent_id, ''), group_type, lower(trim(name)));
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_requisitions_creation_key
+      ON requisitions(requested_by, creation_key) WHERE creation_key IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_customer_groups_parent ON customer_groups(parent_id);
     CREATE INDEX IF NOT EXISTS idx_customers_group_id ON customers(group_id);
     CREATE INDEX IF NOT EXISTS idx_ticket_customer_links_customer ON ticket_customer_links(customer_id);
