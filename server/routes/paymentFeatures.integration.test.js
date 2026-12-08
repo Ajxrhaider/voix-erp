@@ -781,3 +781,20 @@ test('profile history honors explicit owners and excludes ambiguous name-only re
   assert.deepEqual(c.payments.map((p) => p.description), ['Unique legacy payment']);
   assert.deepEqual(c.deployments.map((d) => d.id), ['PROFILE-DEP-UNIQUE']);
 });
+
+test('subscription payments reject stale or malformed selected customer identity', async () => {
+  const id = 'CUS-PAY-IDENTITY-001';
+  db.prepare('INSERT INTO customers (id, voix_no, name) VALUES (?, ?, ?)').run(id, 'VN-PAY-IDENTITY-001', 'Synthetic Payment Identity');
+  const before = db.prepare('SELECT count(*) AS count FROM accounting_ledger').get().count;
+  for (const [identity, expectedStatus] of [
+    [{ expected_customer_name: 'Old name', expected_voix_no: 'VN-PAY-IDENTITY-001' }, 409],
+    [{ expected_customer_name: 'Synthetic Payment Identity', expected_voix_no: 'OLD-NUMBER' }, 409],
+    [{ expected_customer_name: 'Synthetic Payment Identity' }, 400]
+  ]) {
+    const response = await api(`/api/crm/customers/${id}/payments`, { method: 'POST', authToken: managerToken, body: { gross_amount: 100, ...identity } });
+    assert.equal(response.status, expectedStatus);
+  }
+  assert.equal(db.prepare('SELECT count(*) AS count FROM accounting_ledger').get().count, before);
+  const response = await api(`/api/crm/customers/${id}/payments`, { method: 'POST', authToken: managerToken, body: { gross_amount: 100, expected_customer_name: 'Synthetic Payment Identity', expected_voix_no: 'VN-PAY-IDENTITY-001' } });
+  assert.equal(response.status, 201);
+});

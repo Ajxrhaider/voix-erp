@@ -280,3 +280,27 @@ describe('customer service uncertain payment outcome', () => {
     expect(within(dialog).getByRole('button', { name: 'Post Payment' }).disabled).toBe(false);
   });
 });
+
+describe('customer service duplicate-name payment selection', () => {
+  it('requires an unambiguous selection instead of posting to the first matching name', async () => {
+    const customers = [{ id: 'SYN-A', name: 'Synthetic Shared', voix_no: 'VN-SYN-A' }, { id: 'SYN-B', name: 'Synthetic Shared', voix_no: 'VN-SYN-B' }];
+    const authFetch = vi.fn(async (path) => path.endsWith('/payments')
+      ? { ok: true, status: 201, json: async () => ({ payment_id: 123, warnings: [] }) }
+      : { ok: true, json: async () => [] });
+    renderCustomerService(['Customer Service'], [], [], authFetch, null, customers);
+    fireEvent.click(screen.getByRole('button', { name: 'Record Subscription Payment' }));
+    const dialog = screen.getByRole('dialog', { name: 'Record Subscription Payment' });
+    const input = within(dialog).getByPlaceholderText('Type customer name or Voix No...');
+    fireEvent.change(input, { target: { value: 'Synthetic Shared' } });
+    fireEvent.change(within(dialog).getByPlaceholderText('0.00'), { target: { value: '100' } });
+    const form = within(dialog).getByRole('button', { name: 'Post Payment' }).closest('form');
+    fireEvent.submit(form);
+    expect(authFetch.mock.calls.filter(([path]) => path.endsWith('/payments'))).toHaveLength(0);
+    fireEvent.change(input, { target: { value: 'Synthetic Shared — VN-SYN-B [SYN-B]' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(authFetch.mock.calls.filter(([path]) => path.endsWith('/payments'))).toHaveLength(1));
+    const [path, options] = authFetch.mock.calls.find(([route]) => route.endsWith('/payments'));
+    expect(path).toBe('/api/crm/customers/SYN-B/payments');
+    expect(JSON.parse(options.body)).toMatchObject({ expected_customer_name: 'Synthetic Shared', expected_voix_no: 'VN-SYN-B' });
+  });
+});

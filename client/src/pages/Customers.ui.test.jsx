@@ -611,3 +611,39 @@ describe('customer payment outcomes', () => {
     expect(screen.getByRole('button', { name: 'Post payment' }).disabled).toBe(false);
   });
 });
+
+describe('payment customer identity selection', () => {
+  it('does not post to the first same-name customer and permits explicit selection by ID', async () => {
+    const other = { ...customer, id: 'CUST-UI-OTHER', voix_no: 'VN-PAY-OTHER' };
+    const authFetch = createAuthFetch(async () => ({ ok: true, json: async () => ({ payment_id: 10, next_due_date: '2027-01-01' }) }));
+    renderCustomers(authFetch, [customer, other]);
+    fireEvent.click(screen.getByRole('button', { name: 'Record payment' }));
+    const input = screen.getByPlaceholderText('Type a customer name or Voix Number…');
+    fireEvent.change(input, { target: { value: customer.name } });
+    fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '100' } });
+    const form = screen.getByRole('button', { name: 'Post payment' }).closest('form');
+    fireEvent.submit(form);
+    expect(screen.getByRole('alert').textContent).toMatch(/unambiguous customer/);
+    expect(authFetch.mock.calls.filter(([path]) => path.endsWith('/payments'))).toHaveLength(0);
+    fireEvent.change(input, { target: { value: `${other.name} — ${other.voix_no} [${other.id}]` } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(authFetch.mock.calls.filter(([path]) => path.endsWith('/payments'))).toHaveLength(1));
+    const [path, options] = authFetch.mock.calls.find(([route]) => route.endsWith('/payments'));
+    expect(path).toBe(`/api/crm/customers/${other.id}/payments`);
+    expect(JSON.parse(options.body)).toMatchObject({ expected_customer_name: other.name, expected_voix_no: other.voix_no });
+  });
+});
+
+it('payment form refuses a customer identity changed by a background refresh', () => {
+  const authFetch = createAuthFetch(async () => ({ ok: true, json: async () => ({ payment_id: 10 }) }));
+  const wrapped = async (route, options) => { const response = await authFetch(route, options); return options?.consumeResponse ? options.consumeResponse(response) : response; };
+  const context = { authFetch: wrapped, refreshSystemData: vi.fn(), hasRole: () => true, user: { roles: [] } };
+  const view = render(<AppContext.Provider value={{ ...context, customers: [customer] }}><Customers /></AppContext.Provider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Record payment' }));
+  fireEvent.change(screen.getByPlaceholderText('Type a customer name or Voix Number…'), { target: { value: customer.name } });
+  fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '100' } });
+  view.rerender(<AppContext.Provider value={{ ...context, customers: [{ ...customer, name: 'Synthetic renamed account' }] }}><Customers /></AppContext.Provider>);
+  fireEvent.submit(screen.getByRole('button', { name: 'Post payment' }).closest('form'));
+  expect(screen.getByRole('alert').textContent).toContain('Customer details changed');
+  expect(authFetch.mock.calls.filter(([route]) => route.endsWith('/payments'))).toHaveLength(0);
+});

@@ -1,3 +1,4 @@
+import { customerSelectionLabel, resolveCustomerSelection } from '../utils/customerSelection.js';
 import React, { useState, useContext, useEffect, useMemo, useRef } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
@@ -83,7 +84,7 @@ export default function CustomerService() {
   }) : null, [viewingReport]);
 
   const [paymentData, setPaymentData] = useState({
-    customer_id: '', customer_name: '', date: getBusinessIsoDate(), amount: '',
+    customer_id: '', customer_name: '', expected_customer_name: '', expected_voix_no: null, date: getBusinessIsoDate(), amount: '',
     method: 'Bank Transfer', reference: '', durationMonths: 1, customMonths: '', isVatExempt: false, vatCalculationType: 'INCLUSIVE',
     receivedBy: user?.fullname || 'Customer Service'
   });
@@ -289,8 +290,14 @@ export default function CustomerService() {
   const handleRecordPayment = async (e) => {
     e.preventDefault();
     if (paymentSavingRef.current || paymentOutcomeUnknown) return;
-    if (!paymentData.customer_id) {
+    const selectedCustomer = customers.find((item) => item.id === paymentData.customer_id);
+    if (!selectedCustomer) {
       notify('Select a valid customer from the list before recording payment.', { type: 'error' });
+      return;
+    }
+
+    if (selectedCustomer.name !== paymentData.expected_customer_name || (selectedCustomer.voix_no ?? null) !== paymentData.expected_voix_no) {
+      setErrorMessage('Customer details changed. Select the customer again before posting.');
       return;
     }
 
@@ -311,6 +318,8 @@ export default function CustomerService() {
         method: 'POST',
         body: JSON.stringify({
           entry_date: paymentData.date,
+          expected_customer_name: paymentData.expected_customer_name,
+          expected_voix_no: paymentData.expected_voix_no,
           inv_no: paymentData.reference || undefined,
           customer_name: paymentData.customer_name,
           customer_type: custType,
@@ -339,7 +348,7 @@ export default function CustomerService() {
       }
       if (!result || !Number.isSafeInteger(result.payment_id)) throw new Error('Invalid payment response');
       setIsPaymentModalOpen(false);
-      setPaymentData({ customer_id: '', customer_name: '', date: getBusinessIsoDate(), amount: '', method: 'Bank Transfer', reference: '', durationMonths: 1, customMonths: '', isVatExempt: false, vatCalculationType: 'INCLUSIVE', receivedBy: user?.fullname || 'Customer Service' });
+      setPaymentData({ customer_id: '', customer_name: '', expected_customer_name: '', expected_voix_no: null, date: getBusinessIsoDate(), amount: '', method: 'Bank Transfer', reference: '', durationMonths: 1, customMonths: '', isVatExempt: false, vatCalculationType: 'INCLUSIVE', receivedBy: user?.fullname || 'Customer Service' });
       const warnings = Array.isArray(result.warnings) ? result.warnings.filter((warning) => typeof warning === 'string') : [];
       try { await refreshSystemData(); } catch { warnings.push('The payment was saved, but the list could not be refreshed. Refresh before trying again.'); }
       if (warnings.length) setErrorMessage(warnings.join(' '));
@@ -539,10 +548,11 @@ export default function CustomerService() {
               <div className="sm:col-span-2">
                 <label className="text-[10px] font-bold text-slate-900 block mb-1">Search Customer Profile</label>
                 <input list="pay-customers" required placeholder="Type customer name or Voix No..." value={paymentData.customer_name} onChange={e => {
-                  const match = customers.find(c => c.name === e.target.value || c.voix_no === e.target.value);
-                  setPaymentData({...paymentData, customer_name: e.target.value, customer_id: match ? match.id : ''});
+                  const match = resolveCustomerSelection(customers, e.target.value);
+                  setPaymentData({...paymentData, customer_name: e.target.value, customer_id: match?.id || '', expected_customer_name: match?.name || '', expected_voix_no: match?.voix_no ?? null });
                 }} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 placeholder-slate-400 font-bold" />
-                <datalist id="pay-customers">{customers.map(c => <option key={c.id} value={c.name}>{c.voix_no}</option>)}</datalist>
+                <datalist id="pay-customers">{customers.map(c => <option key={c.id} value={customerSelectionLabel(c)} />)}</datalist>
+                <p className="mt-1 break-words text-xs text-slate-600">{customers.find((item) => item.id === paymentData.customer_id) ? `Selected: ${customerSelectionLabel(customers.find((item) => item.id === paymentData.customer_id))}` : 'Select a unique customer; use a listed name and ID when names or Voix numbers are shared.'}</p>
               </div>
 
               <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Payment Date</label><input type="date" required value={paymentData.date} onChange={e => setPaymentData({...paymentData, date: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold" /></div>
