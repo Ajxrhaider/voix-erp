@@ -89,6 +89,9 @@ router.get('/', authenticateToken, requireRoles(CAN_VIEW_INVENTORY), (req, res) 
 });
 
 router.post('/', authenticateToken, requireRoles(['Accounting', 'Admin']), (req, res) => {
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    return res.status(400).json({ message: 'Provide stock details as a JSON object.' });
+  }
   const itemName = String(req.body.item_name || '').trim();
   const category = String(req.body.category || 'Active Equipment').trim();
   const quantity = parseSafeInteger(req.body.qty);
@@ -142,8 +145,16 @@ router.post('/', authenticateToken, requireRoles(['Accounting', 'Admin']), (req,
     });
 
     const id = createStock();
-    emitChange(req);
-    res.status(201).json({ id, message: 'Stock added and procurement expense posted.' });
+    // The stock and ledger transaction has already committed; a socket failure
+    // must not make the client believe it is safe to post the expense again.
+    const warnings = [];
+    try {
+      emitChange(req);
+    } catch (error) {
+      logServerError('inventory_procurement_notification_failed', error, req);
+      warnings.push('Stock and expense were saved, but live updates could not be sent to other sessions.');
+    }
+    res.status(201).json({ id, message: 'Stock added and procurement expense posted.', ...(warnings.length ? { warnings } : {}) });
   } catch (error) {
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'Stock could not be added because a linked record already exists.' });
