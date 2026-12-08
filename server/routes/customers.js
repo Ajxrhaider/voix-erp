@@ -1,3 +1,4 @@
+import { suggestFromLearnedNames } from '../services/learnedGroupingModel.js';
 import { suggestFromAssignments } from '../services/builtinGroupingModel.js';
 import { suggestCustomerGroups, validateGroupProposal, GROUPING_BATCH_LIMIT } from '../services/groupingAssistant.js';
 import { randomUUID } from 'node:crypto';
@@ -162,13 +163,15 @@ router.post('/customer-groups/suggestions', authenticateToken, requireRoles(CAN_
     WHERE group_id IS NULL AND id > ? ORDER BY id LIMIT ?`).all(afterId, GROUPING_BATCH_LIMIT + 1);
   const customers = rows.slice(0, GROUPING_BATCH_LIMIT);
   const method = req.body.method ?? 'ollama';
-  if (!['builtin', 'ollama'].includes(method)) return res.status(400).json({ message: 'Invalid grouping method.' });
+  if (!['builtin', 'learned', 'ollama'].includes(method)) return res.status(400).json({ message: 'Invalid grouping method.' });
   try {
-    const suggestions = method === 'builtin'
-      ? suggestFromAssignments(customers,
-        db.prepare('SELECT id, voix_no, group_id FROM customers WHERE group_id IS NOT NULL').all(),
-        db.prepare('SELECT id, parent_id, name, group_type FROM customer_groups').all())
-      : await suggestCustomerGroups(customers);
+    // Both in-process methods only read existing assignments and return a
+    // preview. Applying a suggestion is a separate, guarded operation.
+    const suggestions = method === 'ollama'
+      ? await suggestCustomerGroups(customers)
+      : (method === 'learned' ? suggestFromLearnedNames : suggestFromAssignments)(customers,
+        db.prepare('SELECT id, name, voix_no, group_id FROM customers WHERE group_id IS NOT NULL').all(),
+        db.prepare('SELECT id, parent_id, name, group_type FROM customer_groups').all());
     res.json({ suggestions, examined: customers.length, next_cursor: rows.length > GROUPING_BATCH_LIMIT ? customers.at(-1).id : null });
   } catch (error) {
     logServerError('grouping_assistant_failed', error, req);

@@ -90,7 +90,7 @@ export default function Customers() {
   const [isGroupSaving, setIsGroupSaving] = useState(false);
   const [groupSuggestions, setGroupSuggestions] = useState([]);
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
-  const [suggestionMethod, setSuggestionMethod] = useState('builtin');
+  const [suggestionMethod, setSuggestionMethod] = useState('learned');
   const [suggestionBusy, setSuggestionBusy] = useState('');
   const [suggestionCursor, setSuggestionCursor] = useState(null);
   const [suggestionExamined, setSuggestionExamined] = useState(null);
@@ -971,16 +971,18 @@ export default function Customers() {
               <p className="mt-1 text-xs text-slate-700">Review each suggestion before applying. Existing assignments are never replaced.</p>
               <label className="mt-3 block text-xs font-bold text-slate-800">Suggestion method
                 <select value={suggestionMethod} disabled={suggestionsLoading || Boolean(suggestionBusy)} onChange={(event) => { setSuggestionMethod(event.target.value); setGroupSuggestions([]); setSuggestionCursor(null); setSuggestionExamined(null); }} className={`${inputClass} mt-1`}>
-                  <option value="builtin">Built-in matching model (no setup)</option>
+                  <option value="learned">Local learning model (no setup)</option>
+                  <option value="builtin">Voix prefix matcher (no setup)</option>
                   <option value="ollama">Local Ollama language model (setup required)</option>
                 </select>
               </label>
-              <p className="mt-2 text-xs text-slate-700">{suggestionMethod === 'builtin' ? 'The built-in model matches Voix ID prefixes to existing assignments. It is not a language model and never infers houses; uncertain matches are omitted.' : 'Sends up to 20 unassigned customer names and Voix IDs to the locally configured Ollama service.'}</p>
+              <p className="mt-2 text-xs text-slate-700">{suggestionMethod === 'learned' ? 'The local model learns from similar names in existing assigned accounts. It is not a language model, needs at least three agreeing examples, and never infers houses. Incorrect or insufficient examples can produce wrong or no suggestions.' : suggestionMethod === 'builtin' ? 'The prefix matcher uses existing assignments and never infers houses; uncertain matches are omitted.' : 'Sends up to 20 unassigned customer names and Voix IDs to the locally configured Ollama service.'}</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" disabled={suggestionsLoading || Boolean(suggestionBusy)} onClick={() => loadGroupSuggestions()} className="rounded bg-violet-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{suggestionsLoading ? 'Generating…' : 'Generate suggestions'}</button>
                 {suggestionCursor && <button type="button" disabled={suggestionsLoading || Boolean(suggestionBusy)} onClick={() => loadGroupSuggestions(suggestionCursor)} className="rounded border border-violet-300 px-3 py-2 text-xs font-bold disabled:opacity-60">Next batch</button>}
               </div>
               {suggestionExamined !== null && <p className="mt-2 text-xs text-slate-600">Examined {suggestionExamined}; suggested {groupSuggestions.length}. Ordered by customer ID; regenerate to revisit earlier customers.</p>}
+              {suggestionExamined > 0 && groupSuggestions.length === 0 && !suggestionsLoading && <p className="mt-2 text-xs text-slate-700">No confident suggestions in this batch. Try the next batch or select another method. The local learning model needs at least three similar accounts already assigned to the same estate.</p>}
               <ul className="mt-3 space-y-2">
                 {groupSuggestions.map((item) => <li key={item.customer_id} className="rounded border border-violet-200 bg-white p-2 text-xs">
                   <p className="break-words font-bold">{item.name} {item.voix_no ? `· ${item.voix_no}` : ''}</p>

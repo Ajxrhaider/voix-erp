@@ -6,7 +6,7 @@ function customerPrefix(value) {
   return match ? match[1].toUpperCase() : '';
 }
 
-function estatePath(groupId, groupsById) {
+export function estatePath(groupId, groupsById) {
   const seen = new Set();
   const path = [];
   let current = groupsById.get(groupId);
