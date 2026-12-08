@@ -167,7 +167,7 @@ function worksheetMatrix(worksheet) {
   const matrix = [];
   for (const [address, cell] of Object.entries(worksheet)) {
     if (address.startsWith('!') || !/^[A-Z]+\d+$/i.test(address) || !cell) continue;
-    let cellValue = cell.v;
+    let cellValue = cell.t === 'e' || cell.t === 'z' ? undefined : cell.v;
     if ((cellValue === undefined || cellValue === '') && cell.f) cellValue = `=${cell.f}`;
     if (cellValue === undefined || cellValue === null || cellValue === '') continue;
     const position = XLSX.utils.decode_cell(address);
@@ -412,6 +412,25 @@ function parseEmbeddedIncomeRecords(buffer, source) {
   };
 }
 
+// Formula expressions are not evaluated. Track cells whose exported cached
+// results cannot safely be imported. Bound diagnostic locations so an uploaded
+// workbook cannot create an unbounded API response.
+function inspectFormulaCells(worksheet) {
+  let formulaCells = 0;
+  let unavailableCells = 0;
+  const unavailableAddresses = [];
+  for (const [address, cell] of Object.entries(worksheet)) {
+    if (!/^[A-Z]+\d+$/i.test(address) || !cell) continue;
+    const isFormula = typeof cell.f === 'string' || typeof cell.F === 'string';
+    if (isFormula) formulaCells += 1;
+    if (cell.t === 'e' || (isFormula && (cell.t === 'z' || cell.v === undefined || cell.v === null))) {
+      unavailableCells += 1;
+      if (unavailableAddresses.length < 20) unavailableAddresses.push(address);
+    }
+  }
+  return { formulaCells, unavailableCells, unavailableAddresses };
+}
+
 export function readMigrationFile(file) {
   const originalName = String(file.originalname || 'Uploaded spreadsheet');
   const extension = originalName.split('.').pop().toLowerCase();
@@ -420,7 +439,7 @@ export function readMigrationFile(file) {
     if (embeddedIncome) return [embeddedIncome];
   }
 
-  const workbook = XLSX.read(file.buffer, { type: 'buffer', cellDates: true, raw: true });
+  const workbook = XLSX.read(file.buffer, { type: 'buffer', cellDates: true, raw: true, sheetStubs: true });
   const profileWorkbook = /voix customer profile sheet/i.test(originalName);
   const sheets = [];
   for (const sheetName of workbook.SheetNames) {
@@ -432,6 +451,8 @@ export function readMigrationFile(file) {
     } else {
       sheets.push(buildSheetRows(worksheetMatrix(worksheet), originalName, sheetName));
     }
+    // CSV is a text snapshot and does not reliably preserve formula metadata.
+    if (extension === 'xlsx' || extension === 'xls') sheets.at(-1).formulaStats = inspectFormulaCells(worksheet);
   }
   return sheets;
 }
@@ -1474,6 +1495,27 @@ export function importLegacyFiles(files) {
       summaries.push({ source: originalName, type: 'Not recognized', rowsSkipped: 0, message: 'The file is retained unchanged, but no readable spreadsheet tables were found.' });
       continue;
     }
+    const formulaSheets = sheets.filter((sheet) => (sheet.formulaStats?.formulaCells > 0 || sheet.formulaStats?.unavailableCells > 0));
+    const formulaCells = formulaSheets.reduce((count, sheet) => count + sheet.formulaStats.formulaCells, 0);
+    const unavailableCells = formulaSheets.reduce((count, sheet) => count + sheet.formulaStats.unavailableCells, 0);
+    if (formulaCells || unavailableCells) {
+      const locations = formulaSheets.flatMap((sheet) => sheet.formulaStats.unavailableAddresses.map((address) => ({ sheet: sheet.sheetName, cell: address }))).slice(0, 20);
+      summaries.push({
+        source: originalName,
+        type: 'Formula review',
+        formulaCells,
+        unavailableFormulaCells: unavailableCells,
+        formulaLocations: locations,
+        importBlocked: unavailableCells > 0,
+        message: unavailableCells > 0
+          ? 'This workbook was archived but not imported because some formula results are missing or cells contain errors. Recalculate in a trusted spreadsheet application, verify the values and export again.'
+          : 'Formula cells use saved values from the export, which may be stale. Formulas are not recalculated; verify the results before relying on imported data.'
+      });
+    }
+    // Avoid partially importing related sheets from a workbook whose formula
+    // results are missing or errors. The original and row index remain archived.
+    if (unavailableCells) continue;
+
     if (!sheets.some((sheet) => sheet.kind !== 'raw')) {
       summaries.push({ source: originalName, type: 'Not recognized', rowsSkipped: 0, message: 'The file is retained unchanged; none of its sheets matched a mapped ERP record type.' });
     }

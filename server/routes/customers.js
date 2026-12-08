@@ -925,7 +925,7 @@ router.post(
     }
 
     const result = importLegacyFiles(files);
-    const successfulImports = result.summaries.filter((summary) => !['Import error', 'Not recognized'].includes(summary.type));
+    const successfulImports = result.summaries.filter((summary) => ['Customer accounts', 'Customer profile history', 'Customer queries / tickets', 'Deployments', 'Day book expenses', 'Income day book'].includes(summary.type));
     const warnings = [];
     if (successfulImports.length > 0) {
       try {
