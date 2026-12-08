@@ -464,3 +464,35 @@ test('group assignment returns saved result even if live notification fails', as
   assert.match((await response.json()).warning, /saved.*live updates/i);
   assert.equal(db.prepare('SELECT group_id FROM customers WHERE id = ?').get(customer.id).group_id, group.id);
 });
+
+test('legacy customer matching checks the full name and IP intersection', async () => {
+  const sharedName = 'Synthetic intersection shared';
+  const sharedIp = '198.51.100.51';
+  const first = await createCustomer(sharedName, 'VN-INT-001');
+  const second = await createCustomer(sharedName, 'VN-INT-002');
+  const third = await createCustomer(sharedName, 'VN-INT-003');
+  const other = await createCustomer('Synthetic intersection other', 'VN-INT-004');
+  const setIp = db.prepare('UPDATE customers SET ip_address = ? WHERE id = ?');
+  setIp.run(sharedIp, other.id);
+  setIp.run(sharedIp, third.id);
+  const createTicket = async (title) => {
+    const response = await api('/api/tickets', { method: 'POST', body: { customer_name: sharedName, customer_ip: sharedIp, title, category: 'General inquiry' } });
+    assert.equal(response.status, 201);
+    return (await response.json()).id;
+  };
+  const unique = await createTicket('Synthetic unique full intersection');
+  assert.equal(db.prepare('SELECT customer_id FROM tickets WHERE id = ?').get(unique).customer_id, third.id);
+  const profile = await (await api(`/api/crm/customers/${third.id}/profile`)).json();
+  assert.ok(profile.queries.some((ticket) => ticket.id === unique));
+  setIp.run(sharedIp, first.id);
+  const falseUnique = await createTicket('Synthetic misleading truncated intersection');
+  assert.equal(db.prepare('SELECT customer_id FROM tickets WHERE id = ?').get(falseUnique).customer_id, null,
+    'two full intersection matches must not become one after truncating the separate lists');
+  setIp.run(sharedIp, second.id);
+  const ambiguous = await createTicket('Synthetic ambiguous full intersection');
+  assert.equal(db.prepare('SELECT customer_id FROM tickets WHERE id = ?').get(ambiguous).customer_id, null);
+  for (const customer of [first, second, third]) {
+    const result = await (await api(`/api/crm/customers/${customer.id}/profile`)).json();
+    assert.equal(result.queries.some((ticket) => ticket.id === ambiguous), false);
+  }
+});

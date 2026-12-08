@@ -166,3 +166,14 @@ describe('Customer Care report archive access', () => {
     expect(Array.from(status.options).map((option) => option.value)).toEqual(['Closed']);
   });
 });
+
+describe('new query matching guidance', () => {
+  it('labels the dialog and identity fields and explains ambiguous profile matches', () => {
+    renderCustomerService(['Customer Service']);
+    fireEvent.click(screen.getByRole('button', { name: /Log New Query/i }));
+    expect(screen.getByRole('dialog', { name: 'Log Customer Query' })).toBeTruthy();
+    expect(screen.getByLabelText('Customer Name (Optional)')).toBeTruthy();
+    expect(screen.getByLabelText('Customer IP Number')).toBeTruthy();
+    expect(screen.getByText(/If they are ambiguous or conflict/)).toBeTruthy();
+  });
+});

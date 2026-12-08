@@ -35,14 +35,18 @@ export function findUniqueCustomerByLegacyIdentifiers(name, ipAddress) {
   const nameIds = findIdsByName(customerName);
   const ipIds = findIdsByIpAddress(customerIpAddress);
 
-  const resolvedIdentifiers = [nameIds, ipIds].filter((matches) => matches.length > 0);
-  if (resolvedIdentifiers.length === 0) return null;
-
-  const matches = resolvedIdentifiers.length === 1
-    ? resolvedIdentifiers[0]
-    : resolvedIdentifiers.slice(1).reduce(
-      (candidateIds, currentIds) => candidateIds.filter((id) => currentIds.includes(id)),
-      resolvedIdentifiers[0]
-    );
+  // Limits on each individual lookup detect ambiguity, but intersecting two
+  // truncated lists can invent a unique match (or miss the real one). When
+  // both identifiers exist, query their complete intersection with LIMIT 2.
+  if (nameIds.length && ipIds.length) {
+    const matches = db.prepare(`
+      SELECT id FROM customers
+      WHERE lower(trim(name)) = lower(trim(?))
+        AND trim(coalesce(ip_address, '')) = trim(?)
+      LIMIT 2
+    `).all(customerName, customerIpAddress);
+    return matches.length === 1 ? { id: matches[0].id } : null;
+  }
+  const matches = nameIds.length ? nameIds : ipIds;
   return matches.length === 1 ? { id: matches[0] } : null;
 }
