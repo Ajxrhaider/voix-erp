@@ -5,7 +5,7 @@ import { AppContext } from '../context/AppContext.jsx';
 import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import WorkOrders from './WorkOrders.jsx';
 
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function renderWorkOrders(roles, assignedMaterials = '[]', overrides = {}) {
   const contextValue = {
@@ -28,6 +28,11 @@ function renderWorkOrders(roles, assignedMaterials = '[]', overrides = {}) {
     ...overrides
   };
 
+  const fetchResponse = contextValue.authFetch;
+  contextValue.authFetch = async (route, options) => {
+    const response = await fetchResponse(route, options);
+    return options?.consumeResponse ? options.consumeResponse(response) : response;
+  };
   render(
     <FeedbackProvider>
       <AppContext.Provider value={contextValue}>
@@ -141,6 +146,68 @@ describe('work-order completion controls', () => {
 
     expect(screen.queryByRole('dialog', { name: 'Requisition Materials for WO-UI-001' })).toBeNull();
     expect(refreshSystemData).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks a lost materials request without sending another POST', async () => {
+    const key = 'a0292ef9-98c2-4120-a245-86cbb1484801';
+    vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue(key);
+    const authFetch = vi.fn(async (route) => {
+      if (route.endsWith('/creation-status')) return { ok: true, status: 200, json: async () => ({ found: true, id: 'REQ-REPAIRS', approval_stage: 'Completed' }) };
+      throw new Error('offline');
+    });
+    renderWorkOrders(['Customer Service'], '[]', { inventory: [{ id: 'INV-UI-REQ', item_name: 'Synthetic cable', qty: 6 }], authFetch });
+    fireEvent.click(screen.getByRole('button', { name: /Request Materials/ }));
+    fireEvent.change(screen.getByLabelText('Add Materials to Request List'), { target: { value: 'INV-UI-REQ' } });
+    fireEvent.change(screen.getByLabelText('Quantity to request'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Request List' }));
+    const form = screen.getByRole('button', { name: 'Submit Requisition' }).closest('form');
+    fireEvent.submit(form);
+    expect(await screen.findByText(/Materials request status is unknown/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Submit Requisition' }).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Check request status' }));
+    expect(await screen.findByText(/Saved as REQ-REPAIRS · Completed/)).toBeTruthy();
+    expect(authFetch.mock.calls[0][1].headers['Idempotency-Key']).toBe(key);
+    expect(authFetch.mock.calls[1][1].headers['Idempotency-Key']).toBe(key);
+    fireEvent.click(screen.getByRole('button', { name: 'I checked the requisition list; close' }));
+    expect(screen.queryByRole('dialog', { name: 'Requisition Materials for WO-UI-001' })).toBeNull();
+  });
+
+  it('keeps an absent request status uncertain and supports older servers', async () => {
+    vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('a0292ef9-98c2-4120-a245-86cbb1484801');
+    let calls = 0;
+    const authFetch = vi.fn(async (route) => {
+      if (route.endsWith('/creation-status')) {
+        calls += 1;
+        return calls === 1 ? { ok: true, json: async () => ({ found: false }) } : { ok: false, status: 404, json: async () => ({}) };
+      }
+      throw new Error('offline');
+    });
+    renderWorkOrders(['Customer Service'], '[]', { inventory: [{ id: 'INV-UI-REQ', item_name: 'Synthetic cable', qty: 6 }], authFetch });
+    fireEvent.click(screen.getByRole('button', { name: /Request Materials/ }));
+    fireEvent.change(screen.getByLabelText('Add Materials to Request List'), { target: { value: 'INV-UI-REQ' } });
+    fireEvent.change(screen.getByLabelText('Quantity to request'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Request List' }));
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit Requisition' }).closest('form'));
+    expect(await screen.findByText(/Materials request status is unknown/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Check request status' }));
+    expect(await screen.findByText(/may still be processing/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Check request status' }));
+    expect(await screen.findByText(/Status check unavailable/)).toBeTruthy();
+  });
+
+  it('shows saved warnings and refresh failures without claiming submission failed', async () => {
+    const authFetch = vi.fn(async () => ({ ok: true, status: 201, json: async () => ({ id: 'REQ-TEST', warnings: ['Saved but live updates failed.'] }) }));
+    const refreshSystemData = vi.fn(async () => { throw new Error('offline'); });
+    renderWorkOrders(['Customer Service'], '[]', { inventory: [{ id: 'INV-UI-REQ', item_name: 'Synthetic cable', qty: 6 }], authFetch, refreshSystemData });
+    fireEvent.click(screen.getByRole('button', { name: /Request Materials/ }));
+    fireEvent.change(screen.getByLabelText('Add Materials to Request List'), { target: { value: 'INV-UI-REQ' } });
+    fireEvent.change(screen.getByLabelText('Quantity to request'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Request List' }));
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit Requisition' }).closest('form'));
+    expect(await screen.findByText('Saved but live updates failed.')).toBeTruthy();
+    expect(screen.getByText(/request was saved, but the work-order list could not be refreshed/i)).toBeTruthy();
   });
 
   it('locks work-order completion and prevents duplicate stock-reconciliation calls', async () => {

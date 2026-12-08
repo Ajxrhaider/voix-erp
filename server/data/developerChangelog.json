@@ -1,5 +1,19 @@
 [
   {
+    "id": "work-order-material-request-recovery",
+    "title": "Protect linked work-order material requests after lost responses",
+    "kind": "Fix",
+    "mergedAt": null,
+    "summary": "Work-order requisitions use creator-scoped request keys and status checks, display saved warnings, and distinguish replayed requests; keys are lost when a draft is closed or reloaded."
+  },
+  {
+    "id": "concurrently-dev-tool-upgrade",
+    "title": "Upgrade concurrently development runner",
+    "kind": "Upgrade",
+    "mergedAt": null,
+    "summary": "Updates the development process runner to concurrently 10.1.0; the production application server is unaffected."
+  },
+  {
     "id": "requisition-request-idempotency",
     "title": "Add requisition submission identity and status checks",
     "kind": "Improvement",

@@ -592,12 +592,25 @@ test('requisition creation keys prevent duplicates and status checks remain crea
   assert.match(check.headers.get('cache-control'), /no-store/);
   assert.deepEqual(await check.json(), { found: true, id, approval_stage: 'Completed' });
   const replayAfterCompletion = await send();
-  assert.deepEqual(await replayAfterCompletion.json(), { id, replayed: true });
+  assert.deepEqual(await replayAfterCompletion.json(), { id, replayed: true, approval_stage: 'Completed' });
   const other = await api('/api/inventory/requisitions/creation-status', { authToken: tokens.sales, headers });
   assert.deepEqual(await other.json(), { found: false });
   assert.equal((await api('/api/inventory/requisitions/creation-status', { headers })).status, 401);
   assert.equal((await api('/api/inventory/requisitions/creation-status', { authToken: requesterToken, headers: { 'Idempotency-Key': 'bad-key' } })).status, 400);
   assert.equal((await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', body: details, headers: { 'Idempotency-Key': 'bad-key' } })).status, 400);
+});
+
+test('a linked work-order materials request can be replayed without a duplicate', async () => {
+  const headers = { 'Idempotency-Key': 'b0292ef9-98c2-4120-a245-86cbb1484801' };
+  const body = { type: 'Materials', purpose: 'Synthetic work-order replay', work_order_id: 'WO-READ-001', materials_list: [{ itemId: 'INV-READ-001', itemName: 'Synthetic Drop Cable', qty: 2 }] };
+  const send = () => api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', headers, body });
+  const first = await send();
+  assert.equal(first.status, 201);
+  const { id } = await first.json();
+  const second = await send();
+  assert.equal(second.status, 200);
+  assert.deepEqual(await second.json(), { id, replayed: true, approval_stage: 'Pending Accounting' });
+  assert.equal(db.prepare('SELECT count(*) AS count FROM requisitions WHERE purpose = ?').get(body.purpose).count, 1);
 });
 
 test('a saved requisition returns a warning rather than a failure when broadcasting fails', async () => {

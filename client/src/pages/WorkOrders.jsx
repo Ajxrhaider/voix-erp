@@ -1,4 +1,4 @@
-import React, { useState, useContext, useMemo } from 'react';
+import React, { useState, useContext, useMemo, useRef } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
@@ -14,6 +14,13 @@ export default function WorkOrders() {
   const [isMatReqModalOpen, setIsMatReqModalOpen] = useState(false);
   const [isFulfillModalOpen, setIsFulfillModalOpen] = useState(false);
   const [isReqSubmitting, setIsReqSubmitting] = useState(false);
+  const reqSubmittingRef = useRef(false);
+  const reqUnknownRef = useRef(false);
+  const reqKeyRef = useRef(null);
+  const statusCheckRef = useRef(false);
+  const [reqUnknown, setReqUnknown] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [requestStatus, setRequestStatus] = useState('');
   const [isFulfillSubmitting, setIsFulfillSubmitting] = useState(false);
   const [activeWO, setActiveWO] = useState(null);
   
@@ -108,28 +115,76 @@ export default function WorkOrders() {
 
   const handleSubmitReq = async (e) => {
     e.preventDefault();
-    if (isReqSubmitting) return;
+    if (reqSubmittingRef.current || reqUnknownRef.current) return;
     if (reqData.materials_list.length === 0) {
       setErrorMessage('Please add at least one material to the request list.');
       return;
     }
+    // Keep the key only for this draft: it connects a lost response to the
+    // creator-scoped status endpoint without storing work-order data locally.
+    if (!reqKeyRef.current && typeof globalThis.crypto?.randomUUID === 'function') reqKeyRef.current = globalThis.crypto.randomUUID();
+    reqSubmittingRef.current = true;
     setErrorMessage('');
     setIsReqSubmitting(true);
     try {
-      const response = await authFetch('/api/inventory/requisitions', { method: 'POST', body: JSON.stringify(reqData) });
-      await readResponse(response, 'Materials requisition could not be submitted.');
+      const { response, body } = await authFetch('/api/inventory/requisitions', {
+        method: 'POST', body: JSON.stringify(reqData),
+        ...(reqKeyRef.current ? { headers: { 'Idempotency-Key': reqKeyRef.current } } : {}),
+        consumeResponse: async (response) => ({ response, body: await response.json() })
+      });
+      if (!response.ok) {
+        const error = new Error(body?.message || 'Materials requisition could not be submitted.');
+        error.definiteRejection = response.status >= 400 && response.status < 500 && response.status !== 408;
+        throw error;
+      }
+      if (typeof body?.id !== 'string' || !body.id.trim()) throw new Error('Invalid requisition response');
       setIsMatReqModalOpen(false);
-      setIsReqSubmitting(false);
-      notify(`Materials requisition linked to ${activeWO.id} and sent for approval.`, { type: 'success' });
+      reqKeyRef.current = null;
+      const warnings = Array.isArray(body.warnings) ? body.warnings : [];
+      for (const warning of warnings) notify(warning, { type: 'error' });
+      if (!warnings.length) notify(body.replayed ? 'This materials request was already saved; check its current approval stage.' : `Materials requisition linked to ${activeWO.id} and sent for approval.`, { type: 'success' });
       try {
         await refreshSystemData();
-      } catch (error) {
-        notify(error.message || 'The request was saved, but the work-order list could not be refreshed.', { type: 'error' });
+      } catch {
+        notify('The request was saved, but the work-order list could not be refreshed. Refresh before submitting another.', { type: 'error' });
       }
     } catch (error) {
-      setErrorMessage(error.message || 'Materials requisition could not be submitted.');
+      if (error.definiteRejection) {
+        reqKeyRef.current = null;
+        setErrorMessage(error.message);
+      } else {
+        // The server may already have committed. Freeze the draft until a
+        // status check or deliberate review instead of posting it twice.
+        reqUnknownRef.current = true;
+        setReqUnknown(true);
+        setErrorMessage('Materials request status is unknown. Check the request before submitting it again.');
+      }
     } finally {
+      reqSubmittingRef.current = false;
       setIsReqSubmitting(false);
+    }
+  };
+
+  const checkReqStatus = async () => {
+    if (!reqKeyRef.current || statusCheckRef.current) return;
+    statusCheckRef.current = true;
+    setCheckingStatus(true);
+    setRequestStatus('');
+    try {
+      const { response, body } = await authFetch('/api/inventory/requisitions/creation-status', {
+        headers: { 'Idempotency-Key': reqKeyRef.current },
+        consumeResponse: async (response) => ({ response, body: await response.json() })
+      });
+      if (!response.ok || typeof body?.found !== 'boolean') throw new Error('Status unavailable');
+      if (body.found && (typeof body.id !== 'string' || typeof body.approval_stage !== 'string')) throw new Error('Invalid status');
+      setRequestStatus(body.found
+        ? `Saved as ${body.id} · ${body.approval_stage}. Do not submit it again.`
+        : 'No matching request found yet. It may still be processing; check again or review the requisition list.');
+    } catch {
+      setRequestStatus('Status check unavailable. Review the requisition list before submitting again.');
+    } finally {
+      statusCheckRef.current = false;
+      setCheckingStatus(false);
     }
   };
 
@@ -240,32 +295,32 @@ export default function WorkOrders() {
       {/* Materials Requisition Modal */}
       {isMatReqModalOpen && activeWO && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-labelledby="material-requisition-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-busy={isReqSubmitting} aria-labelledby="material-requisition-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="material-requisition-title" className="font-bold text-base sm:text-lg border-b border-slate-200 pb-2 mb-4 leading-tight text-slate-900">Requisition Materials for {activeWO.id}</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleSubmitReq} aria-busy={isReqSubmitting} className="space-y-4">
               <div>
                 <label htmlFor="work-order-materials-purpose" className="text-[10px] font-bold text-slate-900 block mb-1">Purpose / Justification</label>
-                <textarea id="work-order-materials-purpose" required disabled={isReqSubmitting} value={reqData.purpose} onChange={e => setReqData({...reqData, purpose: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 h-20 placeholder-slate-400 disabled:cursor-wait disabled:opacity-60" placeholder="Justification..." />
+                <textarea id="work-order-materials-purpose" required disabled={isReqSubmitting || reqUnknown} value={reqData.purpose} onChange={e => setReqData({...reqData, purpose: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 h-20 placeholder-slate-400 disabled:cursor-wait disabled:opacity-60" placeholder="Justification..." />
               </div>
               
               <div className="bg-slate-50 p-3 sm:p-4 rounded-lg border border-slate-200">
                 <label htmlFor="requisition-inventory-item" className="text-[11px] sm:text-xs font-bold block mb-2 text-slate-900">Add Materials to Request List</label>
                 <div className="flex flex-col sm:flex-row gap-2 mb-3">
-                  <select id="requisition-inventory-item" disabled={isReqSubmitting} value={selectedItem} onChange={e => setSelectedItem(e.target.value)} className="w-full border border-slate-300 p-2.5 sm:p-2 rounded-lg sm:rounded text-sm bg-white text-slate-900 font-bold disabled:cursor-wait disabled:opacity-60">
+                  <select id="requisition-inventory-item" disabled={isReqSubmitting || reqUnknown} value={selectedItem} onChange={e => setSelectedItem(e.target.value)} className="w-full border border-slate-300 p-2.5 sm:p-2 rounded-lg sm:rounded text-sm bg-white text-slate-900 font-bold disabled:cursor-wait disabled:opacity-60">
                     <option value="">Select Inventory Item...</option>
                     {inventory.map(i => <option key={i.id} value={i.id}>{i.item_name} (Avail: {i.qty})</option>)}
                   </select>
-                  <input type="number" min="1" step="1" disabled={isReqSubmitting} aria-label="Quantity to request" placeholder="Qty" value={selectedQty} onChange={e => setSelectedQty(e.target.value)} className="w-full sm:w-24 border border-slate-300 p-2.5 sm:p-2 rounded-lg sm:rounded text-sm bg-white text-slate-900 placeholder-slate-400 font-mono font-bold disabled:cursor-wait disabled:opacity-60" />
+                  <input type="number" min="1" step="1" disabled={isReqSubmitting || reqUnknown} aria-label="Quantity to request" placeholder="Qty" value={selectedQty} onChange={e => setSelectedQty(e.target.value)} className="w-full sm:w-24 border border-slate-300 p-2.5 sm:p-2 rounded-lg sm:rounded text-sm bg-white text-slate-900 placeholder-slate-400 font-mono font-bold disabled:cursor-wait disabled:opacity-60" />
                 </div>
-                <button type="button" disabled={isReqSubmitting} onClick={() => handleAddMaterialToCart(setReqData, reqData, 'materials_list')} className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 sm:py-2 rounded-lg sm:rounded text-xs shadow-sm transition disabled:cursor-wait disabled:opacity-60">Add to Request List</button>
+                <button type="button" disabled={isReqSubmitting || reqUnknown} onClick={() => handleAddMaterialToCart(setReqData, reqData, 'materials_list')} className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 sm:py-2 rounded-lg sm:rounded text-xs shadow-sm transition disabled:cursor-wait disabled:opacity-60">Add to Request List</button>
                 
                 {reqData.materials_list.length > 0 && (
                   <ul className="erp-readable-list mt-4 text-[11px] sm:text-xs space-y-1.5 font-mono text-slate-900 bg-white p-2 rounded border border-slate-200">
                     {reqData.materials_list.map((m, i) => (
                       <li key={i} className="flex justify-between items-center border-b border-slate-100 pb-1.5 pt-1">
                         <span className="font-bold">{m.itemName} <span className="text-blue-800 bg-blue-50 px-1.5 rounded">x{m.qty}</span></span>
-                        <button type="button" disabled={isReqSubmitting} aria-label={`Remove ${m.itemName} from request`} onClick={() => handleRemoveFromCart(setReqData, reqData, 'materials_list', i)} className="text-red-600 hover:text-red-800 bg-red-50 p-1.5 rounded transition disabled:cursor-wait disabled:opacity-60"><Trash2 className="w-3.5 h-3.5"/></button>
+                        <button type="button" disabled={isReqSubmitting || reqUnknown} aria-label={`Remove ${m.itemName} from request`} onClick={() => handleRemoveFromCart(setReqData, reqData, 'materials_list', i)} className="text-red-600 hover:text-red-800 bg-red-50 p-1.5 rounded transition disabled:cursor-wait disabled:opacity-60"><Trash2 className="w-3.5 h-3.5"/></button>
                       </li>
                     ))}
                   </ul>
@@ -273,9 +328,14 @@ export default function WorkOrders() {
               </div>
 
               <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
-                <button type="button" disabled={isReqSubmitting} onClick={() => { setErrorMessage(''); setIsMatReqModalOpen(false); }} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm disabled:cursor-wait disabled:opacity-60">Cancel</button>
-                <button type="submit" disabled={isReqSubmitting} className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition disabled:cursor-wait disabled:opacity-60">{isReqSubmitting ? 'Submitting…' : 'Submit Requisition'}</button>
+                <button type="button" disabled={isReqSubmitting || reqUnknown} onClick={() => { setErrorMessage(''); setIsMatReqModalOpen(false); }} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm disabled:cursor-wait disabled:opacity-60">Cancel</button>
+                <button type="submit" disabled={isReqSubmitting || reqUnknown} className="px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm shadow-sm w-full sm:w-auto transition disabled:cursor-wait disabled:opacity-60">{isReqSubmitting ? 'Submitting…' : 'Submit Requisition'}</button>
               </div>
+              {reqUnknown && <div className="space-y-2">
+                {reqKeyRef.current && <button type="button" disabled={checkingStatus} onClick={checkReqStatus} className="min-h-11 w-full rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-800 disabled:opacity-60">{checkingStatus ? 'Checking…' : 'Check request status'}</button>}
+                {requestStatus && <p role="status" className="break-words rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{requestStatus}</p>}
+                <button type="button" disabled={checkingStatus} onClick={() => { reqKeyRef.current = null; reqUnknownRef.current = false; setReqUnknown(false); setRequestStatus(''); setErrorMessage(''); setIsMatReqModalOpen(false); }} className="min-h-11 w-full rounded-lg border border-amber-700 px-4 py-2 text-sm font-bold text-amber-900 disabled:opacity-60">I checked the requisition list; close</button>
+              </div>}
             </form>
           </div>
         </div>

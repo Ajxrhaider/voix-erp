@@ -315,8 +315,8 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
   try {
     const createRequest = db.transaction(() => {
       if (creationKey) {
-        const previous = db.prepare('SELECT id, creation_hash FROM requisitions WHERE requested_by = ? AND creation_key = ?').get(req.user.id, creationKey);
-        if (previous) return previous.creation_hash === creationHash ? { id: previous.id, replayed: true } : { keyConflict: true };
+        const previous = db.prepare('SELECT id, creation_hash, approval_stage FROM requisitions WHERE requested_by = ? AND creation_key = ?').get(req.user.id, creationKey);
+        if (previous) return previous.creation_hash === creationHash ? { id: previous.id, replayed: true, approval_stage: previous.approval_stage } : { keyConflict: true };
       }
       if (workOrderId && !db.prepare('SELECT id FROM work_orders WHERE id = ?').get(workOrderId)) return { missingWorkOrder: true };
       const requisitionId = generateId('requisition', 'REQ');
@@ -344,7 +344,7 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
     const result = createRequest.immediate();
     if (result.keyConflict) return res.status(409).json({ message: 'This request key was already used for different requisition details.' });
     if (result.missingWorkOrder) return res.status(404).json({ message: 'The linked work order was not found.' });
-    if (result.replayed) return res.json({ id: result.id, replayed: true });
+    if (result.replayed) return res.json({ id: result.id, replayed: true, approval_stage: result.approval_stage });
     const { id } = result;
     // This transaction is committed. Notification failure must not invite a
     // duplicate requisition by presenting the saved request as a failure.
