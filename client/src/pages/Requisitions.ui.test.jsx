@@ -5,7 +5,7 @@ import { AppContext } from '../context/AppContext.jsx';
 import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import Requisitions from './Requisitions.jsx';
 
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function renderRequisitions(roles, amount, materialsList = '[]', type = 'Cash', overrides = {}) {
   const contextValue = {
@@ -145,6 +145,56 @@ describe('requisition amount projection', () => {
     expect(authFetch).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'I checked the requisition list; close' }));
     expect(screen.queryByRole('dialog', { name: 'Submit Requisition' })).toBeNull();
+  });
+
+  it('checks the same request key after a lost response, even if already completed', async () => {
+    const key = 'a0292ef9-98c2-4120-a245-86cbb1484801';
+    vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue(key);
+    const authFetch = vi.fn(async (route) => {
+      if (route.endsWith('/creation-status')) return { ok: true, status: 200, json: async () => ({ found: true, id: 'REQ-SAVED-1', approval_stage: 'Completed' }) };
+      throw new Error('connection lost');
+    });
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
+    fireEvent.change(screen.getByLabelText('Amount Requested'), { target: { value: '10' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit Request' }).closest('form'));
+    expect(await screen.findByText(/Requisition status is unknown/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Check request status' }));
+    expect(await screen.findByText(/Saved as REQ-SAVED-1 · Completed/)).toBeTruthy();
+    expect(authFetch.mock.calls[0][1].headers['Idempotency-Key']).toBe(key);
+    expect(authFetch.mock.calls[1][1].headers['Idempotency-Key']).toBe(key);
+  });
+
+  it('does not claim a missing status proves failure', async () => {
+    vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('a0292ef9-98c2-4120-a245-86cbb1484801');
+    const authFetch = vi.fn(async (route) => {
+      if (route.endsWith('/creation-status')) return { ok: true, status: 200, json: async () => ({ found: false }) };
+      throw new Error('offline');
+    });
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
+    fireEvent.change(screen.getByLabelText('Amount Requested'), { target: { value: '10' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit Request' }).closest('form'));
+    expect(await screen.findByText(/Requisition status is unknown/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Check request status' }));
+    expect(await screen.findByText(/may still be processing/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Submit Request' }).closest('fieldset').disabled).toBe(true);
+  });
+
+  it('uses a fresh key for each successfully submitted request', async () => {
+    const uuid = vi.spyOn(globalThis.crypto, 'randomUUID')
+      .mockReturnValueOnce('a0292ef9-98c2-4120-a245-86cbb1484801')
+      .mockReturnValueOnce('a0292ef9-98c2-4120-a245-86cbb1484802');
+    const authFetch = vi.fn(async () => ({ ok: true, status: 201, json: async () => ({ id: 'REQ-NEW' }) }));
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', { authFetch });
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
+      fireEvent.change(screen.getByLabelText('Amount Requested'), { target: { value: '10' } });
+      fireEvent.submit(screen.getByRole('button', { name: 'Submit Request' }).closest('form'));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Submit Requisition' })).toBeNull());
+    }
+    expect(uuid).toHaveBeenCalledTimes(2);
+    expect(authFetch.mock.calls[0][1].headers['Idempotency-Key']).not.toBe(authFetch.mock.calls[1][1].headers['Idempotency-Key']);
   });
 
   it('allows correction after a definite rejection', async () => {

@@ -66,10 +66,11 @@ const tokens = {
   visitor: createTestToken(['Contractor'])
 };
 
-async function api(pathname, { authToken, method = 'GET', body } = {}) {
+async function api(pathname, { authToken, method = 'GET', body, headers = {} } = {}) {
   return fetch(`${baseUrl}${pathname}`, {
     method,
     headers: {
+      ...headers,
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
     },
@@ -568,6 +569,35 @@ test('developer changelog requires an authorized admin role and returns private 
     assert.ok(entries.some((entry) => entry.id === 'admin-developer-changelog'));
     assert.ok(entries.some((entry) => entry.pullRequest === 84));
   }
+});
+
+test('requisition creation keys prevent duplicates and status checks remain creator-scoped', async () => {
+  const key = 'a0292ef9-98c2-4120-a245-86cbb1484801';
+  const headers = { 'Idempotency-Key': key };
+  const details = { type: 'Cash', purpose: 'Synthetic idempotent request', amount: '12.34' };
+  const send = () => api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', body: details, headers });
+  const responses = await Promise.all([send(), send()]);
+  assert.deepEqual(responses.map((response) => response.status).sort(), [200, 201]);
+  const results = await Promise.all(responses.map((response) => response.json()));
+  assert.equal(results[0].id, results[1].id);
+  assert.equal(results.filter((result) => result.replayed === true).length, 1);
+  const id = results[0].id;
+  assert.equal(db.prepare('SELECT count(*) AS count FROM requisitions WHERE requested_by = ? AND creation_key = ?').get('EMP-READ-REQUESTER', key).count, 1);
+
+  const different = await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', body: { ...details, amount: '13' }, headers });
+  assert.equal(different.status, 409);
+  db.prepare("UPDATE requisitions SET approval_stage = 'Completed' WHERE id = ?").run(id);
+  const check = await api('/api/inventory/requisitions/creation-status', { authToken: requesterToken, headers });
+  assert.equal(check.status, 200);
+  assert.match(check.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await check.json(), { found: true, id, approval_stage: 'Completed' });
+  const replayAfterCompletion = await send();
+  assert.deepEqual(await replayAfterCompletion.json(), { id, replayed: true });
+  const other = await api('/api/inventory/requisitions/creation-status', { authToken: tokens.sales, headers });
+  assert.deepEqual(await other.json(), { found: false });
+  assert.equal((await api('/api/inventory/requisitions/creation-status', { headers })).status, 401);
+  assert.equal((await api('/api/inventory/requisitions/creation-status', { authToken: requesterToken, headers: { 'Idempotency-Key': 'bad-key' } })).status, 400);
+  assert.equal((await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', body: details, headers: { 'Idempotency-Key': 'bad-key' } })).status, 400);
 });
 
 test('a saved requisition returns a warning rather than a failure when broadcasting fails', async () => {

@@ -1,5 +1,6 @@
 import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
+import { createHash } from 'node:crypto';
 import db, { generateId } from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { sendEmail } from '../utils/mailer.js';
@@ -272,10 +273,28 @@ router.get('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITION
   }));
 });
 
+// Lookup uses a header rather than a URL so request keys are not retained in
+// access logs. A key is scoped to its creator, never a cross-user search.
+function readCreationKey(req) {
+  const key = req.get('Idempotency-Key');
+  if (key === undefined) return null;
+  return /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(key) ? key.toLowerCase() : false;
+}
+
+router.get('/requisitions/creation-status', authenticateToken, requireRoles(CAN_VIEW_REQUISITIONS), (req, res) => {
+  const key = readCreationKey(req);
+  if (!key) return res.status(400).json({ message: 'A valid request key is required.' });
+  const record = db.prepare('SELECT id, approval_stage FROM requisitions WHERE requested_by = ? AND creation_key = ?').get(req.user.id, key);
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.json(record ? { found: true, id: record.id, approval_stage: record.approval_stage } : { found: false });
+});
+
 router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIONS), (req, res) => {
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
     return res.status(400).json({ message: 'Provide requisition details as a JSON object.' });
   }
+  const creationKey = readCreationKey(req);
+  if (creationKey === false) return res.status(400).json({ message: 'The request key must be a valid UUID v4.' });
   const type = req.body.type;
   const purpose = String(req.body.purpose || '').trim();
   const amountMinorUnits = type === 'Cash' ? parseMoneyMinorUnits(req.body.amount) : 0;
@@ -291,19 +310,22 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
   if (type === 'Materials' && !materials) {
     return res.status(400).json({ message: 'Add one or more valid inventory items and quantities.' });
   }
-  if (workOrderId && !db.prepare('SELECT id FROM work_orders WHERE id = ?').get(workOrderId)) {
-    return res.status(404).json({ message: 'The linked work order was not found.' });
-  }
-
+  // Hash the normalized fields we actually store, not arbitrary JSON order.
+  const creationHash = creationKey ? createHash('sha256').update(JSON.stringify({ type, purpose, amountMinorUnits, materials, workOrderId })).digest('hex') : null;
   try {
     const createRequest = db.transaction(() => {
+      if (creationKey) {
+        const previous = db.prepare('SELECT id, creation_hash FROM requisitions WHERE requested_by = ? AND creation_key = ?').get(req.user.id, creationKey);
+        if (previous) return previous.creation_hash === creationHash ? { id: previous.id, replayed: true } : { keyConflict: true };
+      }
+      if (workOrderId && !db.prepare('SELECT id FROM work_orders WHERE id = ?').get(workOrderId)) return { missingWorkOrder: true };
       const requisitionId = generateId('requisition', 'REQ');
       const requester = db.prepare('SELECT department FROM users WHERE id = ?').get(req.user.id);
       db.prepare(`
         INSERT INTO requisitions (
           id, type, requested_by, department, purpose, amount, materials_list,
-          approval_stage, work_order_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending Accounting', ?)
+          approval_stage, work_order_id, creation_key, creation_hash
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending Accounting', ?, ?, ?)
       `).run(
         requisitionId,
         type,
@@ -312,12 +334,18 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
         purpose,
         type === 'Cash' ? amountMinorUnits / 100 : 0,
         JSON.stringify(materials || []),
-        workOrderId || null
+        workOrderId || null,
+        creationKey,
+        creationHash
       );
-      return requisitionId;
+      return { id: requisitionId, replayed: false };
     });
 
-    const id = createRequest();
+    const result = createRequest.immediate();
+    if (result.keyConflict) return res.status(409).json({ message: 'This request key was already used for different requisition details.' });
+    if (result.missingWorkOrder) return res.status(404).json({ message: 'The linked work order was not found.' });
+    if (result.replayed) return res.json({ id: result.id, replayed: true });
+    const { id } = result;
     // This transaction is committed. Notification failure must not invite a
     // duplicate requisition by presenting the saved request as a failure.
     const warnings = [];

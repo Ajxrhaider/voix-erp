@@ -1,5 +1,19 @@
 [
   {
+    "id": "requisition-request-idempotency",
+    "title": "Add requisition submission identity and status checks",
+    "kind": "Improvement",
+    "mergedAt": null,
+    "summary": "Optional creator-scoped request keys prevent duplicate keyed submissions; the requisition form can check a saved request after a lost response. Older clients and lost draft keys remain unprotected."
+  },
+  {
+    "id": "bcryptjs-major-upgrade",
+    "title": "Upgrade bcryptjs while retaining legacy hash compatibility",
+    "kind": "Upgrade",
+    "mergedAt": null,
+    "summary": "Upgrades bcryptjs to 3.0.3 and tests verification of a bcryptjs 2.4.3 hash; Node 24 verification remains required."
+  },
+  {
     "id": "requisition-outcome-safety",
     "title": "Protect requisition creation outcomes",
     "kind": "Fix",

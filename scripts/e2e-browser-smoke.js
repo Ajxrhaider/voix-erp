@@ -729,6 +729,27 @@ async function main() {
       assert.ok(bounds.left >= -1 && bounds.right <= bounds.width + 1, `Requisition dialog should fit viewport: ${JSON.stringify(bounds)}`);
       await requestDialog.getByRole('button', { name: 'Cancel' }).click();
     }
+    // Deliver the POST to the API but drop its response, then confirm the
+    // server-side request identity from the phone-sized interface.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const requisitionRoute = '**/api/inventory/requisitions';
+    await page.route(requisitionRoute, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const response = await route.fetch();
+      assert.equal(response.status(), 201);
+      await route.abort();
+    });
+    await page.getByRole('button', { name: 'New Request', exact: true }).click();
+    const uncertainRequest = page.getByRole('dialog', { name: 'Submit Requisition' });
+    await uncertainRequest.getByPlaceholder('Detailed justification...').fill('Synthetic lost-response requisition');
+    await uncertainRequest.getByLabel('Amount Requested').fill('12.34');
+    await uncertainRequest.getByRole('button', { name: 'Submit Request' }).click();
+    await uncertainRequest.getByText(/Requisition status is unknown/).waitFor();
+    await uncertainRequest.getByRole('button', { name: 'Check request status' }).click();
+    await uncertainRequest.getByText(/Saved as REQ-.*Pending Accounting/).waitFor();
+    await uncertainRequest.getByRole('button', { name: 'I checked the requisition list; close' }).click();
+    await page.unroute(requisitionRoute);
+    await page.setViewportSize({ width: 1365, height: 900 });
     const requisitionCard = page.getByText(fiberRequisitionPurpose, { exact: true }).locator('xpath=../../..');
     await requisitionCard.getByRole('button', { name: 'Sign & Approve', exact: true }).waitFor({ state: 'visible' });
     for (let approvalStep = 0; approvalStep < 3; approvalStep += 1) {
