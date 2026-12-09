@@ -1,3 +1,4 @@
+// Idle timestamps are shared across tabs; invalid or missing values fail closed.
 export const SESSION_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 export const SESSION_ACTIVITY_SYNC_INTERVAL_MS = 5 * 1000;
 export const SESSION_ACTIVITY_STORAGE_KEY = 'voix_session_last_activity';

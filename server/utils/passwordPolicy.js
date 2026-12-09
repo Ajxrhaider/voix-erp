@@ -1,4 +1,5 @@
 export const MIN_NEW_PASSWORD_LENGTH = 12;
+// bcrypt considers at most 72 UTF-8 bytes, not 72 Unicode characters.
 export const MAX_BCRYPT_PASSWORD_BYTES = 72;
 
 export function validateNewPassword(password) {

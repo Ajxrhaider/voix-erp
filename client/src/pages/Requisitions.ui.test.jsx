@@ -5,7 +5,7 @@ import { AppContext } from '../context/AppContext.jsx';
 import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import Requisitions from './Requisitions.jsx';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.restoreAllMocks(); });
 
 function renderRequisitions(roles, amount, materialsList = '[]', type = 'Cash', overrides = {}) {
   const contextValue = {
@@ -145,6 +145,38 @@ describe('requisition amount projection', () => {
     expect(authFetch).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'I checked the requisition list; close' }));
     expect(screen.queryByRole('dialog', { name: 'Submit Requisition' })).toBeNull();
+  });
+
+  it('restores a pending request for the same user after remount and can check it', async () => {
+    const key = 'a0292ef9-98c2-4120-a245-86cbb1484801';
+    vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue(key);
+    const authFetch = vi.fn(async (route) => {
+      if (route.endsWith('/creation-status')) return { ok: true, status: 200, json: async () => ({ found: true, id: 'REQ-RESTORED', approval_stage: 'Completed' }) };
+      throw new Error('offline');
+    });
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', { authFetch, user: { id: 'EMP-RECOVERY' } });
+    fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
+    fireEvent.change(screen.getByLabelText('Amount Requested'), { target: { value: '10' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit Request' }).closest('form'));
+    expect(await screen.findByText(/Requisition status is unknown/)).toBeTruthy();
+    expect(sessionStorage.getItem('voix-requisition-pending:EMP-RECOVERY')).toBe(key);
+    cleanup();
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', { authFetch, user: { id: 'EMP-RECOVERY' } });
+    expect(screen.getByRole('heading', { name: 'Unresolved requisition submission' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New Request' }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Check previous request status' }));
+    expect(await screen.findByText(/Saved as REQ-RESTORED · Completed/)).toBeTruthy();
+    expect(authFetch.mock.calls.at(-1)[1].headers['Idempotency-Key']).toBe(key);
+    fireEvent.click(screen.getByRole('button', { name: 'I checked; dismiss recovery' }));
+    expect(sessionStorage.getItem('voix-requisition-pending:EMP-RECOVERY')).toBeNull();
+    expect(screen.getByRole('button', { name: 'New Request' }).disabled).toBe(false);
+  });
+
+  it('does not restore another user’s request key', () => {
+    sessionStorage.setItem('voix-requisition-pending:EMP-OTHER', 'a0292ef9-98c2-4120-a245-86cbb1484801');
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', { user: { id: 'EMP-CURRENT' } });
+    expect(screen.queryByRole('heading', { name: 'Unresolved requisition submission' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'New Request' }).disabled).toBe(false);
   });
 
   it('checks the same request key after a lost response, even if already completed', async () => {

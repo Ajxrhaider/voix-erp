@@ -29,6 +29,7 @@ export default function CsvExportButton({
     } catch {
       setStatus('Unable to start CSV download. Please try again.');
     } finally {
+      // Release the temporary object URL after the browser has started the download.
       link?.remove();
       if (url) window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
