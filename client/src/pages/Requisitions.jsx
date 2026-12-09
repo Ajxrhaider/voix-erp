@@ -4,6 +4,7 @@ import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { FileSignature, Plus, CheckCircle, Clock, PackagePlus, Trash2, XCircle, Search, X } from 'lucide-react';
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
+import RequisitionRecovery, { useRequisitionRecovery } from '../components/RequisitionRecovery.jsx';
 
 function parseMoneyMinorUnits(value) {
   const match = String(value ?? '').trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
@@ -20,7 +21,8 @@ function formatNairaAmount(value) {
 }
 
 export default function Requisitions() {
-  const { requisitions, inventory, workOrders, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
+  const { requisitions, inventory, workOrders, authFetch, refreshSystemData, hasRole, user } = useContext(AppContext);
+  const { pendingKey, remember, forget } = useRequisitionRecovery(user?.id);
   const { confirm, notify } = useFeedback();
   const inventoryRows = Array.isArray(inventory) ? inventory : [];
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -75,6 +77,11 @@ export default function Requisitions() {
     createRequestPendingRef.current = true;
     // The key lives only for this draft; never persist requisition contents in browser storage.
     if (!creationKeyRef.current && typeof globalThis.crypto?.randomUUID === 'function') creationKeyRef.current = globalThis.crypto.randomUUID();
+    if (creationKeyRef.current && !remember(creationKeyRef.current)) {
+      setErrorMessage('Resolve the previous requisition submission before creating another.');
+      createRequestPendingRef.current = false;
+      return;
+    }
     setIsSubmittingRequest(true);
     setErrorMessage('');
     try {
@@ -90,6 +97,7 @@ export default function Requisitions() {
       }
       if (typeof body?.id !== 'string' || !body.id.trim()) throw new Error('Invalid requisition response');
       setIsModalOpen(false);
+      forget(creationKeyRef.current);
       creationKeyRef.current = null;
       setCreationStatus('');
       setFormData({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' });
@@ -105,6 +113,7 @@ export default function Requisitions() {
       }
     } catch (error) {
       if (error.definiteRejection) {
+        forget(creationKeyRef.current);
         creationKeyRef.current = null;
         setErrorMessage(error.message);
       } else {
@@ -285,9 +294,10 @@ export default function Requisitions() {
         </div>
       )}
       headerActions={
-        <button onClick={() => { setErrorMessage(''); setFormData({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' }); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> New Request</button>
+        <button disabled={Boolean(pendingKey)} onClick={() => { setErrorMessage(''); setFormData({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' }); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> New Request</button>
       }
     >
+      {pendingKey && !isModalOpen && <RequisitionRecovery pendingKey={pendingKey} authFetch={authFetch} onAcknowledge={forget} />}
       {errorMessage && !isModalOpen && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
       <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
         {filteredReqs.map(req => (
@@ -415,7 +425,7 @@ export default function Requisitions() {
               {createOutcomeUnknown && <div className="mt-4 space-y-2">
                 {creationKeyRef.current && <button type="button" disabled={checkingCreation} onClick={checkCreationStatus} className="min-h-11 w-full rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-800 disabled:opacity-60">{checkingCreation ? 'Checking…' : 'Check request status'}</button>}
                 {creationStatus && <p role="status" className="break-words rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{creationStatus}</p>}
-                <button type="button" disabled={checkingCreation} onClick={() => { creationKeyRef.current = null; createOutcomeUnknownRef.current = false; setCreateOutcomeUnknown(false); setCreationStatus(''); setErrorMessage(''); setIsModalOpen(false); }} className="min-h-11 w-full rounded-lg border border-amber-700 px-4 py-2 text-sm font-bold text-amber-900 disabled:opacity-60">I checked the requisition list; close</button>
+                <button type="button" disabled={checkingCreation} onClick={() => { forget(creationKeyRef.current); creationKeyRef.current = null; createOutcomeUnknownRef.current = false; setCreateOutcomeUnknown(false); setCreationStatus(''); setErrorMessage(''); setIsModalOpen(false); }} className="min-h-11 w-full rounded-lg border border-amber-700 px-4 py-2 text-sm font-bold text-amber-900 disabled:opacity-60">I checked the requisition list; close</button>
               </div>}
             </form>
           </div>

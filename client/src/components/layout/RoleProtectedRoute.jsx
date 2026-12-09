@@ -5,6 +5,7 @@ import { hasModuleAccess, hasRoleWorkspaceAccess } from '../../utils/moduleAcces
 
 export default function RoleProtectedRoute({ modulePath, workspaceRole, children }) {
   const { user } = useContext(AppContext);
+  // This improves navigation UX; the API must independently enforce authorization.
   const allowed = workspaceRole
     ? hasRoleWorkspaceAccess(user?.roles, workspaceRole)
     : hasModuleAccess(user?.roles, modulePath);

@@ -282,10 +282,11 @@ function readCreationKey(req) {
 }
 
 router.get('/requisitions/creation-status', authenticateToken, requireRoles(CAN_VIEW_REQUISITIONS), (req, res) => {
+  // Keep both successful and invalid-key responses out of browser and proxy caches.
+  res.setHeader('Cache-Control', 'private, no-store');
   const key = readCreationKey(req);
   if (!key) return res.status(400).json({ message: 'A valid request key is required.' });
   const record = db.prepare('SELECT id, approval_stage FROM requisitions WHERE requested_by = ? AND creation_key = ?').get(req.user.id, key);
-  res.setHeader('Cache-Control', 'private, no-store');
   return res.json(record ? { found: true, id: record.id, approval_stage: record.approval_stage } : { found: false });
 });
 

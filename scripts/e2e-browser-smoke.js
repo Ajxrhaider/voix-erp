@@ -719,13 +719,15 @@ async function main() {
     });
     await materialsForm.getByRole('button', { name: 'Submit Requisition', exact: true }).click();
     await materialsForm.getByText(/Materials request status is unknown/).waitFor();
-    await materialsForm.getByRole('button', { name: 'Check request status' }).click();
-    await materialsForm.getByText(/Saved as REQ-.*Pending Accounting/).waitFor();
-    await materialsForm.getByRole('button', { name: 'I checked the requisition list; close' }).click();
     await page.unroute(workOrderRequestRoute);
-    await page.setViewportSize({ width: 1365, height: 900 });
+    // The key survives reload in this tab, without persisting the form contents.
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Field Work Orders' }).waitFor();
+    const recovery = page.getByRole('region', { name: 'Unresolved requisition submission' });
+    await recovery.getByRole('button', { name: 'Check previous request status' }).click();
+    await recovery.getByText(/Saved as REQ-.*Pending Accounting/).waitFor();
+    await recovery.getByRole('button', { name: 'I checked; dismiss recovery' }).click();
+    await page.setViewportSize({ width: 1365, height: 900 });
 
     await primaryNavigation.getByRole('link', { name: 'Requisitions', exact: true }).click();
     await page.getByRole('heading', { name: 'Requisitions Pipeline' }).waitFor();

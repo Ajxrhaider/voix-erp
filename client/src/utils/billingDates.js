@@ -20,6 +20,7 @@ export function addMonthsClamped(isoDate, months) {
   const targetYear = year + Math.floor(monthIndex / 12);
   if (targetYear > 9999) return '';
   const targetMonth = monthIndex % 12;
+  // Clamp month-end dates rather than allowing JavaScript date rollover.
   const targetDay = Math.min(day, daysInMonth(targetYear, targetMonth));
 
   return `${String(targetYear).padStart(4, '0')}-${String(targetMonth + 1).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;

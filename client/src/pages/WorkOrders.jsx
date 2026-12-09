@@ -4,11 +4,13 @@ import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { Wrench, CheckSquare, PackagePlus, Trash2, Search, X } from 'lucide-react';
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
+import RequisitionRecovery, { useRequisitionRecovery } from '../components/RequisitionRecovery.jsx';
 
 const parseMaterials = (value) => parseJsonObjectArray(value);
 
 export default function WorkOrders() {
-  const { workOrders, inventory, teams, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
+  const { workOrders, inventory, teams, authFetch, refreshSystemData, hasRole, user } = useContext(AppContext);
+  const { pendingKey, remember, forget } = useRequisitionRecovery(user?.id);
   const { notify } = useFeedback();
   const canCompleteWorkOrders = hasRole(['NOC', 'HOD NOC', 'Fiber', 'HOD Fiber']);
   const [isMatReqModalOpen, setIsMatReqModalOpen] = useState(false);
@@ -123,6 +125,10 @@ export default function WorkOrders() {
     // Keep the key only for this draft: it connects a lost response to the
     // creator-scoped status endpoint without storing work-order data locally.
     if (!reqKeyRef.current && typeof globalThis.crypto?.randomUUID === 'function') reqKeyRef.current = globalThis.crypto.randomUUID();
+    if (reqKeyRef.current && !remember(reqKeyRef.current)) {
+      setErrorMessage('Resolve the previous requisition submission before creating another.');
+      return;
+    }
     reqSubmittingRef.current = true;
     setErrorMessage('');
     setIsReqSubmitting(true);
@@ -139,6 +145,7 @@ export default function WorkOrders() {
       }
       if (typeof body?.id !== 'string' || !body.id.trim()) throw new Error('Invalid requisition response');
       setIsMatReqModalOpen(false);
+      forget(reqKeyRef.current);
       reqKeyRef.current = null;
       const warnings = Array.isArray(body.warnings) ? body.warnings : [];
       for (const warning of warnings) notify(warning, { type: 'error' });
@@ -150,6 +157,7 @@ export default function WorkOrders() {
       }
     } catch (error) {
       if (error.definiteRejection) {
+        forget(reqKeyRef.current);
         reqKeyRef.current = null;
         setErrorMessage(error.message);
       } else {
@@ -251,6 +259,7 @@ export default function WorkOrders() {
         </div>
       )}
     >
+      {pendingKey && !isMatReqModalOpen && <RequisitionRecovery pendingKey={pendingKey} authFetch={authFetch} onAcknowledge={forget} />}
       {errorMessage && !isMatReqModalOpen && !isFulfillModalOpen && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
       <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
         {filteredWorkOrders.map(wo => {
@@ -280,7 +289,7 @@ export default function WorkOrders() {
               
               {wo.status !== 'Fulfilled' && (
                 <div className="flex flex-col xl:flex-row gap-2 mt-4 pt-4 border-t border-slate-200">
-                  <button onClick={() => handleOpenReq(wo)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 px-3 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 w-full shadow-sm"><PackagePlus className="w-3.5 h-3.5"/> Request Materials</button>
+                  <button disabled={Boolean(pendingKey)} onClick={() => handleOpenReq(wo)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 px-3 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 w-full shadow-sm"><PackagePlus className="w-3.5 h-3.5"/> Request Materials</button>
                   {canCompleteWorkOrders && (
                   <button onClick={() => handleOpenFulfill(wo)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 w-full shadow-sm"><CheckSquare className="w-3.5 h-3.5"/> Mark Fulfilled</button>
                   )}
@@ -334,7 +343,7 @@ export default function WorkOrders() {
               {reqUnknown && <div className="space-y-2">
                 {reqKeyRef.current && <button type="button" disabled={checkingStatus} onClick={checkReqStatus} className="min-h-11 w-full rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-800 disabled:opacity-60">{checkingStatus ? 'Checking…' : 'Check request status'}</button>}
                 {requestStatus && <p role="status" className="break-words rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{requestStatus}</p>}
-                <button type="button" disabled={checkingStatus} onClick={() => { reqKeyRef.current = null; reqUnknownRef.current = false; setReqUnknown(false); setRequestStatus(''); setErrorMessage(''); setIsMatReqModalOpen(false); }} className="min-h-11 w-full rounded-lg border border-amber-700 px-4 py-2 text-sm font-bold text-amber-900 disabled:opacity-60">I checked the requisition list; close</button>
+                <button type="button" disabled={checkingStatus} onClick={() => { forget(reqKeyRef.current); reqKeyRef.current = null; reqUnknownRef.current = false; setReqUnknown(false); setRequestStatus(''); setErrorMessage(''); setIsMatReqModalOpen(false); }} className="min-h-11 w-full rounded-lg border border-amber-700 px-4 py-2 text-sm font-bold text-amber-900 disabled:opacity-60">I checked the requisition list; close</button>
               </div>}
             </form>
           </div>

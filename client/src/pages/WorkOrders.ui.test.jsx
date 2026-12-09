@@ -5,7 +5,7 @@ import { AppContext } from '../context/AppContext.jsx';
 import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import WorkOrders from './WorkOrders.jsx';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.restoreAllMocks(); });
 
 function renderWorkOrders(roles, assignedMaterials = '[]', overrides = {}) {
   const contextValue = {
@@ -146,6 +146,18 @@ describe('work-order completion controls', () => {
 
     expect(screen.queryByRole('dialog', { name: 'Requisition Materials for WO-UI-001' })).toBeNull();
     expect(refreshSystemData).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the same-tab recovery panel on the work-order page', async () => {
+    const key = 'a0292ef9-98c2-4120-a245-86cbb1484801';
+    sessionStorage.setItem('voix-requisition-pending:EMP-RECOVERY', key);
+    const authFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ found: false }) }));
+    renderWorkOrders(['Customer Service'], '[]', { authFetch, user: { id: 'EMP-RECOVERY' } });
+    expect(screen.getByRole('button', { name: /Request Materials/ }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Check previous request status' }));
+    expect(await screen.findByText(/may still be processing/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'I checked; dismiss recovery' }));
+    expect(screen.getByRole('button', { name: /Request Materials/ }).disabled).toBe(false);
   });
 
   it('checks a lost materials request without sending another POST', async () => {

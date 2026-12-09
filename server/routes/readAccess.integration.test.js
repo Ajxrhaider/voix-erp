@@ -596,7 +596,9 @@ test('requisition creation keys prevent duplicates and status checks remain crea
   const other = await api('/api/inventory/requisitions/creation-status', { authToken: tokens.sales, headers });
   assert.deepEqual(await other.json(), { found: false });
   assert.equal((await api('/api/inventory/requisitions/creation-status', { headers })).status, 401);
-  assert.equal((await api('/api/inventory/requisitions/creation-status', { authToken: requesterToken, headers: { 'Idempotency-Key': 'bad-key' } })).status, 400);
+  const invalidKey = await api('/api/inventory/requisitions/creation-status', { authToken: requesterToken, headers: { 'Idempotency-Key': 'bad-key' } });
+  assert.equal(invalidKey.status, 400);
+  assert.match(invalidKey.headers.get('cache-control'), /no-store/);
   assert.equal((await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', body: details, headers: { 'Idempotency-Key': 'bad-key' } })).status, 400);
 });
 

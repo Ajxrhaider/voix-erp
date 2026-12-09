@@ -1,3 +1,4 @@
+// Prefix formula-like text when exporting so spreadsheet apps treat it as data.
 const FORMULA_PREFIX = /^[\s\uFEFF]*[=+\-@]/u;
 
 function valueForColumn(row, column) {

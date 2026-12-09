@@ -16,6 +16,7 @@ function isoDate(value) {
 }
 
 export function filterAndSortCustomers(customers, filters, groups = []) {
+  // Include descendants so selecting a network or estate also includes its customers.
   const groupIds = new Set(filters.group && filters.group !== '__unassigned__' ? [filters.group] : []);
   let changed = true;
   while (changed) {
