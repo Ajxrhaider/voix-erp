@@ -357,9 +357,9 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
     });
 
     const result = createRequest.immediate();
-    if (result.keyConflict) return res.status(409).json({ message: 'This request key was already used for different requisition details.' });
+    if (result.keyConflict) return res.status(409).json({ code: 'REQUISITION_KEY_CONFLICT', message: 'This request key was already used for different requisition details.' });
     if (result.missingWorkOrder) return res.status(404).json({ message: 'The linked work order was not found.' });
-    if (result.missingInventory) return res.status(409).json({ message: 'An inventory item is no longer available. Refresh inventory and review the request before submitting.' });
+    if (result.missingInventory) return res.status(409).json({ code: 'INVENTORY_ITEM_MISSING', message: 'An inventory item is no longer available. Refresh inventory and review the request before submitting.' });
     if (result.replayed) return res.json({ id: result.id, replayed: true, approval_stage: result.approval_stage });
     const { id } = result;
     // This transaction is committed. Notification failure must not invite a

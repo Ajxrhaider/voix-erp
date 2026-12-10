@@ -162,7 +162,7 @@ describe('work-order completion controls', () => {
 
   // Work-order requests use the same authoritative inventory validation as the main form.
   it('explains inventory verification and shows a removed-item rejection', async () => {
-    const authFetch = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ message: 'An inventory item is no longer available. Refresh inventory and review the request before submitting.' }) }));
+    const authFetch = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ code: 'INVENTORY_ITEM_MISSING', message: 'An inventory item is no longer available. Refresh inventory and review the request before submitting.' }) }));
     renderWorkOrders(['Customer Service'], '[]', { inventory: [{ id: 'INV-REMOVED', item_name: 'Synthetic Cable', qty: 4 }], authFetch });
     fireEvent.click(screen.getByRole('button', { name: /Request Materials/ }));
     expect(screen.getByText(/Item names are verified against inventory/)).toBeTruthy();
@@ -172,6 +172,28 @@ describe('work-order completion controls', () => {
     fireEvent.submit(screen.getByRole('button', { name: 'Submit Requisition' }).closest('form'));
     expect(await screen.findByText(/inventory item is no longer available/i)).toBeTruthy();
     expect(screen.queryByText(/status is unknown/)).toBeNull();
+  });
+
+  it.each(['REQUISITION_KEY_CONFLICT', undefined])('retains work-order request key on conflict code %s', async (code) => {
+    const key = 'a0292ef9-98c2-4120-a245-86cbb1484801';
+    vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue(key);
+    const authFetch = vi.fn(async (route) => route.endsWith('/creation-status')
+      ? { ok: true, status: 200, json: async () => ({ found: true, id: 'REQ-ORIGINAL', approval_stage: 'Completed' }) }
+      : { ok: false, status: 409, json: async () => ({ code, message: 'Conflict' }) });
+    renderWorkOrders(['Customer Service'], '[]', { inventory: [{ id: 'INV-UI-REQ', item_name: 'Synthetic cable', qty: 6 }], authFetch, user: { id: 'EMP-CONFLICT' } });
+    fireEvent.click(screen.getByRole('button', { name: /Request Materials/ }));
+    fireEvent.change(screen.getByLabelText('Add Materials to Request List'), { target: { value: 'INV-UI-REQ' } });
+    fireEvent.change(screen.getByLabelText('Quantity to request'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Request List' }));
+    const form = screen.getByRole('button', { name: 'Submit Requisition' }).closest('form');
+    fireEvent.submit(form);
+    expect(await screen.findByText(/Materials request status is unknown/)).toBeTruthy();
+    expect(sessionStorage.getItem('voix-requisition-pending:EMP-CONFLICT')).toBe(key);
+    fireEvent.submit(form);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Check request status' }));
+    expect(await screen.findByText(/Saved as REQ-ORIGINAL/)).toBeTruthy();
+    expect(authFetch.mock.calls[1][1].headers['Idempotency-Key']).toBe(key);
   });
 
   it('checks a lost materials request without sending another POST', async () => {

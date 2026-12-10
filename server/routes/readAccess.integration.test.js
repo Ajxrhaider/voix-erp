@@ -586,6 +586,7 @@ test('requisition creation keys prevent duplicates and status checks remain crea
 
   const different = await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', body: { ...details, amount: '13' }, headers });
   assert.equal(different.status, 409);
+  assert.equal((await different.json()).code, 'REQUISITION_KEY_CONFLICT');
   db.prepare("UPDATE requisitions SET approval_stage = 'Completed' WHERE id = ?").run(id);
   const check = await api('/api/inventory/requisitions/creation-status', { authToken: requesterToken, headers });
   assert.equal(check.status, 200);
@@ -614,7 +615,9 @@ test('materials requests reject missing IDs and snapshot authoritative names whi
   ] };
   const missing = await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', headers, body: { ...payload, materials_list: [...payload.materials_list, { itemId: 'INV-DOES-NOT-EXIST', itemName: 'Invalid', qty: 1 }] } });
   assert.equal(missing.status, 409);
-  assert.match((await missing.json()).message, /inventory item.*no longer available/i);
+  const missingBody = await missing.json();
+  assert.equal(missingBody.code, 'INVENTORY_ITEM_MISSING');
+  assert.match(missingBody.message, /inventory item.*no longer available/i);
   assert.equal(db.prepare('SELECT count(*) AS count FROM requisitions WHERE creation_key = ?').get(key).count, 0);
   const created = await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', headers, body: payload });
   assert.equal(created.status, 201);

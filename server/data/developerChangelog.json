@@ -1,5 +1,19 @@
 [
   {
+    "id": "requisition-conflict-recovery",
+    "title": "Preserve requisition recovery on request-key conflicts",
+    "kind": "Fix",
+    "mergedAt": null,
+    "summary": "Distinguishes missing inventory from request-key conflicts and preserves uncertain keys for status review, including against older servers."
+  },
+  {
+    "id": "mailer-security-updates",
+    "title": "Update mail and CORS dependencies",
+    "kind": "Upgrade",
+    "mergedAt": null,
+    "summary": "Updates nodemailer and cors within their existing major versions."
+  },
+  {
     "id": "verified-requisition-inventory",
     "title": "Verify inventory identities on material requests",
     "kind": "Fix",

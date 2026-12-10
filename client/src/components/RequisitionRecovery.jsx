@@ -44,6 +44,13 @@ export function useRequisitionRecovery(userId) {
   return { pendingKey, remember, forget };
 }
 
+// A 409 can mean this key already identifies a saved request, not just that
+// the new payload failed. Older servers lack codes, so keep those keys too.
+export function isDefiniteRequisitionRejection(status, body) {
+  return status >= 400 && status < 500 && status !== 408 &&
+    (status !== 409 || body?.code === 'INVENTORY_ITEM_MISSING');
+}
+
 export default function RequisitionRecovery({ pendingKey, authFetch, onAcknowledge }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
