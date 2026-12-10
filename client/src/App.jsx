@@ -26,6 +26,7 @@ const CustomerService = lazy(() => import('./pages/CustomerService.jsx'));
 const NOC = lazy(() => import('./pages/NOC.jsx'));
 const Fiber = lazy(() => import('./pages/Fiber.jsx'));
 const WorkOrders = lazy(() => import('./pages/WorkOrders.jsx'));
+const FiberKpi = lazy(() => import('./pages/FiberKpi.jsx'));
 const Inventory = lazy(() => import('./pages/Inventory.jsx'));
 const Requisitions = lazy(() => import('./pages/Requisitions.jsx'));
 const Accounting = lazy(() => import('./pages/Accounting.jsx'));
@@ -81,6 +82,7 @@ export default function App() {
                   <Route path="noc" element={<RoleProtectedRoute modulePath="/noc"><NOC /></RoleProtectedRoute>} />
                   <Route path="fiber" element={<RoleProtectedRoute modulePath="/fiber"><Fiber /></RoleProtectedRoute>} />
                   <Route path="work-orders" element={<RoleProtectedRoute modulePath="/work-orders"><WorkOrders /></RoleProtectedRoute>} />
+                  <Route path="fiber-kpi" element={<RoleProtectedRoute modulePath="/fiber-kpi"><FiberKpi /></RoleProtectedRoute>} />
                   <Route path="inventory" element={<RoleProtectedRoute modulePath="/inventory"><Inventory /></RoleProtectedRoute>} />
                   <Route path="requisitions" element={<RoleProtectedRoute modulePath="/requisitions"><Requisitions /></RoleProtectedRoute>} />
                   <Route path="accounting" element={<RoleProtectedRoute modulePath="/accounting"><Accounting /></RoleProtectedRoute>} />

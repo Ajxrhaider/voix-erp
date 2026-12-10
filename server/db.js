@@ -475,6 +475,45 @@ db.exec(`
     summary_json TEXT DEFAULT '{}',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
+  -- One row per technician per workday, mirroring the Fibre Technician KPI
+  -- workbook: HR enters the operational fields, the Team Lead and Customer Care
+  -- supply their ratings, and the server stores the computed score for audit.
+  CREATE TABLE IF NOT EXISTS fiber_kpi_days (
+    id TEXT PRIMARY KEY,
+    technician_id TEXT NOT NULL REFERENCES users(id),
+    work_date DATE NOT NULL,
+    team_name TEXT,
+    work_order_id TEXT,
+    tickets_assigned INTEGER NOT NULL DEFAULT 0,
+    tickets_completed INTEGER NOT NULL DEFAULT 0,
+    unresolved_reason TEXT,
+    resumption_time TEXT,
+    departure_time TEXT,
+    work_order_collected INTEGER NOT NULL DEFAULT 0,
+    requisition_completed INTEGER NOT NULL DEFAULT 0,
+    tools_ready INTEGER NOT NULL DEFAULT 0,
+    target_minutes_per_ticket REAL,
+    actual_minutes_per_ticket REAL,
+    fault_detection INTEGER,
+    otdr_operation INTEGER,
+    fault_tracing INTEGER,
+    splicing_skill INTEGER,
+    technical_comments TEXT,
+    customer_promptness INTEGER,
+    customer_courtesy INTEGER,
+    customer_communication INTEGER,
+    customer_housekeeping INTEGER,
+    customer_comments TEXT,
+    total_score REAL NOT NULL DEFAULT 0,
+    max_available REAL NOT NULL DEFAULT 0,
+    performance_band TEXT,
+    created_by TEXT REFERENCES users(id),
+    updated_by TEXT REFERENCES users(id),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(technician_id, work_date)
+  );
+  CREATE INDEX IF NOT EXISTS idx_fiber_kpi_days_date ON fiber_kpi_days(work_date DESC);
 `);
 
 const addColumn = (table, column, definition) => {

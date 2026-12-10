@@ -15,6 +15,9 @@ export const MODULE_ACCESS_ROLES = {
   '/noc': ['NOC', 'HOD NOC', 'HOD Fiber', 'Management', 'GM', 'Dev'],
   '/fiber': ['Fiber', 'HOD Fiber', 'NOC', 'Management', 'GM', 'Dev'],
   '/work-orders': ['Fiber', 'HOD Fiber', 'NOC', 'HOD NOC', 'Customer Service', 'Management', 'Dev'],
+  // Technician scorecards: HR owns the workbook, the Team Lead and Customer Care
+  // contribute ratings, and management reviews the monthly summary.
+  '/fiber-kpi': ['HR', 'HOD Fiber', 'Fiber', 'NOC', 'HOD NOC', 'Management', 'GM', 'Dev'],
   '/inventory': ['Inventory', 'Accounting', 'Admin', 'Management', 'GM', 'Dev'],
   '/requisitions': [
     'GM', 'Management', 'HR', 'Accounting', 'HOD NOC', 'NOC', 'HOD Fiber', 'Fiber',
@@ -40,6 +43,7 @@ export const MODULE_NAV_ITEMS = [
   { name: 'NOC Desk', path: '/noc' },
   { name: 'Fiber Teams', path: '/fiber' },
   { name: 'Work Orders', path: '/work-orders' },
+  { name: 'Technician KPI', path: '/fiber-kpi' },
   { name: 'Inventory', path: '/inventory' },
   { name: 'Requisitions', path: '/requisitions' },
   { name: 'Accounting', path: '/accounting' },
