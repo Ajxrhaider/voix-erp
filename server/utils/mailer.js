@@ -1,3 +1,11 @@
+/**
+ * mailer
+ *
+ * Server helper used by routes and services.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import { logServerError, logServerInfo } from './safeLogger.js';
 
 export const sendEmail = async (to, subject, text, attachments = []) => {

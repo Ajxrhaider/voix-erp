@@ -1,5 +1,40 @@
 [
   {
+    "id": "fiber-report-quality-gate",
+    "title": "Reject vague fiber restoration reports and score the archive",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "The Field Operations report form now accepts the OTDR distance the way teams type it (1452, 1,452m, 1.45km) and stores metres, guides the operator to a real closure identifier instead of a neighbourhood name, and rejects filler work notes such as \"fixed cable\". The Fiber Reports archive gains a quality KPI strip, a needs-review filter and per-report issue chips, and the CSV export adds a metric distance column plus the quality issues found."
+  },
+  {
+    "id": "fiber-report-audit-trail",
+    "title": "Record every filed fiber report in the audit trail",
+    "kind": "Improvement",
+    "mergedAt": null,
+    "summary": "Filing a restoration report now writes a metadata-only audit event (report date, work order, ticket, distance and closure) tied to the report ID, alongside the existing ticket and work-order events. Previously a report filed without a work order left no audit record."
+  },
+  {
+    "id": "customer-care-archive-tools",
+    "title": "Filter, total and export the Customer Care report archive",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "Report Archives can now be searched by representative, highlight or action item and narrowed to a date range, with a KPI strip for logged interactions, open follow-ups, payments documented and tickets resolved. The archive exports to CSV using the same filters, and each card shows its interaction count, open follow-ups and documented value."
+  },
+  {
+    "id": "query-triage-chips",
+    "title": "Add one-click triage filters to the query board",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "Customer Service queries gain quick filters for SLA at risk (open past its due date or unreplied for two days), unassigned work and full outages, each with a live count. The filter row also reports how many visible queries are still open, and Clear filters resets the chips too."
+  },
+  {
+    "id": "dependency-modernisation-2026-12",
+    "title": "Upgrade React 19 and better-sqlite3 13",
+    "kind": "Improvement",
+    "mergedAt": null,
+    "summary": "React and React DOM move to 19.3 with matching type packages, and better-sqlite3 moves from 11 to 13 with its bundled SQLite build. The full server, spreadsheet-security, jsdom UI and Chromium browser suites pass on the new versions; Express, Tailwind and Vite majors are intentionally deferred because they require a migration pass of their own."
+  },
+  {
     "id": "invoice-register-overdue",
     "title": "Flag overdue invoices and export the invoice register",
     "kind": "Feature",

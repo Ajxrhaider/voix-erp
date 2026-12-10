@@ -1,3 +1,11 @@
+/**
+ * Downtime Credit Review Modal
+ *
+ * CRM surfaces: customer profile drill-down, downtime credits and network-location scoping.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useEffect, useState } from 'react';
 import { CalendarClock, CheckCircle2, Clock3, LoaderCircle, X } from 'lucide-react';
 import { formatDowntimeDate, formatDowntimeDateTime, formatDowntimeDuration } from '../../utils/downtime.js';

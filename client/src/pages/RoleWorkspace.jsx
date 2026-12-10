@@ -1,3 +1,11 @@
+/**
+ * Role Workspace
+ *
+ * Top-level routed page rendered inside the authenticated shell.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useContext, useEffect, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, BriefcaseBusiness, Building2, CheckCircle2, ClipboardList, Layers3, RefreshCw, Users } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';

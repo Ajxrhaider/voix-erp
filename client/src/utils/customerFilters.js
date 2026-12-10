@@ -1,3 +1,11 @@
+/**
+ * customer Filters
+ *
+ * Framework-free client helper; unit tested where behaviour matters.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
 
 export const EMPTY_CUSTOMER_FILTERS = Object.freeze({ status: '', type: '', plan: '', schedule: '', group: '', dueFrom: '', dueTo: '', minBalance: '', maxBalance: '', sort: 'name', direction: 'asc' });

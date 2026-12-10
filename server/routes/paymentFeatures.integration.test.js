@@ -1,3 +1,11 @@
+/**
+ * payment Features.integration (test)
+ *
+ * Express route module mounted under /api; role-gated and audited.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import assert from 'node:assert/strict';
 import { createDecipheriv, createHmac, randomBytes, randomInt } from 'node:crypto';
 import { after, test } from 'node:test';

@@ -1,3 +1,11 @@
+/**
+ * receipt Pdf
+ *
+ * Server-side service used by more than one route module.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import PDFDocument from 'pdfkit';
 
 const money = (amount) => `NGN ${Number(amount || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

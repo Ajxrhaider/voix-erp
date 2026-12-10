@@ -1,3 +1,11 @@
+/**
+ * Invoice Generator (UI test)
+ *
+ * Accounting surfaces: ledger entry, invoices, trends and the audit trail.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

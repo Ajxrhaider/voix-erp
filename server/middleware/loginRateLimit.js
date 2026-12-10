@@ -1,3 +1,11 @@
+/**
+ * login Rate Limit
+ *
+ * Express middleware.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import { createHash } from 'node:crypto';
 
 const DEFAULT_MAX_ATTEMPTS_PER_ACCOUNT = 10;

@@ -1,3 +1,11 @@
+/**
+ * data Migration (test)
+ *
+ * Server helper used by routes and services.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';

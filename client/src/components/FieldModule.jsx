@@ -1,3 +1,11 @@
+/**
+ * Field Module
+ *
+ * Shared UI building block reused across modules.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useState, useEffect, useContext } from 'react';
 import { AppContext } from '../context/AppContext';
 import { User, ClipboardList, Package, Check, AlertCircle } from 'lucide-react';

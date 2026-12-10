@@ -1,3 +1,11 @@
+/**
+ * safe Logger
+ *
+ * Server helper used by routes and services.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 const SAFE_EVENT_NAME = /^[a-z][a-z0-9_]{0,95}$/;
 const SAFE_REQUEST_ID = /^[0-9a-f-]{36}$/i;
 const SAFE_METHOD = /^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)$/;

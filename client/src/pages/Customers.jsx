@@ -1,3 +1,11 @@
+/**
+ * Customers
+ *
+ * Top-level routed page rendered inside the authenticated shell.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import { customerSelectionLabel, resolveCustomerSelection } from '../utils/customerSelection.js';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CreditCard, LoaderCircle, MapPin, Plus, Search, Upload, Users, X } from 'lucide-react';

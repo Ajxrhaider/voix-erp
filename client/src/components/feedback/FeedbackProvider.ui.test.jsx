@@ -1,3 +1,11 @@
+/**
+ * Feedback Provider (UI test)
+ *
+ * App-wide feedback: toasts and confirmation dialogs.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';

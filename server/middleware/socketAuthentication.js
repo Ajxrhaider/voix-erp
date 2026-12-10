@@ -1,3 +1,11 @@
+/**
+ * socket Authentication
+ *
+ * Express middleware.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 const SESSION_ROOM_PREFIX = 'authenticated-session:';
 const SAFE_SESSION_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 export const SOCKET_SESSION_REVALIDATION_INTERVAL_MS = 60_000;

@@ -1,3 +1,11 @@
+/**
+ * customer Filters (test)
+ *
+ * Framework-free client helper; unit tested where behaviour matters.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EMPTY_CUSTOMER_FILTERS, filterAndSortCustomers } from './customerFilters.js';

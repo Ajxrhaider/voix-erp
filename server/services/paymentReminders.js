@@ -1,3 +1,11 @@
+/**
+ * payment Reminders
+ *
+ * Server-side service used by more than one route module.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import { logServerError } from '../utils/safeLogger.js';
 import db from '../db.js';
 import { getBusinessDateIso } from '../utils/businessDate.js';

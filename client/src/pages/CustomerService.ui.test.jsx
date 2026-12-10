@@ -1,3 +1,11 @@
+/**
+ * Customer Service (UI test)
+ *
+ * Top-level routed page rendered inside the authenticated shell.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -92,6 +100,72 @@ describe('Customer Care report archive access', () => {
     expect(screen.getByText('No individual interactions logged.')).toBeTruthy();
     expect(screen.getByText('New Tickets Raised:').parentElement.textContent).toContain('0');
     expect(screen.getByText('Total Payments Received:').parentElement.textContent).toContain('0');
+  });
+
+  it('filters the report archive by representative, focus area and date range', async () => {
+    renderCustomerService(['Customer Service'], [], [
+      {
+        id: 'CC-UI-FILTER-1',
+        report_date: '2026-11-13',
+        fullname: 'Ada Okafor',
+        interaction_log: JSON.stringify([{ status: 'OPEN' }, { status: 'CLOSED' }]),
+        ticketing_json: '{"resolved":4}',
+        financial_json: '{"received":2,"value":75000}',
+        summary_json: '{"highlights":"Unstable internet in Wuse","action_items":"Close LOS cases"}'
+      },
+      {
+        id: 'CC-UI-FILTER-2',
+        report_date: '2026-11-09',
+        fullname: 'John Bello',
+        interaction_log: JSON.stringify([{ status: 'OPEN' }]),
+        ticketing_json: '{"resolved":1}',
+        financial_json: '{"received":0,"value":0}',
+        summary_json: '{"highlights":"Quiet shift"}'
+      }
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Report Archives' }));
+    await screen.findByRole('button', { name: 'View report for Ada Okafor on 2026-11-13' });
+    // KPI strip totals every visible report: 3 interactions, 2 open, 2 payments.
+    expect(screen.getByText('Logged interactions').parentElement.textContent).toContain('3');
+    expect(screen.getByText('Open follow-ups').parentElement.textContent).toContain('2');
+    expect(screen.getByText('Payments documented').parentElement.textContent).toContain('2');
+
+    fireEvent.change(screen.getByLabelText('Search archived reports'), { target: { value: 'wuse' } });
+    expect(screen.getByRole('button', { name: 'View report for Ada Okafor on 2026-11-13' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'View report for John Bello on 2026-11-09' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    fireEvent.change(screen.getByLabelText('Archived reports from date'), { target: { value: '2026-11-10' } });
+    expect(screen.queryByRole('button', { name: 'View report for John Bello on 2026-11-09' })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Archived reports to date'), { target: { value: '2026-11-09' } });
+    expect(screen.getByText('No archived report matches this search and date range.')).toBeTruthy();
+  });
+
+  it('triages queries with quick filters for SLA risk, unassigned work and outages', () => {
+    const stale = new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10);
+    const tickets = [
+      { id: 'TKT-QUICK-OLD', external_ref: 'VNQ-1', customer_name: 'Stale Customer', title: 'Internet down', status: 'Open', description: 'No service', date_received: stale, is_full_outage: 0, downtime_record_count: 0, downtime_credit_applied_count: 0 },
+      { id: 'TKT-QUICK-NEW', external_ref: 'VNQ-2', customer_name: 'Assigned Customer', title: 'Slow link', status: 'Open', description: 'Slow link', assigned_to: 'Field Team A', date_received: '2999-01-01', is_full_outage: 1, downtime_record_count: 0, downtime_credit_applied_count: 0 }
+    ];
+    renderCustomerService(['Customer Service'], tickets, []);
+
+    const board = screen.getByRole('group', { name: 'Quick query filters' });
+    expect(within(board).getByRole('button', { name: /SLA at risk \(1\)/ })).toBeTruthy();
+    expect(within(board).getByRole('button', { name: /Unassigned \(1\)/ })).toBeTruthy();
+
+    fireEvent.click(within(board).getByRole('button', { name: /SLA at risk/ }));
+    expect(screen.getByText('Stale Customer')).toBeTruthy();
+    expect(screen.queryByText('Assigned Customer')).toBeNull();
+
+    fireEvent.click(within(board).getByRole('button', { name: /Full outage/ }));
+    expect(screen.getByText('Assigned Customer')).toBeTruthy();
+    expect(screen.queryByText('Stale Customer')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Clear filters/ }));
+    expect(screen.getByText('Stale Customer')).toBeTruthy();
+    expect(screen.getByText('Assigned Customer')).toBeTruthy();
   });
 
   it('opens the shared activity timeline from a customer query card', async () => {

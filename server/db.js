@@ -1,3 +1,11 @@
+/**
+ * db
+ *
+ * Server entry points and SQLite schema/migration definitions.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import Database from 'better-sqlite3';
 import path from 'path';
 import { mkdirSync } from 'fs';

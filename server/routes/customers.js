@@ -1,3 +1,11 @@
+/**
+ * customers
+ *
+ * Express route module mounted under /api; role-gated and audited.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import { suggestFromLearnedNames } from '../services/learnedGroupingModel.js';
 import { suggestFromAssignments } from '../services/builtinGroupingModel.js';
 import { suggestCustomerGroups, validateGroupProposal, GROUPING_BATCH_LIMIT } from '../services/groupingAssistant.js';

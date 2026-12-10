@@ -1,3 +1,11 @@
+/**
+ * HR
+ *
+ * Top-level routed page rendered inside the authenticated shell.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useState, useContext, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';

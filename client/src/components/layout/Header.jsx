@@ -1,3 +1,11 @@
+/**
+ * Header
+ *
+ * The application shell: navigation, header widgets and page chrome shared by every route.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Bell, CheckCheck, LogOut, Menu, Search, User, X } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';

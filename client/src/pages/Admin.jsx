@@ -1,3 +1,11 @@
+/**
+ * Admin
+ *
+ * Top-level routed page rendered inside the authenticated shell.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Database, LoaderCircle, LockKeyhole, Server, ShieldAlert, Trash2, UserRoundPlus } from 'lucide-react';

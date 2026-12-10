@@ -1,3 +1,11 @@
+/**
+ * Finance Trend Chart
+ *
+ * Accounting surfaces: ledger entry, invoices, trends and the audit trail.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, LoaderCircle, RefreshCw } from 'lucide-react';
 import CsvExportButton from '../CsvExportButton.jsx';

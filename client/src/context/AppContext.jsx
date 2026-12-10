@@ -1,3 +1,11 @@
+/**
+ * App Context
+ *
+ * Client entry point and cross-cutting wiring.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { createContext, useState, useEffect, useCallback, useRef } from 'react';
 import { io } from 'socket.io-client';
 import { SOCKET_ENDPOINT, apiUrl } from '../utils/api';

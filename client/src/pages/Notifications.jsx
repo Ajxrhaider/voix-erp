@@ -1,3 +1,11 @@
+/**
+ * Notifications
+ *
+ * Top-level routed page rendered inside the authenticated shell.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Bell, CheckCheck, LoaderCircle, RefreshCw, Search, X } from 'lucide-react';
 import { AppContext } from '../context/AppContext.jsx';

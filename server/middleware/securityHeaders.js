@@ -1,3 +1,11 @@
+/**
+ * security Headers
+ *
+ * Express middleware.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 export function createSecurityHeaders({ production = process.env.NODE_ENV === 'production' } = {}) {
   return function applySecurityHeaders(req, res, next) {
     res.removeHeader('X-Powered-By');

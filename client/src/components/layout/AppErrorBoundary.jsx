@@ -1,3 +1,11 @@
+/**
+ * App Error Boundary
+ *
+ * The application shell: navigation, header widgets and page chrome shared by every route.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 
