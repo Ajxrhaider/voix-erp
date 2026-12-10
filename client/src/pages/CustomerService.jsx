@@ -48,6 +48,7 @@ export default function CustomerService() {
   const [reviewingDowntimeTicket, setReviewingDowntimeTicket] = useState(null);
   const [ccReports, setCcReports] = useState([]);
   const [ccReportsLoading, setCcReportsLoading] = useState(false);
+  const [ticketCountsLoading, setTicketCountsLoading] = useState(false);
   const [viewingReport, setViewingReport] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [ticketSearchQuery, setTicketSearchQuery] = useState('');
@@ -243,13 +244,35 @@ export default function CustomerService() {
     setReportData({ ...reportData, interactions: newInteractions });
   };
 
+  // Loading is explicit because replacing the draft counts can discard edits.
+  const loadTicketCounts = async () => {
+    if (ticketCountsLoading || !reportData.report_date) return;
+    const date = reportData.report_date;
+    if (!await confirm({ title: 'Replace ticket counts?', message: 'This replaces the three ticket counts with your recorded activity for this date. Other report fields stay unchanged.', confirmLabel: 'Replace counts' })) return;
+    setTicketCountsLoading(true);
+    setErrorMessage('');
+    try {
+      const response = await authFetch(`/api/tickets/cc-reports/ticket-counts?date=${encodeURIComponent(date)}`);
+      const result = await readResponse(response, 'Could not load ticket counts.');
+      if (result.date !== date || !['new', 'resolved', 'escalated'].every((key) => Number.isSafeInteger(result.ticketing?.[key]) && result.ticketing[key] >= 0)) throw new Error('Ticket count response was invalid.');
+      setReportData((current) => current.report_date === date
+        ? { ...current, ticketing: { ...current.ticketing, ...result.ticketing } }
+        : current);
+    } catch (error) {
+      setErrorMessage(error.message || 'Could not load ticket counts.');
+    } finally {
+      setTicketCountsLoading(false);
+    }
+  };
+
   const handleSubmitCCReport = async (e) => {
     e.preventDefault();
     setErrorMessage('');
     try {
       const response = await authFetch('/api/tickets/cc-reports', { method: 'POST', body: JSON.stringify(reportData) });
-      await readResponse(response, 'The Customer Care report could not be saved.');
-      notify('Customer Care activity report saved.', { type: 'success' });
+      const result = await readResponse(response, 'The Customer Care report could not be saved.');
+      const warnings = Array.isArray(result.warnings) ? result.warnings.filter((warning) => typeof warning === 'string') : [];
+      notify(warnings.length ? warnings.join(' ') : 'Customer Care activity report saved.', { type: warnings.length ? 'info' : 'success' });
       setReportData(getInitialReportData());
       setActiveTab(canViewCustomerCareReports ? 'report-history' : 'report-new');
     } catch (error) {
@@ -632,6 +655,11 @@ export default function CustomerService() {
                 <label className="text-xs font-bold block mb-1 text-slate-900">Report Date</label>
                 <input type="date" required value={reportData.report_date} onChange={e => setReportData({...reportData, report_date: e.target.value})} className="border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" />
               </div>
+            </div>
+
+            <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-slate-800">
+              <p>Load your audited ticket creations, escalations and closures for this date (Africa/Lagos). Existing records without activity logs are not counted. Calls, payments, social activity and notes still need manual entry and review.</p>
+              <button type="button" disabled={ticketCountsLoading || !reportData.report_date} onClick={() => void loadTicketCounts()} className="mt-3 min-h-11 rounded-lg bg-blue-700 px-4 py-2 font-bold text-white hover:bg-blue-800 disabled:opacity-50">{ticketCountsLoading ? 'Loading ticket counts…' : 'Load my ticket counts'}</button>
             </div>
 
             {/* 1. Interaction Channels */}

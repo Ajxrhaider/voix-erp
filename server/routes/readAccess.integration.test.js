@@ -273,6 +273,41 @@ test('ticket and Customer Care report reads enforce role gates and explicit proj
   assert.equal(JSON.parse(storedCreatedReport.financial_json).value, 100);
 });
 
+test('saved customer care report remains successful when live updates fail', async () => {
+  failLiveUpdates = true;
+  try {
+    const response = await api('/api/tickets/cc-reports', { authToken: tokens.customerService, method: 'POST', body: { report_date: '2026-02-10' } });
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    assert.ok(body.warnings?.length);
+    assert.ok(db.prepare('SELECT id FROM customer_care_reports WHERE id = ?').get(body.id));
+  } finally { failLiveUpdates = false; }
+});
+
+test('customer care ticket draft counts use personal audit events and Lagos day boundaries', async () => {
+  const insert = db.prepare(`INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, new_value_json, created_at)
+    VALUES (?, 'ticket', ?, ?, ?, ?)`);
+  const add = (actor, id, action, payload, timestamp) => insert.run(actor, id, action, payload, timestamp);
+  add('EMP-000', 'A', 'ticket_created', '{}', '2026-02-09 22:59:59');
+  add('EMP-000', 'B', 'ticket_created', '{}', '2026-02-09 23:00:00');
+  add('EMP-000', 'B', 'ticket_created', '{}', '2026-02-10 09:00:00');
+  add('EMP-000', 'B', 'ticket_escalated', '{}', '2026-02-10 09:30:00');
+  add('EMP-000', 'B', 'ticket_status_updated', '{"status":"Resolved"}', '2026-02-10 10:00:00');
+  add('EMP-000', 'B', 'ticket_status_updated', '{"status":"Closed"}', '2026-02-10 10:30:00');
+  add('EMP-000', 'C', 'ticket_status_updated', '{broken', '2026-02-10 11:00:00');
+  add('EMP-000', 'D', 'ticket_created', '{}', '2026-02-10 23:00:00');
+  add('EMP-READ-REQUESTER', 'E', 'ticket_created', '{}', '2026-02-10 12:00:00');
+  const path = '/api/tickets/cc-reports/ticket-counts?date=2026-02-10';
+  assert.equal((await api(path, { authToken: tokens.noc })).status, 403);
+  const response = await api(path, { authToken: tokens.customerService });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await response.json(), { date: '2026-02-10', ticketing: { new: 1, resolved: 1, escalated: 1 } });
+  for (const date of ['2026-99-99', '2026-02-30', 'invalid']) {
+    assert.equal((await api(`/api/tickets/cc-reports/ticket-counts?date=${date}`, { authToken: tokens.customerService })).status, 400);
+  }
+});
+
 test('ticket and work-order mutations require the right operational role and ticket state', async () => {
   const deniedTicketCreate = await api('/api/tickets', {
     authToken: tokens.sales,

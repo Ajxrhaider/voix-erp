@@ -47,6 +47,21 @@ describe('Customer Care report archive access', () => {
     expect(authFetch).not.toHaveBeenCalledWith('/api/tickets/cc-reports');
   });
 
+  it('confirms and fills only the personal ticket counts in a report draft', async () => {
+    const fetcher = vi.fn(async (path) => ({ ok: true, json: async () => {
+      const date = new URL(path, 'http://test').searchParams.get('date');
+      return { date, ticketing: { new: 3, resolved: 2, escalated: 1 } };
+    } }));
+    renderCustomerService(['Customer Service'], [], [], fetcher);
+    fireEvent.click(screen.getByRole('button', { name: 'Log Daily Activity' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load my ticket counts' }));
+    expect(fetcher).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace counts' }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByDisplayValue('3')).toBeTruthy());
+    expect(screen.getByText(/Calls, payments, social activity and notes still need manual entry/)).toBeTruthy();
+  });
+
   it('loads the report archive only for Customer Service viewers', async () => {
     const { authFetch } = renderCustomerService(['Customer Service']);
 
