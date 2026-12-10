@@ -83,7 +83,7 @@ describe('requisition amount projection', () => {
 
   // A stale browser list must show the server rejection without treating it as a lost response.
   it('explains inventory verification and shows a stale-item rejection for review', async () => {
-    const authFetch = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ message: 'An inventory item is no longer available. Refresh inventory and review the request before submitting.' }) }));
+    const authFetch = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ code: 'INVENTORY_ITEM_MISSING', message: 'An inventory item is no longer available. Refresh inventory and review the request before submitting.' }) }));
     renderRequisitions(['Sales'], undefined, '[]', 'Cash', { inventory: [{ id: 'INV-UI-REMOVED', item_name: 'Synthetic Cable', qty: 4 }], authFetch });
     fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Requisition Type' }), { target: { value: 'Materials' } });
@@ -192,6 +192,26 @@ describe('requisition amount projection', () => {
     renderRequisitions(['Sales'], undefined, '[]', 'Cash', { user: { id: 'EMP-CURRENT' } });
     expect(screen.queryByRole('heading', { name: 'Unresolved requisition submission' })).toBeNull();
     expect(screen.getByRole('button', { name: 'New Request' }).disabled).toBe(false);
+  });
+
+  it.each(['REQUISITION_KEY_CONFLICT', undefined])('retains the key on conflict code %s and checks the original request', async (code) => {
+    const key = 'a0292ef9-98c2-4120-a245-86cbb1484801';
+    vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue(key);
+    const authFetch = vi.fn(async (route) => route.endsWith('/creation-status')
+      ? { ok: true, status: 200, json: async () => ({ found: true, id: 'REQ-ORIGINAL', approval_stage: 'Completed' }) }
+      : { ok: false, status: 409, json: async () => ({ code, message: 'Conflict' }) });
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', { authFetch, user: { id: 'EMP-CONFLICT' } });
+    fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
+    fireEvent.change(screen.getByLabelText('Amount Requested'), { target: { value: '10' } });
+    const form = screen.getByRole('button', { name: 'Submit Request' }).closest('form');
+    fireEvent.submit(form);
+    expect(await screen.findByText(/Requisition status is unknown/)).toBeTruthy();
+    expect(sessionStorage.getItem('voix-requisition-pending:EMP-CONFLICT')).toBe(key);
+    fireEvent.submit(form);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Check request status' }));
+    expect(await screen.findByText(/Saved as REQ-ORIGINAL/)).toBeTruthy();
+    expect(authFetch.mock.calls[1][1].headers['Idempotency-Key']).toBe(key);
   });
 
   it('checks the same request key after a lost response, even if already completed', async () => {

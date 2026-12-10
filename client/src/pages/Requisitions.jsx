@@ -4,7 +4,7 @@ import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { FileSignature, Plus, CheckCircle, Clock, PackagePlus, Trash2, XCircle, Search, X } from 'lucide-react';
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
-import RequisitionRecovery, { useRequisitionRecovery } from '../components/RequisitionRecovery.jsx';
+import RequisitionRecovery, { isDefiniteRequisitionRejection, useRequisitionRecovery } from '../components/RequisitionRecovery.jsx';
 
 function parseMoneyMinorUnits(value) {
   const match = String(value ?? '').trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
@@ -92,7 +92,7 @@ export default function Requisitions() {
       });
       if (!response.ok) {
         const error = new Error(body?.message || 'Requisition could not be submitted.');
-        error.definiteRejection = response.status >= 400 && response.status < 500 && response.status !== 408;
+        error.definiteRejection = isDefiniteRequisitionRejection(response.status, body);
         throw error;
       }
       if (typeof body?.id !== 'string' || !body.id.trim()) throw new Error('Invalid requisition response');
