@@ -40,14 +40,25 @@ export default function Requisitions() {
   const [errorMessage, setErrorMessage] = useState('');
   const [pendingRequestActions, setPendingRequestActions] = useState(() => new Map());
   const pendingRequestActionsRef = useRef(new Map());
+  // Keep uncertain decisions separate from the active list, which may refresh
+  // away after a completed or rejected decision.
+  const [uncertainDecisions, setUncertainDecisions] = useState(() => new Map());
+  const uncertainDecisionsRef = useRef(new Map());
+  const [checkingDecisions, setCheckingDecisions] = useState(() => new Set());
+  const checkingDecisionsRef = useRef(new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState('all');
   const selectedInventoryItem = inventoryRows.find((item) => item.id === selectedItem) || null;
   const cashAmountMinorUnits = formData.type === 'Cash' ? parseMoneyMinorUnits(formData.amount) : null;
 
-  const readResponse = async (response, fallback) => {
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.message || fallback);
+  const readDecisionResponse = async (response) => {
+    const body = await response.json();
+    if (!response.ok) {
+      const error = new Error(body?.message || 'The decision could not be saved.');
+      error.definiteRejection = response.status >= 400 && response.status < 500 && response.status !== 408;
+      throw error;
+    }
+    if (!body || typeof body.message !== 'string' || !body.message.trim()) throw new Error('Invalid decision response');
     return body;
   };
 
@@ -153,7 +164,7 @@ export default function Requisitions() {
   };
 
   const beginRequestAction = (id, action) => {
-    if (pendingRequestActionsRef.current.has(id)) return false;
+    if (pendingRequestActionsRef.current.has(id) || uncertainDecisionsRef.current.has(id)) return false;
     pendingRequestActionsRef.current.set(id, action);
     setPendingRequestActions((current) => new Map(current).set(id, action));
     return true;
@@ -168,15 +179,59 @@ export default function Requisitions() {
     });
   };
 
+  const markDecisionUncertain = (id, action) => {
+    const next = new Map(uncertainDecisionsRef.current).set(id, { action, message: '' });
+    uncertainDecisionsRef.current = next;
+    setUncertainDecisions(next);
+  };
+
+  const checkDecision = async (id) => {
+    if (checkingDecisionsRef.current.has(id)) return;
+    checkingDecisionsRef.current.add(id);
+    setCheckingDecisions(new Set(checkingDecisionsRef.current));
+    try {
+      const body = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/status`, {
+        consumeResponse: async (response) => {
+          const data = await response.json();
+          if (!response.ok || data?.id !== id || typeof data.approval_stage !== 'string' || !data.approval_stage.trim()) throw new Error('Status unavailable');
+          return data;
+        }
+      });
+      const entry = uncertainDecisionsRef.current.get(id);
+      if (entry) {
+        const next = new Map(uncertainDecisionsRef.current).set(id, { ...entry, message: `Current stage: ${body.approval_stage}. A decision may still be processing; review before acting again.` });
+        uncertainDecisionsRef.current = next;
+        setUncertainDecisions(next);
+      }
+    } catch {
+      const entry = uncertainDecisionsRef.current.get(id);
+      if (entry) {
+        const next = new Map(uncertainDecisionsRef.current).set(id, { ...entry, message: 'Status unavailable. Review the requisition before acting again.' });
+        uncertainDecisionsRef.current = next;
+        setUncertainDecisions(next);
+      }
+    } finally {
+      checkingDecisionsRef.current.delete(id);
+      setCheckingDecisions(new Set(checkingDecisionsRef.current));
+    }
+  };
+
+  const dismissDecision = (id) => {
+    const next = new Map(uncertainDecisionsRef.current);
+    next.delete(id);
+    uncertainDecisionsRef.current = next;
+    setUncertainDecisions(next);
+  };
+
   const handleApprove = async (request) => {
     const { id, approval_stage: expectedStage } = request;
     if (!beginRequestAction(id, 'approve')) return;
     setErrorMessage('');
     try {
-      const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/approve`, {
-        method: 'PATCH', body: JSON.stringify({ expected_stage: expectedStage })
+      const body = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/approve`, {
+        method: 'PATCH', body: JSON.stringify({ expected_stage: expectedStage }),
+        consumeResponse: readDecisionResponse
       });
-      const body = await readResponse(response, 'This requisition could not be approved.');
       notify(body.already_completed ? body.message : 'Requisition approved.', { type: 'success' });
       for (const warning of Array.isArray(body.warnings) ? body.warnings : []) notify(warning, { type: 'error' });
       try {
@@ -186,7 +241,8 @@ export default function Requisitions() {
         notify(`Approval was saved, but the requisition list could not be refreshed${detail}.`, { type: 'error' });
       }
     } catch (error) {
-      setErrorMessage(error.message || 'This requisition could not be approved.');
+      if (error.definiteRejection) setErrorMessage(error.message);
+      else markDecisionUncertain(id, 'approve');
     } finally {
       finishRequestAction(id);
     }
@@ -204,10 +260,10 @@ export default function Requisitions() {
     if (!beginRequestAction(id, 'reject')) return;
     setErrorMessage('');
     try {
-      const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/reject`, {
-        method: 'PATCH', body: JSON.stringify({ expected_stage: expectedStage })
+      const body = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/reject`, {
+        method: 'PATCH', body: JSON.stringify({ expected_stage: expectedStage }),
+        consumeResponse: readDecisionResponse
       });
-      const body = await readResponse(response, 'This requisition could not be rejected.');
       notify('Requisition rejected.', { type: 'info' });
       for (const warning of Array.isArray(body.warnings) ? body.warnings : []) notify(warning, { type: 'error' });
       try {
@@ -217,7 +273,8 @@ export default function Requisitions() {
         notify(`Rejection was saved, but the requisition list could not be refreshed${detail}.`, { type: 'error' });
       }
     } catch (error) {
-      setErrorMessage(error.message || 'This requisition could not be rejected.');
+      if (error.definiteRejection) setErrorMessage(error.message);
+      else markDecisionUncertain(id, 'reject');
     } finally {
       finishRequestAction(id);
     }
@@ -300,6 +357,16 @@ export default function Requisitions() {
       }
     >
       {pendingKey && !isModalOpen && <RequisitionRecovery pendingKey={pendingKey} authFetch={authFetch} onAcknowledge={forget} />}
+      {[...uncertainDecisions].map(([id, decision]) => (
+        <section key={id} aria-label={`Uncertain decision for ${id}`} className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+          <p className="break-words text-sm font-bold">The {decision.action} outcome for {id} is unknown. Check the current stage before acting again.</p>
+          {decision.message && <p role="status" className="mt-2 break-words text-sm">{decision.message}</p>}
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+            <button type="button" disabled={checkingDecisions.has(id)} onClick={() => checkDecision(id)} className="min-h-11 rounded-lg border border-amber-700 bg-white px-4 py-2 text-sm font-bold disabled:opacity-60">{checkingDecisions.has(id) ? 'Checking…' : 'Check decision status'}</button>
+            <button type="button" disabled={checkingDecisions.has(id)} onClick={() => dismissDecision(id)} className="min-h-11 rounded-lg border border-amber-700 px-4 py-2 text-sm font-bold disabled:opacity-60">I reviewed; dismiss warning</button>
+          </div>
+        </section>
+      ))}
       {errorMessage && !isModalOpen && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
       <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
         {filteredReqs.map(req => (
@@ -332,10 +399,10 @@ export default function Requisitions() {
                   (req.approval_stage === 'Pending GM' && hasRole(['GM', 'Management', 'Dev'])) ||
                   (req.approval_stage === 'Pending Inventory' && hasRole(['Inventory', 'Management', 'GM', 'Dev']))) && (
                   <>
-                    <button type="button" onClick={() => handleApprove(req)} disabled={pendingRequestActions.has(req.id)} aria-busy={pendingRequestActions.get(req.id) === 'approve'} className="bg-slate-900 text-white px-4 py-2.5 sm:py-2 rounded-lg text-xs font-bold hover:bg-emerald-600 transition shadow-sm w-full whitespace-nowrap disabled:cursor-wait disabled:opacity-60">
+                    <button type="button" onClick={() => handleApprove(req)} disabled={pendingRequestActions.has(req.id) || uncertainDecisions.has(req.id)} aria-busy={pendingRequestActions.get(req.id) === 'approve'} className="bg-slate-900 text-white px-4 py-2.5 sm:py-2 rounded-lg text-xs font-bold hover:bg-emerald-600 transition shadow-sm w-full whitespace-nowrap disabled:cursor-wait disabled:opacity-60">
                       {pendingRequestActions.get(req.id) === 'approve' ? 'Approving…' : req.approval_stage === 'Pending Inventory' ? 'Issue Materials to WO' : 'Sign & Approve'}
                     </button>
-                    <button type="button" onClick={() => handleReject(req)} disabled={pendingRequestActions.has(req.id)} aria-busy={pendingRequestActions.get(req.id) === 'reject'} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition shadow-sm w-full flex items-center justify-center gap-1.5 disabled:cursor-wait disabled:opacity-60"><XCircle className="w-3.5 h-3.5"/>{pendingRequestActions.get(req.id) === 'reject' ? 'Rejecting…' : 'Reject'}</button>
+                    <button type="button" onClick={() => handleReject(req)} disabled={pendingRequestActions.has(req.id) || uncertainDecisions.has(req.id)} aria-busy={pendingRequestActions.get(req.id) === 'reject'} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition shadow-sm w-full flex items-center justify-center gap-1.5 disabled:cursor-wait disabled:opacity-60"><XCircle className="w-3.5 h-3.5"/>{pendingRequestActions.get(req.id) === 'reject' ? 'Rejecting…' : 'Reject'}</button>
                   </>
                 )}
               </div>
