@@ -1,5 +1,47 @@
 [
   {
+    "id": "executive-summary-export",
+    "title": "Add net position, open deployments and a summary export to Management",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "Executive Management now shows Net Position (signed, so a loss reads as a loss) and Open Deployments alongside the existing KPIs, and can export the whole one-page summary as CSV. KPIs and the export share one calculation so the file cannot disagree with the screen."
+  },
+  {
+    "id": "ageing-and-trend-polish",
+    "title": "Make aged receivables retryable and the growth-trend chart readable on phones",
+    "kind": "Improvement",
+    "mergedAt": null,
+    "summary": "The aged-receivables fetch aborts when the tab is left, now offers Refresh and an in-place Try again, and no longer shows a stale report after a failure. Growth-trend bars print a compact value under each month (tooltips are unreachable on touch), keep year labels only when a window crosses a year, and fit six months on a 390px screen without clipping."
+  },
+  {
+    "id": "fiber-report-export-fields",
+    "title": "Export team lead, arrival time and route segment with fiber reports",
+    "kind": "Improvement",
+    "mergedAt": null,
+    "summary": "The Fiber Reports CSV now includes the team lead's name (resolved from staff, so internal staff IDs stay out of the file), time arrived and route segment, and its filename carries the report date."
+  },
+  {
+    "id": "grouping-assistant-malformed-json",
+    "title": "Treat malformed local-model output as a clean assistant error",
+    "kind": "Fix",
+    "mergedAt": null,
+    "summary": "A local grouping model that returns invalid JSON previously threw a SyntaxError and surfaced as a generic 500. It now raises the same handled error as other invalid responses, so the route answers 503 with the retry guidance."
+  },
+  {
+    "id": "finance-growth-trends",
+    "title": "Add income and expense growth trends",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "New Accounting Growth Trends tab charts monthly gross income against expenses for 3–24 month windows, with CSV export; GET /api/accounting/trends is restricted to financial-report roles, returns empty months explicitly, and rejects invalid windows."
+  },
+  {
+    "id": "noc-queue-csv-export",
+    "title": "Export the NOC dispatch queue",
+    "kind": "Improvement",
+    "mergedAt": null,
+    "summary": "The NOC dispatch queue can now be exported to CSV using the same formula-safe serializer as other modules; only rows matching the active search and filters are exported."
+  },
+  {
     "id": "requisition-decision-uncertainty-review",
     "title": "Review uncertain requisition decisions",
     "kind": "Fix",

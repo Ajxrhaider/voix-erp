@@ -3,9 +3,10 @@ import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import InvoiceGenerator from '../components/Accounting/InvoiceGenerator';
 import AuditEventsPanel from '../components/Accounting/AuditEventsPanel.jsx';
+import FinanceTrendChart from '../components/Accounting/FinanceTrendChart.jsx';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import * as XLSX from 'xlsx';
-import { Download, LoaderCircle } from 'lucide-react';
+import { Download, LoaderCircle, RefreshCw } from 'lucide-react';
 import { addMonthsClamped, getBusinessIsoDate } from '../utils/billingDates.js';
 
 const INCOME_CATEGORIES = [
@@ -43,27 +44,34 @@ export default function Accounting() {
   const [agingReport, setAgingReport] = useState(null);
   const [agingLoading, setAgingLoading] = useState(false);
   const [agingError, setAgingError] = useState('');
+  const [agingRefreshKey, setAgingRefreshKey] = useState(0);
   const [receiptDownloadingId, setReceiptDownloadingId] = useState(null);
   const [receiptError, setReceiptError] = useState('');
   const canViewFinancialReports = hasRole(['Accounting', 'Management', 'GM', 'Dev']);
   const canExportFinancialRecords = hasRole(['Accounting', 'Management', 'GM', 'Dev']);
   const canDownloadReceipts = hasRole(['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev']);
 
+  // The aged-receivables fetch aborts when the tab is left or refreshed, so a
+  // slow response can never overwrite a newer report or an error state.
   useEffect(() => {
     if (activeTab !== 'aging' || !canViewFinancialReports) return undefined;
+    const controller = new AbortController();
     let current = true;
     setAgingLoading(true);
     setAgingError('');
-    authFetch('/api/accounting/receivables/aging')
+    authFetch('/api/accounting/receivables/aging', { signal: controller.signal })
       .then(async (response) => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.message || 'Aged receivables could not be loaded.');
         if (current) setAgingReport(data);
       })
-      .catch((error) => { if (current) setAgingError(error.message || 'Aged receivables could not be loaded.'); })
+      .catch((error) => {
+        // A cancelled request is not a failure the operator needs to see.
+        if (current && !controller.signal.aborted) setAgingError(error.message || 'Aged receivables could not be loaded.');
+      })
       .finally(() => { if (current) setAgingLoading(false); });
-    return () => { current = false; };
-  }, [activeTab, authFetch, canViewFinancialReports]);
+    return () => { current = false; controller.abort(); };
+  }, [activeTab, agingRefreshKey, authFetch, canViewFinancialReports]);
 
   const incomeRecords = useMemo(() => {
     return ledger.filter(l => l.type === 'Income');
@@ -397,6 +405,7 @@ export default function Accounting() {
         <button onClick={() => setActiveTab('excel-grid')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'excel-grid' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📊 Income Day Book</button>
         <button onClick={() => setActiveTab('due-register')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'due-register' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>⏰ Renewal Register</button>
         <button onClick={() => setActiveTab('monthly')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'monthly' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📅 Monthly VAT Summary</button>
+        {canViewFinancialReports && <button onClick={() => setActiveTab('trends')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'trends' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📈 Growth Trends</button>}
         {canViewFinancialReports && <button onClick={() => setActiveTab('aging')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'aging' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📉 Aged Receivables</button>}
         {canViewFinancialReports && <button onClick={() => setActiveTab('audit-log')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'audit-log' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>🧾 Audit Trail</button>}
         {hasRole(['Accounting', 'Admin', 'Management', 'GM', 'Dev']) && <button onClick={() => setActiveTab('invoices')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'invoices' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>🧾 Invoice Generator</button>}
@@ -404,6 +413,8 @@ export default function Accounting() {
 
       {activeTab === 'audit-log' ? (
         <AuditEventsPanel authFetch={authFetch} />
+      ) : activeTab === 'trends' ? (
+        <FinanceTrendChart authFetch={authFetch} />
       ) : activeTab === 'invoices' ? (
         <InvoiceGenerator authFetch={authFetch} hasRole={hasRole} />
       ) : (
@@ -519,9 +530,26 @@ export default function Accounting() {
               <h2 className="text-lg font-black text-slate-900">Aged receivables</h2>
               <p className="mt-1 text-xs text-slate-600">Outstanding customer balances grouped by days past the next due date.</p>
             </div>
-            {agingReport?.as_of && <p className="text-xs font-semibold text-slate-500">As of {agingReport.as_of}</p>}
+            <div className="flex flex-wrap items-center gap-2">
+              {agingReport?.as_of && <p className="text-xs font-semibold text-slate-500">As of {agingReport.as_of}</p>}
+              <button
+                type="button"
+                onClick={() => setAgingRefreshKey((key) => key + 1)}
+                disabled={agingLoading}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+              >
+                <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 ${agingLoading ? 'animate-spin' : ''}`} /> Refresh
+              </button>
+            </div>
           </div>
-          {agingError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{agingError}</p>}
+          {agingError && (
+            <div role="alert" className="flex flex-col gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-900 sm:flex-row sm:items-center sm:justify-between">
+              <span>{agingError}</span>
+              <button type="button" onClick={() => setAgingRefreshKey((key) => key + 1)} className="self-start rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-bold text-rose-900 hover:bg-rose-100">
+                Try again
+              </button>
+            </div>
+          )}
           {agingLoading && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">Loading receivables report…</p>}
           {!agingLoading && !agingError && agingReport && (
             <>

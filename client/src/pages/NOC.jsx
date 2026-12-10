@@ -44,6 +44,21 @@ export default function NOC() {
     });
   }, [networkTickets, priorityFilter, searchQuery, statusFilter]);
   const hasActiveFilters = Boolean(searchQuery.trim()) || statusFilter !== 'all' || priorityFilter !== 'all';
+  // Export exactly what the operator is looking at, so the CSV stays consistent
+  // with the on-screen filter summary above the queue. The shared CSV writer
+  // already neutralizes spreadsheet formulas and quotes delimiters.
+  const ticketExportColumns = [
+    { label: 'Ticket reference', value: (ticket) => ticket.external_ref || ticket.id || '' },
+    { label: 'Internal ID', key: 'id' },
+    { label: 'Customer', key: 'customer_name' },
+    { label: 'Location', key: 'location' },
+    { label: 'Technical category', value: (ticket) => ticket.query_type || ticket.category || '' },
+    { label: 'Priority', key: 'priority' },
+    { label: 'Status', key: 'status' },
+    // Escalation is an action still available on Open/On Hold tickets; an
+    // Escalated ticket has already been sent to Management for review.
+    { label: 'Awaiting escalation', value: (ticket) => (canEscalateTicket(ticket) ? 'Yes' : 'No') }
+  ];
 
   const clearFilters = () => {
     setSearchQuery('');
@@ -124,6 +139,12 @@ export default function NOC() {
       subtitle="Monitor dispatchable network faults, review ticket history, and coordinate field response"
       icon={<Activity aria-hidden="true" className="h-6 w-6" />}
       kpis={kpis}
+      csvExport={{
+        filename: 'noc-dispatch-queue',
+        label: 'Export queue',
+        rows: filteredTickets,
+        columns: ticketExportColumns
+      }}
       filterBar={(
         <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-end">
           <label className="relative min-w-0 flex-1">

@@ -36,3 +36,24 @@ test('assistant remains disabled without explicit configuration', async () => {
     if (previous === undefined) delete process.env.GROUPING_AI_ENABLED; else process.env.GROUPING_AI_ENABLED = previous;
   }
 });
+
+test('malformed model output becomes a clean error instead of a crash', async () => {
+  const previous = process.env.GROUPING_AI_ENABLED;
+  process.env.GROUPING_AI_ENABLED = 'true';
+  try {
+    await assert.rejects(
+      suggestCustomerGroups([{ id: 'C1', name: 'Synthetic', voix_no: '' }], {
+        model: 'fixture',
+        fetchImpl: async () => ({ ok: true, json: async () => ({ response: '{"suggestions": [{' }) })
+      }),
+      (error) => {
+        // The route maps this to a 503; a raw SyntaxError would surface as a 500.
+        assert.equal(error instanceof SyntaxError, false);
+        assert.equal(error.message, 'Invalid local model response.');
+        return true;
+      }
+    );
+  } finally {
+    if (previous === undefined) delete process.env.GROUPING_AI_ENABLED; else process.env.GROUPING_AI_ENABLED = previous;
+  }
+});

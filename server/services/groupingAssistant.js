@@ -40,7 +40,14 @@ export async function suggestCustomerGroups(customers, { model = process.env.GRO
   if (!response.ok) throw new Error('Local model request failed.');
   const output = await response.json();
   if (typeof output?.response !== 'string' || output.response.length > 100_000) throw new Error('Invalid local model response.');
-  const parsed = JSON.parse(output.response);
+  // `format: 'json'` asks the local model for JSON, but it is untrusted output:
+  // a malformed body is a normal failure, not a crash.
+  let parsed;
+  try {
+    parsed = JSON.parse(output.response);
+  } catch {
+    throw new Error('Invalid local model response.');
+  }
   if (!Array.isArray(parsed?.suggestions)) throw new Error('Invalid local model response.');
   const seen = new Set();
   const suggestions = [];

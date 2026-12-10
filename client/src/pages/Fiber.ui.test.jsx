@@ -94,6 +94,51 @@ describe('Fiber restoration report access', () => {
     expect(screen.getByText('No reports match this search.')).toBeTruthy();
   });
 
+  it('exports the team lead name and arrival time for each report', async () => {
+    const reports = [{
+      id: 'FIBER-UI-010', work_order_id: 'WO-UI-010', report_date: '2026-11-20', time_arrived: '09:15',
+      ticket_no: 'TKT-UI-010', team_lead: 'EMP-UI-LEAD', splicer_name: 'Synthetic Splicer',
+      vehicle_route: 'Ikeja to Oregun', route_segment: 'OLT-1 to FAT-9',
+      failure_point_desc: 'Cut drop cable', closure_location_gps: 'Synthetic Manhole 7',
+      otdr_distance_meters: 315, manipulations_made: 'Replaced 40m of drop cable.'
+    }];
+    const authFetch = vi.fn(async () => ({ ok: true, json: async () => reports }));
+    renderFiber(['HOD Fiber'], [], {
+      authFetch,
+      staff: [{ id: 'EMP-UI-LEAD', fullname: 'Synthetic Team Lead' }]
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fiber Reports' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Export reports (1 rows)' }).disabled).toBe(false));
+
+    // Capture the CSV body by wrapping Blob, then let the download click be a no-op.
+    const realCreateObjectUrl = URL.createObjectURL;
+    URL.createObjectURL = () => 'blob:synthetic-export';
+    const realBlob = globalThis.Blob;
+    let captured = '';
+    globalThis.Blob = class extends realBlob {
+      constructor(parts, options) {
+        super(parts, options);
+        captured = parts.join('');
+      }
+    };
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Export reports (1 rows)' }));
+    } finally {
+      clickSpy.mockRestore();
+      globalThis.Blob = realBlob;
+      URL.createObjectURL = realCreateObjectUrl;
+    }
+
+    expect(captured).toContain('Team lead');
+    expect(captured).toContain('Synthetic Team Lead');
+    expect(captured).toContain('09:15');
+    expect(captured).toContain('OLT-1 to FAT-9');
+    // The internal staff id must not leak into the exported file.
+    expect(captured).not.toContain('EMP-UI-LEAD');
+  });
+
   it('renders a field team with malformed roster JSON without crashing', () => {
     renderFiber(['Fiber'], [{
       id: 'TEAM-UI-MALFORMED',

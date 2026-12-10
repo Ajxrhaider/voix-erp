@@ -107,6 +107,56 @@ describe('NOC dispatch queue', () => {
     expect(document.activeElement).toBe(historyButton);
   });
 
+  it('exports the currently filtered dispatch queue as a CSV', async () => {
+    // Capture the generated blob instead of starting a real browser download.
+    const createObjectURL = vi.fn(() => 'blob:synthetic-noc');
+    const revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+    try {
+      renderNOC();
+
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search NOC dispatch queue' }), { target: { value: 'Surulere' } });
+      const exportButton = screen.getByRole('button', { name: 'Export queue (1 rows)' });
+      expect(exportButton.disabled).toBe(false);
+      fireEvent.click(exportButton);
+
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      const exportedBlob = createObjectURL.mock.calls[0][0];
+      // jsdom's Blob does not implement text(); read it through FileReader.
+      const csv = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error || new Error('CSV blob could not be read.'));
+        reader.readAsText(exportedBlob);
+      });
+      // Only the filtered ticket is exported, with a neutralized formula guard
+      // untouched because none of the synthetic values start with = + - @.
+      expect(csv).toContain('EXT-NOC-ESC');
+      expect(csv).not.toContain('EXT-NOC-OPEN');
+      expect(csv).not.toContain('EXT-NOC-HOLD');
+      expect(csv).toContain('"Awaiting escalation"');
+      expect(csv).toContain('"No"');
+      expect(await screen.findByText('CSV download started for 1 row.')).toBeTruthy();
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      clickSpy.mockRestore();
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+  });
+
+  it('disables the dispatch-queue export when no ticket matches the filters', () => {
+    renderNOC();
+    fireEvent.change(screen.getByLabelText('Filter NOC tickets by priority'), { target: { value: 'low' } });
+    fireEvent.change(screen.getByLabelText('Filter NOC tickets by status'), { target: { value: 'on hold' } });
+    expect(screen.getByText('No tickets match these filters. Clear the filters or try another search.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Export queue (0 rows)' }).disabled).toBe(true);
+  });
+
   it('dispatches a ticket through a confirmed active-team form and refreshes data', async () => {
     const authFetch = vi.fn(async () => ({ ok: true, status: 201, json: async () => ({ id: 'WO-NOC-001' }) }));
     const { refreshSystemData } = renderNOC(['HOD NOC'], { authFetch });

@@ -3,22 +3,35 @@ import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { BarChart3, TrendingUp, Network, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { getBusinessIsoDate } from '../utils/billingDates.js';
 
 export default function Management() {
   const { ledger, sales, deployments, customers } = useContext(AppContext);
 
-  const kpis = useMemo(() => {
-    const grossIncome = ledger.filter(l => l.type === 'Income').reduce((sum, l) => sum + (l.gross_amount || 0), 0);
+  // The KPIs and the export share one calculation so the CSV can never disagree
+  // with what management just read on screen.
+  const figures = useMemo(() => {
+    const income = ledger.filter(l => l.type === 'Income').reduce((sum, l) => sum + (l.gross_amount || 0), 0);
     const expenses = ledger.filter(l => l.type === 'Expense').reduce((sum, l) => sum + (l.gross_amount || 0), 0);
     const pipeline = sales.filter(s => s.stage !== 'Closing/Won' && s.stage !== 'Lost').reduce((sum, s) => sum + (s.amount || 0), 0);
-    
+    const activeDeployments = deployments.filter(row => String(row.status || '').toLowerCase() !== 'completed').length;
+    return { income, expenses, pipeline, activeDeployments };
+  }, [ledger, sales, deployments]);
+
+  const kpis = useMemo(() => {
+    const { income, expenses, pipeline } = figures;
+    const net = income - expenses;
+
     return [
-      { title: "Gross Revenue", value: `₦${grossIncome.toLocaleString(undefined, {maximumFractionDigits: 0})}`, colorClass: "text-emerald-600" },
+      { title: "Gross Revenue", value: `₦${income.toLocaleString(undefined, {maximumFractionDigits: 0})}`, colorClass: "text-emerald-600" },
       { title: "Total OPEX / Expenses", value: `₦${expenses.toLocaleString(undefined, {maximumFractionDigits: 0})}`, colorClass: "text-red-600" },
+      // A net loss should look like one; the sign carries the meaning.
+      { title: "Net Position", value: `${net < 0 ? '-' : ''}₦${Math.abs(net).toLocaleString(undefined, {maximumFractionDigits: 0})}`, colorClass: net < 0 ? "text-red-600" : "text-slate-900" },
       { title: "Sales Pipeline Value", value: `₦${pipeline.toLocaleString(undefined, {maximumFractionDigits: 0})}`, colorClass: "text-amber-600" },
-      { title: "Total Subscriber Base", value: customers.length, colorClass: "text-blue-600" }
+      { title: "Total Subscriber Base", value: customers.length, colorClass: "text-blue-600" },
+      { title: "Open Deployments", value: figures.activeDeployments, colorClass: "text-slate-900" }
     ];
-  }, [ledger, sales, customers]);
+  }, [customers.length, figures]);
 
   return (
     <ModuleLayout
@@ -26,6 +39,30 @@ export default function Management() {
       subtitle="Corporate oversight, revenue tracking, and operational health"
       icon={<BarChart3 className="w-6 h-6" />}
       kpis={kpis}
+      csvExport={{
+        // A one-page executive summary: every figure on screen, plus the
+        // operating ratios management asks for after the meeting.
+        filename: `executive-summary-${getBusinessIsoDate()}`,
+        label: 'Export summary',
+        rows: [{
+          generated_on: getBusinessIsoDate(),
+          gross_income: figures.income,
+          expenses: figures.expenses,
+          net_position: figures.income - figures.expenses,
+          pipeline_value: figures.pipeline,
+          subscribers: customers.length,
+          active_deployments: figures.activeDeployments
+        }],
+        columns: [
+          { label: 'Generated on', key: 'generated_on' },
+          { label: 'Gross income (NGN)', key: 'gross_income' },
+          { label: 'Expenses (NGN)', key: 'expenses' },
+          { label: 'Net position (NGN)', key: 'net_position' },
+          { label: 'Sales pipeline value (NGN)', key: 'pipeline_value' },
+          { label: 'Subscriber base', key: 'subscribers' },
+          { label: 'Open deployments', key: 'active_deployments' }
+        ]
+      }}
     >
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <Link to="/accounting" className="bg-white p-6 rounded-xl border border-slate-200 hover:shadow-md transition group">
