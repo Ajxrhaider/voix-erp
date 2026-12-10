@@ -52,7 +52,7 @@ function validIsoDate(value) {
   const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return null;
   const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  return date.toISOString().slice(0, 10) === value ? value : null;
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : null;
 }
 
 router.get('/', authenticateToken, requireRoles(CAN_VIEW_TICKETS), (_req, res) => {
@@ -619,6 +619,35 @@ router.post('/:id/apply-downtime-credit', authenticateToken, requireRoles(CAN_AP
   }
 });
 
+// Draft counts are deliberately limited to this representative's audited ticket
+// events; they are not a substitute for unrecorded calls, payments or social activity.
+router.get('/cc-reports/ticket-counts', authenticateToken, requireRoles(CAN_ACCESS_CC_REPORTS), (req, res) => {
+  const date = validIsoDate(req.query.date);
+  if (!date) return res.status(400).json({ message: 'Enter a valid report date.' });
+  // Audit timestamps are UTC. Business days in Africa/Lagos start at 23:00 UTC.
+  const rows = db.prepare(`
+    SELECT action, entity_id, new_value_json FROM audit_logs
+    WHERE actor_user_id = ? AND entity_type = 'ticket'
+      AND created_at >= datetime(?, '-1 hour')
+      AND created_at < datetime(?, '+1 day', '-1 hour')
+      AND action IN ('ticket_created', 'ticket_escalated', 'ticket_status_updated')
+  `).all(req.user.id, date, date);
+  const created = new Set();
+  const escalated = new Set();
+  const closed = new Set();
+  for (const row of rows) {
+    if (row.action === 'ticket_created') created.add(row.entity_id);
+    if (row.action === 'ticket_escalated') escalated.add(row.entity_id);
+    if (row.action === 'ticket_status_updated') {
+      try {
+        if (JSON.parse(row.new_value_json)?.status === 'Closed') closed.add(row.entity_id);
+      } catch { /* Ignore malformed legacy event payloads. */ }
+    }
+  }
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json({ date, ticketing: { new: created.size, resolved: closed.size, escalated: escalated.size } });
+});
+
 router.get('/cc-reports', authenticateToken, requireRoles(CAN_ACCESS_CC_REPORTS), (_req, res) => {
   const reports = db.prepare(`
     SELECT id, fullname, report_date, channels_json, interaction_log,
@@ -652,8 +681,13 @@ router.post('/cc-reports', authenticateToken, requireRoles(CAN_ACCESS_CC_REPORTS
       JSON.stringify(req.body.social || {}),
       JSON.stringify(req.body.summary || {})
     );
-    emitChange(req);
-    res.status(201).json({ id: reportId, message: 'Daily customer-care report logged.' });
+    // The report is already committed: a failed broadcast must not invite a duplicate retry.
+    const warnings = [];
+    try { emitChange(req); } catch (error) {
+      logServerError('customer_care_report_notification_failed', error, req);
+      warnings.push('The report was saved, but live updates could not be sent to other sessions.');
+    }
+    res.status(201).json({ id: reportId, message: 'Daily customer-care report logged.', ...(warnings.length ? { warnings } : {}) });
   } catch (error) {
     if (error.code?.startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ message: 'The report could not be saved because a linked record is invalid.' });
