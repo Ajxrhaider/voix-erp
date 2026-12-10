@@ -1,3 +1,4 @@
+// Dashboard metrics are aggregate snapshots and may be unavailable during refresh.
 import React, { useContext } from 'react';
 import {
   Activity,

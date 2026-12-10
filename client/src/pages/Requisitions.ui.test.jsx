@@ -81,6 +81,21 @@ describe('requisition amount projection', () => {
     expect(screen.getByText(/approval will recheck live stock/)).toBeTruthy();
   });
 
+  // A stale browser list must show the server rejection without treating it as a lost response.
+  it('explains inventory verification and shows a stale-item rejection for review', async () => {
+    const authFetch = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ message: 'An inventory item is no longer available. Refresh inventory and review the request before submitting.' }) }));
+    renderRequisitions(['Sales'], undefined, '[]', 'Cash', { inventory: [{ id: 'INV-UI-REMOVED', item_name: 'Synthetic Cable', qty: 4 }], authFetch });
+    fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Requisition Type' }), { target: { value: 'Materials' } });
+    expect(screen.getByText(/Item names are verified against inventory/)).toBeTruthy();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Select inventory item' }), { target: { value: 'INV-UI-REMOVED' } });
+    fireEvent.change(screen.getByPlaceholderText('Qty'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit Request' }).closest('form'));
+    expect(await screen.findByText(/inventory item is no longer available/i)).toBeTruthy();
+    expect(screen.queryByText(/status is unknown/)).toBeNull();
+  });
+
   it('locks both approval actions while saving and submits the stage the reviewer saw', async () => {
     let resolveAction;
     const authFetch = vi.fn(() => new Promise((resolve) => { resolveAction = resolve; }));

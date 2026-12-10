@@ -315,6 +315,7 @@ export default function WorkOrders() {
               
               <div className="bg-slate-50 p-3 sm:p-4 rounded-lg border border-slate-200">
                 <label htmlFor="requisition-inventory-item" className="text-[11px] sm:text-xs font-bold block mb-2 text-slate-900">Add Materials to Request List</label>
+                <p className="mb-2 text-xs text-slate-600">Item names are verified against inventory. If an item was removed, refresh and review your request; stock is checked again at issuance.</p>
                 <div className="flex flex-col sm:flex-row gap-2 mb-3">
                   <select id="requisition-inventory-item" disabled={isReqSubmitting || reqUnknown} value={selectedItem} onChange={e => setSelectedItem(e.target.value)} className="w-full border border-slate-300 p-2.5 sm:p-2 rounded-lg sm:rounded text-sm bg-white text-slate-900 font-bold disabled:cursor-wait disabled:opacity-60">
                     <option value="">Select Inventory Item...</option>

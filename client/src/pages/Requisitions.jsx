@@ -382,6 +382,7 @@ export default function Requisitions() {
                   </label>
                   <div>
                     <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Requested Inventory Items</label>
+                    <p className="mb-2 text-xs text-slate-600">Item names are verified against inventory. If an item was removed, refresh and review your request; stock is checked again at issuance.</p>
                     <div className="flex flex-col sm:flex-row gap-2">
                       <select aria-label="Select inventory item" value={selectedItem} onChange={e => setSelectedItem(e.target.value)} className="min-w-0 flex-1 border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900">
                         <option value="">Select item...</option>

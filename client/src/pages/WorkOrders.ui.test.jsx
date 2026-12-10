@@ -160,6 +160,20 @@ describe('work-order completion controls', () => {
     expect(screen.getByRole('button', { name: /Request Materials/ }).disabled).toBe(false);
   });
 
+  // Work-order requests use the same authoritative inventory validation as the main form.
+  it('explains inventory verification and shows a removed-item rejection', async () => {
+    const authFetch = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ message: 'An inventory item is no longer available. Refresh inventory and review the request before submitting.' }) }));
+    renderWorkOrders(['Customer Service'], '[]', { inventory: [{ id: 'INV-REMOVED', item_name: 'Synthetic Cable', qty: 4 }], authFetch });
+    fireEvent.click(screen.getByRole('button', { name: /Request Materials/ }));
+    expect(screen.getByText(/Item names are verified against inventory/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Add Materials to Request List'), { target: { value: 'INV-REMOVED' } });
+    fireEvent.change(screen.getByLabelText('Quantity to request'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Request List' }));
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit Requisition' }).closest('form'));
+    expect(await screen.findByText(/inventory item is no longer available/i)).toBeTruthy();
+    expect(screen.queryByText(/status is unknown/)).toBeNull();
+  });
+
   it('checks a lost materials request without sending another POST', async () => {
     const key = 'a0292ef9-98c2-4120-a245-86cbb1484801';
     vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue(key);

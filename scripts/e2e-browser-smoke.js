@@ -286,6 +286,8 @@ async function main() {
     await primaryNavigation.getByRole('link', { name: 'IT Admin', exact: true }).click();
     await page.getByRole('heading', { name: 'IT Admin Center' }).waitFor();
     const changeSection = page.getByRole('region', { name: 'Developer changelog' });
+    // Search instead of assuming this historical entry is in the first page.
+    await changeSection.getByLabel('Search changes').fill('Developer changelog in IT Admin');
     await changeSection.getByText('Developer changelog in IT Admin', { exact: true }).waitFor();
     for (const viewport of [{ width: 390, height: 844 }, { width: 1365, height: 900 }]) {
       await page.setViewportSize(viewport);
@@ -703,6 +705,7 @@ async function main() {
     assert.match(workOrderId, /^WO-/);
     await workOrderCard.getByRole('button', { name: 'Request Materials', exact: true }).click();
     const materialsForm = page.getByRole('heading', { name: new RegExp(`Requisition Materials for ${workOrderId}`) }).locator('xpath=..');
+    await materialsForm.getByText(/Item names are verified against inventory/).waitFor();
     await materialsForm.getByPlaceholder('Justification...').fill(fiberRequisitionPurpose);
     await materialsForm.locator('select').selectOption({ label: `${fiberInventoryItemName} (Avail: ${fiberInventoryInitialQuantity})` });
     await materialsForm.getByPlaceholder('Qty').fill(String(fiberInventoryRequestedQuantity));
@@ -737,6 +740,9 @@ async function main() {
       await page.setViewportSize(viewport);
       await page.getByRole('button', { name: 'New Request', exact: true }).click();
       const requestDialog = page.getByRole('dialog', { name: 'Submit Requisition' });
+      await requestDialog.getByRole('combobox', { name: 'Requisition Type' }).selectOption('Materials');
+      await requestDialog.getByText(/Item names are verified against inventory/).waitFor();
+      await requestDialog.getByRole('combobox', { name: 'Requisition Type' }).selectOption('Cash');
       await requestDialog.getByLabel('Amount Requested').fill('12.34');
       await requestDialog.getByText(/Cash request: ₦12.34/).waitFor();
       const bounds = await requestDialog.evaluate((node) => {

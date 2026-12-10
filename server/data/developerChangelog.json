@@ -1,5 +1,19 @@
 [
   {
+    "id": "verified-requisition-inventory",
+    "title": "Verify inventory identities on material requests",
+    "kind": "Fix",
+    "mergedAt": null,
+    "summary": "New materials requests reject removed item IDs and use inventory-provided names rather than client labels; existing requests are not retroactively changed."
+  },
+  {
+    "id": "lucide-major-upgrade",
+    "title": "Upgrade Lucide React icons",
+    "kind": "Upgrade",
+    "mergedAt": null,
+    "summary": "Updates lucide-react to 1.89.0; UI and browser regressions exercise existing icon imports."
+  },
+  {
     "id": "requisition-same-tab-recovery",
     "title": "Restore uncertain requisition status checks after reload",
     "kind": "Improvement",

@@ -41,6 +41,7 @@ export default function Login() {
       }
 
       if (!response.ok) {
+        // Respect the server rate-limit window instead of sending repeated login attempts.
         if (response.status === 429) {
           const retryHeader = Number(response.headers?.get?.('Retry-After'));
           const retryDelay = Number(data.retryAfterSeconds ?? retryHeader);
