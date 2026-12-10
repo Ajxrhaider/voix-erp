@@ -23,6 +23,13 @@ import { MODULE_NAV_ITEMS, hasModuleAccess } from '../utils/moduleAccess.js';
 const isActiveTicket = (ticket) => !['closed', 'resolved', 'converted to work order'].includes(String(ticket.status || '').trim().toLowerCase());
 const isActiveWorkOrder = (workOrder) => !['fulfilled', 'closed', 'cancelled', 'canceled'].includes(String(workOrder.status || '').trim().toLowerCase());
 
+// Summary endpoints and ledger rows are external data: a missing, null or
+// malformed amount must render as 0, never as "NaN" on the dashboard.
+const toFiniteAmount = (value) => {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : 0;
+};
+
 const MODULE_ICONS = {
   '/sales': TrendingUp,
   '/deployments': Server,
@@ -80,19 +87,19 @@ export default function Dashboard() {
 
   const kpis = {
     activeSubscribers: customerSummary
-      ? Number(customerSummary.active_subscribers || 0)
+      ? toFiniteAmount(customerSummary.active_subscribers)
       : (customers || []).filter((customer) => customer.status === 'Active').length,
     openTickets: (tickets || []).filter(isActiveTicket).length,
     activeWorkOrders: (workOrders || []).filter(isActiveWorkOrder).length,
     pendingDeployments: deploymentSummary
-      ? Number(deploymentSummary.pending_count || 0)
+      ? toFiniteAmount(deploymentSummary.pending_count)
       : (deployments || []).filter((deployment) => deployment.status !== 'Completed').length,
     pipelineValue: salesSummary
-      ? Number(salesSummary.pipeline_value || 0)
-      : (sales || []).filter((sale) => sale.stage !== 'Closing/Won' && sale.stage !== 'Lost').reduce((sum, sale) => sum + (sale.amount || 0), 0),
+      ? toFiniteAmount(salesSummary.pipeline_value)
+      : (sales || []).filter((sale) => sale.stage !== 'Closing/Won' && sale.stage !== 'Lost').reduce((sum, sale) => sum + toFiniteAmount(sale.amount), 0),
     grossIncome: revenueSummary
-      ? Number(revenueSummary.gross_income_kobo || 0) / 100
-      : (ledger || []).filter((entry) => entry.type === 'Income').reduce((sum, entry) => sum + (entry.gross_amount || 0), 0)
+      ? toFiniteAmount(revenueSummary.gross_income_kobo) / 100
+      : (ledger || []).filter((entry) => entry.type === 'Income').reduce((sum, entry) => sum + toFiniteAmount(entry.gross_amount), 0)
   };
 
   const isExecutive = hasRole(['GM', 'Management', 'HR', 'Accounting', 'Sales']);

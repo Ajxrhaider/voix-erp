@@ -123,8 +123,10 @@ test('standalone invoice issuance persists annual numbering and VAT without post
   assert.equal(listed[0].status, 'issued');
   assert.deepEqual(Object.keys(listed[0]).sort(), [
     'id', 'invoice_number', 'customer_name', 'invoice_date', 'due_date',
-    'subtotal_kobo', 'vat_kobo', 'total_kobo', 'status'
+    'subtotal_kobo', 'vat_kobo', 'total_kobo', 'status', 'days_overdue'
   ].sort());
+  // The fixture's due date is in the past, so the list marks it overdue.
+  assert.ok(listed[0].days_overdue > 0, 'past-due issued invoice reports days overdue');
   for (const privateField of ['customer_id', 'customer_email', 'created_by_label', 'created_at']) {
     assert.equal(Object.hasOwn(listed[0], privateField), false, `invoice-list projection omits ${privateField}`);
   }
@@ -156,6 +158,10 @@ test('standalone invoice issuance persists annual numbering and VAT without post
   });
   assert.equal(duplicateVoidResponse.status, 409);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM accounting_ledger').get().count, 0);
+
+  // A voided invoice is settled paperwork, never "overdue" chasing material.
+  const afterVoid = await (await api('/api/accounting/invoices')).json();
+  assert.equal(afterVoid.find((row) => row.id === invoice.id).days_overdue, 0);
 });
 
 test('invoice validation requires a real customer, a positive total, and a reason for VAT exemption', async () => {

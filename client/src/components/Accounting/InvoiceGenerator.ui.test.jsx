@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import InvoiceGenerator from './InvoiceGenerator.jsx';
 
@@ -80,7 +80,7 @@ describe('standalone invoice generator controls', () => {
     expect(confirmButton.disabled).toBe(false);
     await user.click(confirmButton);
 
-    expect(await screen.findByRole('status')).toBeTruthy();
+    expect(await screen.findByText(/was voided\./)).toBeTruthy();
     const updatedRow = await screen.findByRole('row', { name: /INV-2026-000001/ });
     expect(within(updatedRow).getByText('void')).toBeTruthy();
     expect(within(updatedRow).queryByRole('button', { name: /void/i })).toBeNull();
@@ -129,7 +129,7 @@ describe('standalone invoice generator controls', () => {
     const dueDate = screen.getByLabelText('Due date').value;
     await user.click(screen.getByRole('button', { name: 'Issue & download PDF' }));
 
-    expect(await screen.findByRole('status')).toBeTruthy();
+    expect(await screen.findByText(/issued\. It was not posted as a payment or receipt\./)).toBeTruthy();
     await waitFor(() => expect(downloadedNames).toEqual(['INV-2026-000001.pdf']));
     expect(issuedPayload).toEqual({
       customer_id: customer.id,
@@ -145,5 +145,89 @@ describe('standalone invoice generator controls', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:synthetic-invoice');
     expect(authFetch.mock.calls.some(([url]) => url === '/api/accounting/ledger')).toBe(false);
     expect(authFetch.mock.calls.some(([url]) => url === '/api/accounting/invoices/INV-2026-000001/pdf')).toBe(true);
+  });
+
+  it('reports a load failure and retries in place', async () => {
+    let attempts = 0;
+    const authFetch = vi.fn(async (url) => {
+      if (url === '/api/crm/customers') return jsonResponse([customer]);
+      if (url === '/api/accounting/invoices') {
+        attempts += 1;
+        if (attempts === 1) return jsonResponse({ message: 'Synthetic invoice register outage.' }, false);
+        return jsonResponse([issuedInvoice]);
+      }
+      return jsonResponse({ message: 'Unexpected request' }, false);
+    });
+    renderInvoiceGenerator({ authFetch });
+
+    expect(await screen.findByText('Synthetic invoice register outage.')).toBeTruthy();
+    // The fetch is abortable so leaving the panel cannot update state later.
+    expect(authFetch).toHaveBeenCalledWith('/api/accounting/invoices', expect.objectContaining({ signal: expect.any(AbortSignal) }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('row', { name: /INV-2026-000001/ })).toBeTruthy();
+    expect(screen.queryByText('Synthetic invoice register outage.')).toBeNull();
+  });
+
+  it('flags an issued invoice whose due date has passed and exports the register', async () => {
+    const overdueInvoice = {
+      ...issuedInvoice,
+      id: 'INV-2026-000042',
+      invoice_number: 'INV-2026-000042',
+      invoice_date: '2026-01-05',
+      due_date: '2026-01-19',
+      status: 'issued'
+    };
+    const settledInvoice = {
+      ...issuedInvoice,
+      id: 'INV-2026-000043',
+      invoice_number: 'INV-2026-000043',
+      due_date: '2999-12-31'
+    };
+    const authFetch = vi.fn(async (url) => {
+      if (url === '/api/crm/customers') return jsonResponse([customer]);
+      if (url === '/api/accounting/invoices') return jsonResponse([overdueInvoice, settledInvoice]);
+      return jsonResponse({ message: 'Unexpected request' }, false);
+    });
+    renderInvoiceGenerator({ authFetch });
+
+    const overdueRow = await screen.findByRole('row', { name: /INV-2026-000042/ });
+    // Overdue is derived, so a past due date alone marks the row.
+    expect(within(overdueRow).getByText(/overdue \d+d/)).toBeTruthy();
+    const settledRow = screen.getByRole('row', { name: /INV-2026-000043/ });
+    expect(within(settledRow).queryByText(/overdue/i)).toBeNull();
+
+    // The summary card carries the same count the filter uses.
+    expect(screen.getAllByText('Overdue').length).toBeGreaterThan(0);
+    // 21500 kobo = ₦215.00, rendered with the panel's naira formatter.
+    expect(screen.getByText(/215\.00 past due/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Filter invoices by status'), { target: { value: 'overdue' } });
+    expect(screen.getByRole('row', { name: /INV-2026-000042/ })).toBeTruthy();
+    expect(screen.queryByRole('row', { name: /INV-2026-000043/ })).toBeNull();
+
+    let csv = '';
+    const RealBlob = globalThis.Blob;
+    globalThis.Blob = class extends RealBlob {
+      constructor(parts, options) {
+        super(parts, options);
+        csv = parts.join('');
+      }
+    };
+    const realCreateObjectUrl = URL.createObjectURL;
+    URL.createObjectURL = () => 'blob:synthetic-register';
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Export register (1 rows)' }));
+    } finally {
+      clickSpy.mockRestore();
+      URL.createObjectURL = realCreateObjectUrl;
+      globalThis.Blob = RealBlob;
+    }
+
+    // The export follows the filter, so only the overdue invoice is included.
+    expect(csv).toContain('INV-2026-000042');
+    expect(csv).not.toContain('INV-2026-000043');
+    expect(csv).toContain('Overdue');
   });
 });

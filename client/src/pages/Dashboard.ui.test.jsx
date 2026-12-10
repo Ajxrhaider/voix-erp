@@ -42,4 +42,70 @@ describe('executive dashboard aggregate values', () => {
     expect(screen.getByRole('link', { name: /^Requisitions$/ }).getAttribute('href')).toBe('/requisitions');
     expect(screen.queryByRole('link', { name: /Sales Pipeline/ })).toBeNull();
   });
+
+  it('renders malformed aggregate values as zero instead of NaN', () => {
+    const roles = ['HR'];
+    const contextValue = {
+      user: { fullname: 'Synthetic HR Viewer', roles },
+      customers: [],
+      customerSummary: { active_subscribers: 'not-a-number' },
+      sales: [],
+      salesSummary: { pipeline_value: null },
+      deployments: [],
+      deploymentSummary: { pending_count: undefined },
+      tickets: [],
+      workOrders: [],
+      // A ledger row with a missing amount must not poison the gross revenue sum.
+      ledger: [],
+      revenueSummary: { gross_income_kobo: 'n/a' },
+      hasRole: (allowedRoles = []) => allowedRoles.some((role) => roles.includes(role))
+    };
+
+    render(
+      <MemoryRouter>
+        <AppContext.Provider value={contextValue}>
+          <Dashboard />
+        </AppContext.Provider>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText(/NaN/)).toBeNull();
+    // Gross revenue and sales pipeline both fall back to zero.
+    expect(screen.getAllByText('₦0').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('sums only finite ledger amounts when no revenue summary is available', () => {
+    const roles = ['Accounting'];
+    const contextValue = {
+      user: { fullname: 'Synthetic Finance Viewer', roles },
+      customers: [],
+      customerSummary: null,
+      sales: [],
+      salesSummary: null,
+      deployments: [],
+      deploymentSummary: null,
+      tickets: [],
+      workOrders: [],
+      ledger: [
+        { id: 1, type: 'Income', gross_amount: 2500 },
+        { id: 2, type: 'Income', gross_amount: null },
+        { id: 3, type: 'Income', gross_amount: 'broken' },
+        { id: 4, type: 'Expense', gross_amount: 999 }
+      ],
+      revenueSummary: null,
+      hasRole: (allowedRoles = []) => allowedRoles.some((role) => roles.includes(role))
+    };
+
+    render(
+      <MemoryRouter>
+        <AppContext.Provider value={contextValue}>
+          <Dashboard />
+        </AppContext.Provider>
+      </MemoryRouter>
+    );
+
+    // Only the valid income row counts; expenses and junk are excluded.
+    expect(screen.getByText('₦2,500')).toBeTruthy();
+    expect(screen.queryByText(/NaN/)).toBeNull();
+  });
 });
