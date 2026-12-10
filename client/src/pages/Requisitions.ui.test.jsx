@@ -116,6 +116,20 @@ describe('requisition amount projection', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign & Approve' }).disabled).toBe(false));
   });
 
+  it.each(['approve', 'reject'])('shows committed %s and live-update warning', async (action) => {
+    const authFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ warnings: ['The decision was saved, but live updates could not be sent to other sessions.'] }) }));
+    const refreshSystemData = vi.fn(async () => {});
+    renderRequisitions(['Management'], 1234, '[]', 'Cash', { authFetch, refreshSystemData });
+    fireEvent.click(screen.getByRole('button', { name: action === 'approve' ? 'Sign & Approve' : 'Reject' }));
+    if (action === 'reject') {
+      expect(await screen.findByText(/notification email will be attempted/i)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Reject requisition' }));
+    }
+    expect(await screen.findByText(/decision was saved, but live updates/i)).toBeTruthy();
+    expect(await screen.findByText(action === 'approve' ? 'Requisition approved.' : 'Requisition rejected.')).toBeTruthy();
+    await waitFor(() => expect(refreshSystemData).toHaveBeenCalledTimes(1));
+  });
+
   it('previews a cash request and prevents duplicate submissions while saving', async () => {
     let resolveRequest;
     const authFetch = vi.fn(() => new Promise((resolve) => { resolveRequest = resolve; }));

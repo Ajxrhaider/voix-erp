@@ -1,5 +1,19 @@
 [
   {
+    "id": "requisition-decision-broadcast-warning",
+    "title": "Preserve saved requisition decisions when broadcasts fail",
+    "kind": "Fix",
+    "mergedAt": null,
+    "summary": "Approval and rejection return a saved outcome with a warning if live updates fail; the client surfaces the warning and describes email as best-effort."
+  },
+  {
+    "id": "user-event-test-upgrade",
+    "title": "Update user-event test library",
+    "kind": "Upgrade",
+    "mergedAt": null,
+    "summary": "Updates the testing-library user-event package within its current major version."
+  },
+  {
     "id": "requisition-conflict-recovery",
     "title": "Preserve requisition recovery on request-key conflicts",
     "kind": "Fix",
