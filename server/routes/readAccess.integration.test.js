@@ -602,6 +602,33 @@ test('requisition creation keys prevent duplicates and status checks remain crea
   assert.equal((await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', body: details, headers: { 'Idempotency-Key': 'bad-key' } })).status, 400);
 });
 
+// Exercise a forged label, a removed item, and a replay against the real API/database.
+test('materials requests reject missing IDs and snapshot authoritative names while preserving keyed replay', async () => {
+  const itemId = 'INV-READ-VERIFIED';
+  db.prepare('INSERT INTO inventory (id, item_name, category, qty, unit_cost) VALUES (?, ?, ?, ?, ?)')
+    .run(itemId, 'Synthetic Genuine Item', 'Accessories', 3, 1);
+  const key = 'c0292ef9-98c2-4120-a245-86cbb1484801';
+  const headers = { 'Idempotency-Key': key };
+  const payload = { type: 'Materials', purpose: 'Synthetic name verification', materials_list: [
+    { itemId, itemName: 'Misleading Client Label', qty: 1 }, { itemId, itemName: 'Another Label', qty: 1 }
+  ] };
+  const missing = await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', headers, body: { ...payload, materials_list: [...payload.materials_list, { itemId: 'INV-DOES-NOT-EXIST', itemName: 'Invalid', qty: 1 }] } });
+  assert.equal(missing.status, 409);
+  assert.match((await missing.json()).message, /inventory item.*no longer available/i);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM requisitions WHERE creation_key = ?').get(key).count, 0);
+  const created = await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', headers, body: payload });
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  assert.deepEqual(JSON.parse(db.prepare('SELECT materials_list FROM requisitions WHERE id = ?').get(id).materials_list), [
+    { itemId, itemName: 'Synthetic Genuine Item', qty: 1 }, { itemId, itemName: 'Synthetic Genuine Item', qty: 1 }
+  ]);
+  // Renames or deletion after submission must not invalidate the original key.
+  db.prepare('DELETE FROM inventory WHERE id = ?').run(itemId);
+  const replay = await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', headers, body: payload });
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).id, id);
+});
+
 test('a linked work-order materials request can be replayed without a duplicate', async () => {
   const headers = { 'Idempotency-Key': 'b0292ef9-98c2-4120-a245-86cbb1484801' };
   const body = { type: 'Materials', purpose: 'Synthetic work-order replay', work_order_id: 'WO-READ-001', materials_list: [{ itemId: 'INV-READ-001', itemName: 'Synthetic Drop Cable', qty: 2 }] };

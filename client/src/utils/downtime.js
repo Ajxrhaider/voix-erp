@@ -1,3 +1,4 @@
+// datetime-local inputs use the browser timezone; API timestamps use ISO UTC.
 export function toLocalDateTimeValue(value) {
   if (!value) return '';
   const parsed = new Date(value);

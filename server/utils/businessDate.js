@@ -1,3 +1,4 @@
+// Billing and operational records share a business day independent of server timezone.
 const BUSINESS_TIME_ZONE = 'Africa/Lagos';
 
 export function getBusinessDateIso(date = new Date()) {

@@ -311,7 +311,8 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
   if (type === 'Materials' && !materials) {
     return res.status(400).json({ message: 'Add one or more valid inventory items and quantities.' });
   }
-  // Hash the normalized fields we actually store, not arbitrary JSON order.
+  // Hash normalized submitted fields before inventory lookup so replay remains
+  // stable if an item is renamed or removed after the original request.
   const creationHash = creationKey ? createHash('sha256').update(JSON.stringify({ type, purpose, amountMinorUnits, materials, workOrderId })).digest('hex') : null;
   try {
     const createRequest = db.transaction(() => {
@@ -320,6 +321,19 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
         if (previous) return previous.creation_hash === creationHash ? { id: previous.id, replayed: true, approval_stage: previous.approval_stage } : { keyConflict: true };
       }
       if (workOrderId && !db.prepare('SELECT id FROM work_orders WHERE id = ?').get(workOrderId)) return { missingWorkOrder: true };
+      // Client labels are not authoritative: snapshot the actual inventory name
+      // for approvers and reject deleted IDs before anything is persisted.
+      const inventoryNames = new Map();
+      const getInventoryItem = db.prepare('SELECT item_name FROM inventory WHERE id = ?');
+      const verifiedMaterials = [];
+      for (const material of materials) {
+        if (!inventoryNames.has(material.itemId)) {
+          const item = getInventoryItem.get(material.itemId);
+          if (!item) return { missingInventory: true };
+          inventoryNames.set(material.itemId, item.item_name);
+        }
+        verifiedMaterials.push({ ...material, itemName: inventoryNames.get(material.itemId) });
+      }
       const requisitionId = generateId('requisition', 'REQ');
       const requester = db.prepare('SELECT department FROM users WHERE id = ?').get(req.user.id);
       db.prepare(`
@@ -334,7 +348,7 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
         requester?.department || 'General',
         purpose,
         type === 'Cash' ? amountMinorUnits / 100 : 0,
-        JSON.stringify(materials || []),
+        JSON.stringify(verifiedMaterials),
         workOrderId || null,
         creationKey,
         creationHash
@@ -345,6 +359,7 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
     const result = createRequest.immediate();
     if (result.keyConflict) return res.status(409).json({ message: 'This request key was already used for different requisition details.' });
     if (result.missingWorkOrder) return res.status(404).json({ message: 'The linked work order was not found.' });
+    if (result.missingInventory) return res.status(409).json({ message: 'An inventory item is no longer available. Refresh inventory and review the request before submitting.' });
     if (result.replayed) return res.json({ id: result.id, replayed: true, approval_stage: result.approval_stage });
     const { id } = result;
     // This transaction is committed. Notification failure must not invite a

@@ -11,6 +11,7 @@ export default function DataSyncNotice() {
   const { dataSync, refreshSystemData } = useContext(AppContext);
   if (!dataSync || ['idle', 'ready'].includes(dataSync.status)) return null;
 
+  // Partial refreshes keep some previous data visible, so explicitly warn it may be stale.
   const isSyncing = dataSync.status === 'syncing';
   const isPartial = dataSync.status === 'partial';
   const Icon = isSyncing ? LoaderCircle : AlertTriangle;
