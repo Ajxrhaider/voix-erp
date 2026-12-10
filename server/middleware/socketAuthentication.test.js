@@ -1,3 +1,11 @@
+/**
+ * socket Authentication (test)
+ *
+ * Express middleware.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { test } from 'node:test';

@@ -1,3 +1,11 @@
+/**
+ * Customer Profile Modal (UI test)
+ *
+ * CRM surfaces: customer profile drill-down, downtime credits and network-location scoping.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

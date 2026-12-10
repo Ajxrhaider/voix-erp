@@ -1,3 +1,11 @@
+/**
+ * CTOModule
+ *
+ * Shared operations surfaces.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useState, useEffect, useContext } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { Calendar, Play, ShoppingCart, ClipboardList, User } from 'lucide-react';

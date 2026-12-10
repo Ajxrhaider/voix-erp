@@ -1,3 +1,11 @@
+/**
+ * fetch With Timeout
+ *
+ * Framework-free client helper; unit tested where behaviour matters.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 export const DEFAULT_API_REQUEST_TIMEOUT_MS = 30_000;
 
 // Optional consumeResponse keeps the deadline and cancellation active while a

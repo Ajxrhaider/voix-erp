@@ -1,3 +1,11 @@
+/**
+ * teams
+ *
+ * Express route module mounted under /api; role-gated and audited.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
 import db, { generateId } from '../db.js';
@@ -6,6 +14,7 @@ import { sendEmail } from '../utils/mailer.js';
 import { parseJsonArray, parseJsonStringArray } from '../../shared/safeJson.js';
 import { writeAuditLog } from '../services/auditLog.js';
 import { getBusinessDateIso } from '../utils/businessDate.js';
+import { parseOtdrDistance } from '../../shared/otdrDistance.js';
 import {
   canonicalizeLeftoverMaterials,
   normalizeLeftoverMaterials,
@@ -198,7 +207,9 @@ router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), 
     route_segment, otdr_distance_meters, leftover_materials, vehicle_route
   } = req.body;
   const reportDate = validIsoDate(req.body.report_date);
-  const distance = Number(otdr_distance_meters);
+  // Field teams type "1,452m" or "1.45km"; the column stores metres only, so
+  // the shared parser normalises whatever format the browser allowed through.
+  const distance = parseOtdrDistance(otdr_distance_meters);
   const cleanVehicleRoute = String(vehicle_route || '').trim();
   const cleanTimeArrived = String(time_arrived || '').trim();
   const cleanTicketNo = String(ticket_no || '').trim();
@@ -309,6 +320,25 @@ router.post('/fiber-report', authenticateToken, requireRoles(CAN_MANAGE_FIBER), 
             }
           }
         }
+      }
+      // Field reports are part of the evidence trail for a resolved ticket, so
+      // filing one is recorded even when no work order was attached.
+      if (!existingReport) {
+        writeAuditLog({
+          actorUserId: req.user.id,
+          actorLabel: req.user.fullname || req.user.username || 'Staff',
+          entityType: 'fiber_report',
+          entityId: reportId,
+          action: 'fiber_report_filed',
+          oldValue: null,
+          newValue: {
+            report_date: reportDate,
+            work_order_id: work_order_id || null,
+            ticket_no: cleanTicketNo,
+            otdr_distance_meters: distance,
+            closure_location: cleanLocation
+          }
+        });
       }
       return { id: reportId, reportAlreadyExists: Boolean(existingReport), workOrder };
     });

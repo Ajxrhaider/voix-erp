@@ -1,3 +1,11 @@
+/**
+ * App Context (UI test)
+ *
+ * Client entry point and cross-cutting wiring.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import React, { useContext } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';

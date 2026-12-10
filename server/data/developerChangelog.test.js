@@ -1,3 +1,11 @@
+/**
+ * developer Changelog (test)
+ *
+ * Server entry points and SQLite schema/migration definitions.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

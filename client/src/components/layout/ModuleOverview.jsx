@@ -1,3 +1,11 @@
+/**
+ * Module Overview
+ *
+ * The application shell: navigation, header widgets and page chrome shared by every route.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useContext, useState } from 'react';
 import { ArrowRight, BookOpenText, ChevronDown, ChevronUp, CircleHelp, Compass } from 'lucide-react';
 import { Link } from 'react-router-dom';

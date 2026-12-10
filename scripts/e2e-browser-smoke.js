@@ -1,3 +1,10 @@
+/**
+ * e2e-browser-smoke
+ *
+ * Developer/CI script.
+ *
+ * Run with `npm test`; the README lists what each suite covers.
+ */
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
 import { spawn } from 'node:child_process';
@@ -862,11 +869,15 @@ async function main() {
     await fiberReportForm.getByPlaceholder('e.g. Total fiber cut / High loss on Core 4').fill(fiberReportFailure);
     await fiberReportForm.getByPlaceholder('e.g. Spliced cores 1-12; replaced damaged tray...').fill('Repaired the synthetic test span; no live network was changed.');
     await fiberReportForm.getByPlaceholder('e.g. Node A to Wuse Hub').fill('Synthetic Lab Segment A');
-    await fiberReportForm.getByPlaceholder('1452').fill('37');
+    // Typed the way a field team writes it; the API normalises "0.037km" to 37 m.
+    await fiberReportForm.getByPlaceholder('e.g. 1,452 m or 1.45 km').fill('0.037km');
     await fiberReportForm.getByRole('button', { name: 'Submit Official Document', exact: true }).click();
     await fiberReportForm.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Fiber Reports', exact: true }).click();
     await page.getByText(fiberReportFailure, { exact: true }).waitFor({ timeout: 15000 });
+    // The archive quality check should accept this fully-specified report.
+    await page.getByText('Supervisor-ready').first().waitFor({ timeout: 15000 });
+    await page.getByText('37 m OTDR', { exact: false }).first().waitFor({ timeout: 15000 });
 
     await primaryNavigation.getByRole('link', { name: 'HR Directory', exact: true }).click();
     await page.getByRole('heading', { name: 'Human Resources' }).waitFor();

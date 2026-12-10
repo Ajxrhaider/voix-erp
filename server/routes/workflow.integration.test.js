@@ -1,3 +1,11 @@
+/**
+ * workflow.integration (test)
+ *
+ * Express route module mounted under /api; role-gated and audited.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import express from 'express';
@@ -1440,11 +1448,19 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
   assert.equal(db.prepare('SELECT count(*) AS count FROM fiber_splicing_reports WHERE work_order_id = ?').get(fiberWorkOrder.id).count, 0);
   assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 3);
 
-  const reportResponse = await api('/api/teams/fiber-report', { method: 'POST', body: reportData });
+  const reportResponse = await api('/api/teams/fiber-report', {
+    method: 'POST',
+    // Submitted the way a field team types it; the API must normalise to metres.
+    body: { ...reportData, otdr_distance_meters: '1.45km' }
+  });
   assert.equal(reportResponse.status, 201);
   assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 4);
   const report = await reportResponse.json();
   assert.equal(db.prepare('SELECT report_date FROM fiber_splicing_reports WHERE id = ?').get(report.id).report_date, '2026-11-12');
+  assert.equal(db.prepare('SELECT otdr_distance_meters FROM fiber_splicing_reports WHERE id = ?').get(report.id).otdr_distance_meters, 1450);
+  // Filing the report leaves a metadata-only audit trail for the ticket evidence.
+  const reportAudit = db.prepare("SELECT action, entity_type, entity_id FROM audit_logs WHERE entity_type = 'fiber_report' AND entity_id = ?").all(report.id);
+  assert.deepEqual(reportAudit.map((entry) => entry.action), ['fiber_report_filed']);
   assert.equal(db.prepare('SELECT status FROM work_orders WHERE id = ?').get(fiberWorkOrder.id).status, 'Fulfilled');
   assert.equal(db.prepare('SELECT status FROM tickets WHERE id = ?').get(fiberTicket.id).status, 'Resolved');
   const fiberReportActivityResponse = await api(`/api/tickets/${fiberTicket.id}/activity`);

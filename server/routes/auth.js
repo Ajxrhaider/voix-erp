@@ -1,3 +1,11 @@
+/**
+ * auth
+ *
+ * Express route module mounted under /api; role-gated and audited.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import express from 'express';
 import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';

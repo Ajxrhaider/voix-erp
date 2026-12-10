@@ -1,3 +1,11 @@
+/**
+ * billing Dates
+ *
+ * Framework-free client helper; unit tested where behaviour matters.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 const MAX_SUBSCRIPTION_MONTHS = 120;
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 

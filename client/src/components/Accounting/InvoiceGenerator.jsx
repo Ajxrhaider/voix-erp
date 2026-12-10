@@ -1,3 +1,11 @@
+/**
+ * Invoice Generator
+ *
+ * Accounting surfaces: ledger entry, invoices, trends and the audit trail.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ban, Download, FilePlus2, FileText, LoaderCircle, Plus, Trash2, X } from 'lucide-react';
 import { getBusinessIsoDate } from '../../utils/billingDates.js';

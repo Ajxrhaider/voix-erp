@@ -1,3 +1,11 @@
+/**
+ * data Migration
+ *
+ * Server helper used by routes and services.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
 import db, { generateId } from '../db.js';

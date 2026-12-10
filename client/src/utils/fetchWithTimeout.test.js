@@ -1,3 +1,11 @@
+/**
+ * fetch With Timeout (test)
+ *
+ * Framework-free client helper; unit tested where behaviour matters.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { DEFAULT_API_REQUEST_TIMEOUT_MS, fetchWithTimeout } from './fetchWithTimeout.js';

@@ -1,3 +1,11 @@
+/**
+ * customer Identity (test)
+ *
+ * Server-side service used by more than one route module.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';

@@ -1,3 +1,11 @@
+/**
+ * Fiber (UI test)
+ *
+ * Top-level routed page rendered inside the authenticated shell.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -208,6 +216,36 @@ describe('Fiber restoration report access', () => {
     expect(authFetch).not.toHaveBeenCalled();
   });
 
+  it('blocks a vague restoration report before it reaches the API', async () => {
+    const authFetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
+    renderFiber(['HOD Fiber'], [], { authFetch });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }));
+    fireEvent.change(screen.getByPlaceholderText('e.g. Manhole 12, Wuse Zone 5'), { target: { value: 'Wuse, Abuja' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. Spliced cores 1-12; replaced damaged tray...'), { target: { value: 'fixed cable' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. 1,452 m or 1.45 km'), { target: { value: 'about a kilometre' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Submit Official Document' }).closest('form'));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Neighbourhood names alone are not enough');
+    expect(alert.textContent).toContain('Vague entries');
+    expect(alert.textContent).toContain('Enter the OTDR distance');
+    expect(authFetch).not.toHaveBeenCalled();
+  });
+
+  it('normalises a kilometre OTDR entry into metres before submitting', async () => {
+    const authFetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
+    renderFiber(['HOD Fiber'], [], { authFetch });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }));
+    fireEvent.change(screen.getByPlaceholderText('e.g. Manhole 12, Wuse Zone 5'), { target: { value: 'Cabinet B, Garki II' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. Spliced cores 1-12; replaced damaged tray...'), { target: { value: 'Swapped 1x8 splitter; re-routed drop cables' } });
+    const otdrField = screen.getByPlaceholderText('e.g. 1,452 m or 1.45 km');
+    fireEvent.change(otdrField, { target: { value: '1.45km' } });
+    expect(otdrField.getAttribute('aria-describedby')).toBe('otdr-distance-hint');
+    expect(screen.getByText(/Saved as 1,450 m/)).toBeTruthy();
+  });
+
   it('locks the fiber report dialog and prevents duplicate submissions while saving', async () => {
     let resolveReport;
     const authFetch = vi.fn(() => new Promise((resolve) => { resolveReport = resolve; }));
@@ -216,6 +254,11 @@ describe('Fiber restoration report access', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }));
     expect(await screen.findByRole('dialog', { name: 'Daily Fiber Restoration & Splicing Report' })).toBeTruthy();
     expect(document.querySelector('input[type="date"]').value).toBe(getBusinessIsoDate());
+    // The quality gate needs an identifiable closure, a specific work note and
+    // a parseable OTDR distance before the request is allowed out.
+    fireEvent.change(screen.getByPlaceholderText('e.g. Manhole 12, Wuse Zone 5'), { target: { value: 'Manhole 12, Wuse Zone 5' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. Spliced cores 1-12; replaced damaged tray...'), { target: { value: 'Spliced cores 1-12; replaced damaged tray' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. 1,452 m or 1.45 km'), { target: { value: '1,452m' } });
     const form = screen.getByRole('button', { name: 'Submit Official Document' }).closest('form');
     fireEvent.submit(form);
 

@@ -1,3 +1,11 @@
+/**
+ * Field Report Portal (UI test)
+ *
+ * Shared UI building block reused across modules.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';

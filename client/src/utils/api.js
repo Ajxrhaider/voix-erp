@@ -1,3 +1,11 @@
+/**
+ * api
+ *
+ * Framework-free client helper; unit tested where behaviour matters.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 const configuredApiUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 
 // Local development uses Vite's /api and /socket.io proxy. Production defaults

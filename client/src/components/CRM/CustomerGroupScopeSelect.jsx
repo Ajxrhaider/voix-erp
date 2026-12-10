@@ -1,3 +1,11 @@
+/**
+ * Customer Group Scope Select
+ *
+ * CRM surfaces: customer profile drill-down, downtime credits and network-location scoping.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useEffect, useState } from 'react';
 
 const selectClass = 'w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100';

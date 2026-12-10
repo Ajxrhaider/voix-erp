@@ -1,3 +1,11 @@
+/**
+ * Customer Service
+ *
+ * Top-level routed page rendered inside the authenticated shell.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import { customerSelectionLabel, resolveCustomerSelection } from '../utils/customerSelection.js';
 import React, { useState, useContext, useEffect, useMemo, useRef } from 'react';
 import { AppContext } from '../context/AppContext';
@@ -18,6 +26,27 @@ function reportText(value, fallback = 'N/A') {
   if (typeof value === 'string' && value.trim()) return value;
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   return fallback;
+}
+
+/**
+ * "SLA at risk" triage flag for the query board: an open, non-resolved ticket
+ * that is either already overdue by its due date or has sat for two business
+ * days without a response, matching the two-day first-response expectation in
+ * the manual query log the field teams keep in the spreadsheet.
+ */
+const SLA_FIRST_RESPONSE_HOURS = 48;
+
+function isSlaAtRisk(ticket, todayIsoDate) {
+  const status = String(ticket?.status || '').trim().toLowerCase();
+  if (['resolved', 'closed'].includes(status)) return false;
+  const dueDate = String(ticket?.due_date || '').slice(0, 10);
+  if (dueDate && todayIsoDate && dueDate < todayIsoDate) return true;
+  const received = String(ticket?.date_received || ticket?.created_at || '').slice(0, 10);
+  if (!received || !todayIsoDate) return false;
+  const receivedTime = Date.parse(`${received}T00:00:00Z`);
+  const todayTime = Date.parse(`${todayIsoDate}T00:00:00Z`);
+  if (!Number.isFinite(receivedTime) || !Number.isFinite(todayTime)) return false;
+  return (todayTime - receivedTime) / 3_600_000 >= SLA_FIRST_RESPONSE_HOURS;
 }
 
 function reportNumber(value) {
@@ -50,14 +79,22 @@ export default function CustomerService() {
   const [ccReportsLoading, setCcReportsLoading] = useState(false);
   const [ticketCountsLoading, setTicketCountsLoading] = useState(false);
   const [viewingReport, setViewingReport] = useState(null);
+  const [reportSearch, setReportSearch] = useState('');
+  const [reportFrom, setReportFrom] = useState('');
+  const [reportTo, setReportTo] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [ticketSearchQuery, setTicketSearchQuery] = useState('');
   const [ticketStatusFilter, setTicketStatusFilter] = useState('all');
+  // Quick triage chips: the reference workflow expects NOC/Customer Care to
+  // clear "SLA at risk" work first, so it gets a one-click filter.
+  const [ticketQuickFilter, setTicketQuickFilter] = useState('all');
   
   const [formData, setFormData] = useState(blankTicketForm);
   const closingDowntimeSeconds = closingTicket?.is_full_outage
     ? getElapsedDowntimeSeconds(closingTicket.outage_start_at, closingTicket.outage_restored_at)
     : null;
+  // Triage dates are computed once per render so the memo lists stay stable.
+  const todayIsoDate = getBusinessIsoDate();
   const visibleQueryTickets = useMemo(() => tickets.filter((ticket) => ticket.status !== 'Closed'
     || (ticket.is_full_outage && Number(ticket.downtime_credit_applied_count || 0) < Number(ticket.downtime_record_count || 0))), [tickets]);
   const queryTicketStatuses = useMemo(() => [...new Set(visibleQueryTickets.map((ticket) => String(ticket.status || '').trim()).filter(Boolean))].sort(), [visibleQueryTickets]);
@@ -66,13 +103,31 @@ export default function CustomerService() {
     return visibleQueryTickets.filter((ticket) => {
       const normalizedStatus = String(ticket.status || '').trim().toLowerCase();
       const matchesStatus = ticketStatusFilter === 'all' || normalizedStatus === ticketStatusFilter.slice('status:'.length);
+      const matchesQuick = ticketQuickFilter === 'all'
+        || (ticketQuickFilter === 'sla' && isSlaAtRisk(ticket, todayIsoDate))
+        || (ticketQuickFilter === 'unassigned' && !String(ticket.assigned_to || '').trim())
+        || (ticketQuickFilter === 'outage' && Boolean(ticket.is_full_outage));
       const matchesSearch = !query || [ticket.id, ticket.external_ref, ticket.customer_name, ticket.query_type, ticket.category, ticket.location, ticket.description, ticket.assigned_to, ticket.priority]
         .some((value) => String(value || '').toLocaleLowerCase().includes(query));
-      return matchesStatus && matchesSearch;
+      return matchesStatus && matchesQuick && matchesSearch;
     });
-  }, [ticketSearchQuery, ticketStatusFilter, visibleQueryTickets]);
-  const hasActiveTicketFilters = Boolean(ticketSearchQuery.trim()) || ticketStatusFilter !== 'all';
-  const clearTicketFilters = () => { setTicketSearchQuery(''); setTicketStatusFilter('all'); };
+  }, [ticketQuickFilter, ticketSearchQuery, ticketStatusFilter, todayIsoDate, visibleQueryTickets]);
+  // Counts drive the chip labels; they ignore the status/search filters so a
+  // chip always advertises how much work exists, not how much is left.
+  const openQueryCount = useMemo(
+    () => visibleQueryTickets.filter((ticket) => ['open', 'escalated', 'on hold'].includes(String(ticket.status || '').trim().toLowerCase())).length,
+    [visibleQueryTickets]
+  );
+  const slaAtRiskCount = useMemo(
+    () => visibleQueryTickets.filter((ticket) => isSlaAtRisk(ticket, todayIsoDate)).length,
+    [todayIsoDate, visibleQueryTickets]
+  );
+  const unassignedQueryCount = useMemo(
+    () => visibleQueryTickets.filter((ticket) => !String(ticket.assigned_to || '').trim()).length,
+    [visibleQueryTickets]
+  );
+  const hasActiveTicketFilters = Boolean(ticketSearchQuery.trim()) || ticketStatusFilter !== 'all' || ticketQuickFilter !== 'all';
+  const clearTicketFilters = () => { setTicketSearchQuery(''); setTicketStatusFilter('all'); setTicketQuickFilter('all'); };
   const canViewCustomerCareReports = hasRole(CC_REPORT_ACCESS_ROLES);
   const canOverrideTicketClosure = hasRole(['Management']);
   const viewingReportDetails = useMemo(() => viewingReport ? ({
@@ -83,6 +138,37 @@ export default function CustomerService() {
     social: parseJsonObject(viewingReport.social_json),
     summary: parseJsonObject(viewingReport.summary_json)
   }) : null, [viewingReport]);
+
+  // Archive filtering stays client-side because the API returns the full
+  // archive; the same predicate feeds the KPI strip, the list and the export.
+  const filteredCcReports = useMemo(() => {
+    const query = reportSearch.trim().toLocaleLowerCase();
+    return ccReports.filter((report) => {
+      const date = String(report.report_date || '').slice(0, 10);
+      if (reportFrom && date && date < reportFrom) return false;
+      if (reportTo && date && date > reportTo) return false;
+      if (!query) return true;
+      if (String(report.fullname || '').toLocaleLowerCase().includes(query)) return true;
+      if (date.includes(query)) return true;
+      const summary = parseJsonObject(report.summary_json);
+      return [summary.highlights, summary.action_items]
+        .some((value) => String(value || '').toLocaleLowerCase().includes(query));
+    });
+  }, [ccReports, reportFrom, reportSearch, reportTo]);
+
+  // KPI roll-up for the archive header. Money and counts are coerced here so a
+  // malformed archived row can never render "NaN" on the dashboard.
+  const ccReportTotals = useMemo(() => filteredCcReports.reduce((totals, report) => {
+    const interactions = parseJsonObjectArray(report.interaction_log);
+    const financial = parseJsonObject(report.financial_json);
+    const ticketing = parseJsonObject(report.ticketing_json);
+    totals.interactions += interactions.length;
+    totals.payments += reportNumber(financial.received);
+    totals.value += reportNumber(financial.value);
+    totals.resolved += reportNumber(ticketing.resolved);
+    totals.pending += interactions.filter((entry) => String(entry.status || '').trim().toUpperCase() === 'OPEN').length;
+    return totals;
+  }, { interactions: 0, payments: 0, value: 0, resolved: 0, pending: 0 }), [filteredCcReports]);
 
   const [paymentData, setPaymentData] = useState({
     customer_id: '', customer_name: '', expected_customer_name: '', expected_voix_no: null, date: getBusinessIsoDate(), amount: '',
@@ -390,7 +476,24 @@ export default function CustomerService() {
       title="Customer Service & Queries"
       subtitle="Ticketing, Triage, and Official CC Reports"
       icon={<Headset className="w-6 h-6" />}
-      csvExport={activeTab === 'queries' ? {
+      csvExport={activeTab === 'report-history' ? {
+        // One row per archived shift so the paper trail can leave the system.
+        filename: `customer-care-reports-${getBusinessIsoDate()}`,
+        label: 'Export reports',
+        rows: filteredCcReports,
+        columns: [
+          { label: 'Report ID', key: 'id' },
+          { label: 'Report date', value: (report) => String(report.report_date || '').slice(0, 10) },
+          { label: 'Representative', key: 'fullname' },
+          { label: 'Logged interactions', value: (report) => parseJsonObjectArray(report.interaction_log).length },
+          { label: 'Open follow-ups', value: (report) => parseJsonObjectArray(report.interaction_log).filter((entry) => String(entry.status || '').trim().toUpperCase() === 'OPEN').length },
+          { label: 'Ticket categories', value: (report) => reportText(parseJsonObject(report.ticketing_json).top_issues, '') },
+          { label: 'Payments received', value: (report) => reportNumber(parseJsonObject(report.financial_json).received) },
+          { label: 'Value documented (NGN)', value: (report) => reportNumber(parseJsonObject(report.financial_json).value) },
+          { label: 'Key highlights', value: (report) => reportText(parseJsonObject(report.summary_json).highlights, '') },
+          { label: 'Action items', value: (report) => reportText(parseJsonObject(report.summary_json).action_items, '') }
+        ]
+      } : activeTab === 'queries' ? {
         filename: 'customer-support-queries',
         rows: filteredQueryTickets,
         columns: [
@@ -410,7 +513,8 @@ export default function CustomerService() {
         ]
       } : null}
       filterBar={activeTab === 'queries' ? (
-        <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-end">
+        <div className="flex w-full flex-col gap-3">
+          <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-end">
           <label className="relative min-w-0 flex-1">
             <span className="sr-only">Search customer queries</span>
             <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -423,8 +527,27 @@ export default function CustomerService() {
               {queryTicketStatuses.map((status) => <option key={status} value={`status:${status.toLowerCase()}`}>{status}</option>)}
             </select>
           </label>
+          <div role="group" aria-label="Quick query filters" className="flex w-full flex-wrap gap-1.5 lg:w-auto">
+            {[
+              { id: 'all', label: `All visible (${visibleQueryTickets.length})` },
+              { id: 'sla', label: `SLA at risk (${slaAtRiskCount})` },
+              { id: 'unassigned', label: `Unassigned (${unassignedQueryCount})` },
+              { id: 'outage', label: 'Full outage' }
+            ].map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                aria-pressed={ticketQuickFilter === chip.id}
+                onClick={() => setTicketQuickFilter(chip.id)}
+                className={`min-h-10 rounded-full border px-3 py-1.5 text-xs font-bold transition ${ticketQuickFilter === chip.id ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
           <button type="button" onClick={clearTicketFilters} disabled={!hasActiveTicketFilters} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"><X aria-hidden="true" className="h-4 w-4" /> Clear filters</button>
-          <p className="shrink-0 text-xs font-semibold text-slate-600" role="status" aria-live="polite">Showing {filteredQueryTickets.length} of {visibleQueryTickets.length} queries</p>
+          <p className="shrink-0 text-xs font-semibold text-slate-600" role="status" aria-live="polite">Showing {filteredQueryTickets.length} of {visibleQueryTickets.length} queries · {openQueryCount} still open</p>
+          </div>
         </div>
       ) : null}
       tabs={[
@@ -511,8 +634,59 @@ export default function CustomerService() {
       {activeTab === 'report-history' && canViewCustomerCareReports && (
         <section aria-label="Archived Customer Care reports" className="space-y-4">
           <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
-            <h2 className="text-lg font-bold text-slate-900">Daily Customer Care Reports</h2>
-            <p className="mt-1 text-sm text-slate-600">Open an archived report to review or print its recorded activity.</p>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Daily Customer Care Reports</h2>
+                <p className="mt-1 text-sm text-slate-600">Filter the archive, then open a report to review or print its recorded activity.</p>
+              </div>
+              <span role="status" aria-live="polite" className="w-fit rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
+                {ccReportsLoading ? 'Loading…' : `${filteredCcReports.length} of ${ccReports.length} reports`}
+              </span>
+            </div>
+            {ccReports.length > 0 && (
+              <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Logged interactions</p>
+                  <p className="mt-1 text-lg font-black text-slate-900">{ccReportTotals.interactions}</p>
+                </div>
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-amber-900">Open follow-ups</p>
+                  <p className="mt-1 text-lg font-black text-amber-950">{ccReportTotals.pending}</p>
+                </div>
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-800">Payments documented</p>
+                  <p className="mt-1 text-lg font-black text-emerald-950">{ccReportTotals.payments}</p>
+                  <p className="text-[11px] text-emerald-800">₦{ccReportTotals.value.toLocaleString('en-NG')}</p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Tickets resolved</p>
+                  <p className="mt-1 text-lg font-black text-slate-900">{ccReportTotals.resolved}</p>
+                </div>
+              </div>
+            )}
+            {ccReports.length > 0 && (
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <label className="min-w-0 sm:col-span-2">
+                  <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">Search reports</span>
+                  <span className="relative block">
+                    <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                    <input type="search" aria-label="Search archived reports" value={reportSearch} onChange={(event) => setReportSearch(event.target.value)} placeholder="Representative, date, highlight, or action item" className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-10 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:ring-2 focus-visible:ring-voix-600" />
+                    {reportSearch && <button type="button" aria-label="Clear archived report search" onClick={() => setReportSearch('')} className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X aria-hidden="true" className="h-4 w-4" /></button>}
+                  </span>
+                </label>
+                <label className="min-w-0">
+                  <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">From date</span>
+                  <input type="date" aria-label="Archived reports from date" value={reportFrom} max={reportTo || undefined} onChange={(event) => setReportFrom(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900" />
+                </label>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                  <label className="min-w-0 flex-1">
+                    <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">To date</span>
+                    <input type="date" aria-label="Archived reports to date" value={reportTo} min={reportFrom || undefined} onChange={(event) => setReportTo(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900" />
+                  </label>
+                  <button type="button" onClick={() => { setReportSearch(''); setReportFrom(''); setReportTo(''); }} disabled={!reportSearch && !reportFrom && !reportTo} className="min-h-10 shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50">Clear</button>
+                </div>
+              </div>
+            )}
           </div>
           {ccReportsLoading ? (
             <p role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-sm font-semibold text-slate-600">Loading report archives…</p>
@@ -522,17 +696,27 @@ export default function CustomerService() {
               <p className="font-semibold text-slate-800">No daily reports have been archived yet.</p>
               <p className="mt-1 text-sm text-slate-600">Reports submitted by Customer Care staff will appear here.</p>
             </div>
+          ) : filteredCcReports.length === 0 ? (
+            <p role="status" className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm font-semibold text-slate-600">No archived report matches this search and date range.</p>
           ) : (
             <ul className="erp-readable-list grid grid-cols-1 gap-3 md:grid-cols-2">
-              {ccReports.map((report, index) => {
+              {filteredCcReports.map((report, index) => {
                 const representative = reportText(report.fullname, 'Unknown representative');
-                const reportDate = String(report.report_date || 'Date unavailable');
+                const reportDate = String(report.report_date || 'Date unavailable').slice(0, 10);
+                const interactions = parseJsonObjectArray(report.interaction_log);
+                const openFollowUps = interactions.filter((entry) => String(entry.status || '').trim().toUpperCase() === 'OPEN').length;
+                const financial = parseJsonObject(report.financial_json);
                 return (
                   <li key={report.id || `${reportDate}-${index}`}>
                     <article className="flex h-full flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
-                      <div>
+                      <div className="min-w-0">
                         <h3 className="font-bold text-slate-900">{reportDate}</h3>
                         <p className="mt-1 text-sm text-slate-700">Representative: <span className="font-semibold">{representative}</span></p>
+                        <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] font-bold">
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">{interactions.length} interaction{interactions.length === 1 ? '' : 's'}</span>
+                          {openFollowUps > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">{openFollowUps} open</span>}
+                          {reportNumber(financial.received) > 0 && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-800">₦{reportNumber(financial.value).toLocaleString('en-NG')} documented</span>}
+                        </div>
                       </div>
                       <button
                         type="button"

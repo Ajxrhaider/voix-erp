@@ -1,9 +1,25 @@
+/**
+ * Fiber
+ *
+ * Top-level routed page rendered inside the authenticated shell.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useState, useContext, useEffect, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import { getBusinessIsoDate } from '../utils/billingDates.js';
 import ModuleLayout from '../components/layout/ModuleLayout';
-import { Users, FileText, UserPlus, SplitSquareHorizontal, Search, X } from 'lucide-react';
+import { Users, FileText, UserPlus, SplitSquareHorizontal, Search, X, CircleAlert, CircleCheck } from 'lucide-react';
 import { parseJsonObjectArray, parseJsonStringArray } from '../../../shared/safeJson.js';
+import {
+  checkClosureLocation,
+  checkManipulations,
+  formatOtdrDistance,
+  parseOtdrDistance,
+  summariseFiberReport,
+  summariseFiberReports
+} from '../utils/fiberRestoration.js';
 
 const FIBER_REPORT_VIEW_ROLES = ['NOC', 'Fiber', 'HOD Fiber'];
 
@@ -22,6 +38,8 @@ export default function Fiber() {
   const [splittingTeam, setSplittingTeam] = useState(null);
   const [fiberReports, setFiberReports] = useState([]);
   const [reportSearch, setReportSearch] = useState('');
+  const [reportReviewFilter, setReportReviewFilter] = useState('all');
+  const [reportAttempted, setReportAttempted] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [selectedLeftoverItem, setSelectedLeftoverItem] = useState('');
   const [selectedLeftoverQty, setSelectedLeftoverQty] = useState('');
@@ -66,6 +84,21 @@ export default function Fiber() {
       report.failure_point_desc, report.manipulations_made
     ].some((value) => String(value || '').toLocaleLowerCase().includes(query)));
   }, [fiberReports, reportSearch]);
+
+  // Archive quality roll-up: the reference restoration template rejects vague
+  // entries, so supervisors get a count of reports that still need a fix.
+  const reportTotals = useMemo(() => summariseFiberReports(fiberReports), [fiberReports]);
+  const visibleReportTotals = useMemo(() => summariseFiberReports(filteredFiberReports), [filteredFiberReports]);
+  const reviewOnly = reportReviewFilter === 'review';
+  const visibleReports = useMemo(
+    () => (reviewOnly ? filteredFiberReports.filter((report) => !summariseFiberReport(report).isComplete) : filteredFiberReports),
+    [filteredFiberReports, reviewOnly]
+  );
+  // Live guidance under the OTDR field so a splicer sees the metric form of
+  // whatever they typed ("1.45km" -> "1.45 km / 1,450 m").
+  const otdrPreview = useMemo(() => parseOtdrDistance(reportData.otdr_distance_meters), [reportData.otdr_distance_meters]);
+  const closureCheck = useMemo(() => checkClosureLocation(reportData.closure_location_gps), [reportData.closure_location_gps]);
+  const manipulationCheck = useMemo(() => checkManipulations(reportData.manipulations_made), [reportData.manipulations_made]);
 
   const readResponse = async (response, fallback) => {
     const body = await response.json().catch(() => ({}));
@@ -157,6 +190,18 @@ export default function Fiber() {
   const handleSubmitReport = async (e) => {
     e.preventDefault();
     if (isReportSubmitting) return;
+    setReportAttempted(true);
+    // Supervisor-quality gate from the reference restoration template: a
+    // closure with no identifier and a vague manipulation note are rejected
+    // here so the report never reaches the archive unverifiable.
+    const blockingIssues = [];
+    if (!closureCheck.ok) blockingIssues.push(closureCheck.message);
+    if (!manipulationCheck.ok) blockingIssues.push(manipulationCheck.message);
+    if (otdrPreview === null) blockingIssues.push('Enter the OTDR distance to the cut, e.g. 1452, 1,452m or 1.45km.');
+    if (blockingIssues.length) {
+      setErrorMessage(blockingIssues.join(' '));
+      return;
+    }
     setErrorMessage('');
     setIsReportSubmitting(true);
     try {
@@ -167,6 +212,7 @@ export default function Fiber() {
       await readResponse(response, 'The fiber report could not be submitted.');
       setIsReportModal(false);
       setReportData(blankReportData());
+      setReportAttempted(false);
       setSelectedLeftoverItem('');
       setSelectedLeftoverQty('');
       setIsReportSubmitting(false);
@@ -197,7 +243,7 @@ export default function Fiber() {
         // both what is on screen and what leaves the system.
         filename: `fiber-splicing-reports-${getBusinessIsoDate()}`,
         label: 'Export reports',
-        rows: filteredFiberReports,
+        rows: visibleReports,
         columns: [
           { label: 'Report ID', key: 'id' },
           { label: 'Work order', key: 'work_order_id' },
@@ -213,7 +259,11 @@ export default function Fiber() {
           { label: 'Route segment', key: 'route_segment' },
           { label: 'Closure location', key: 'closure_location_gps' },
           { label: 'OTDR distance (m)', key: 'otdr_distance_meters' },
-          { label: 'Work performed', key: 'manipulations_made' }
+          // A metric reading removes the "1.45km vs 1,450m" ambiguity when the
+          // file is opened in a spreadsheet.
+          { label: 'OTDR distance (metric)', value: (report) => formatOtdrDistance(parseOtdrDistance(report.otdr_distance_meters)) },
+          { label: 'Work performed', key: 'manipulations_made' },
+          { label: 'Quality issues', value: (report) => summariseFiberReport(report).issues.join('; ') }
         ]
       } : undefined}
       tabs={[
@@ -239,15 +289,27 @@ export default function Fiber() {
               {reportSearch && <button type="button" aria-label="Clear fiber report search" onClick={() => setReportSearch('')} className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X aria-hidden="true" className="h-4 w-4" /></button>}
             </span>
           </label>
+          <label className="shrink-0 text-xs font-bold text-slate-700">
+            Quality check
+            <select
+              aria-label="Filter fiber reports by quality check"
+              value={reportReviewFilter}
+              onChange={(event) => setReportReviewFilter(event.target.value)}
+              className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900 sm:w-56"
+            >
+              <option value="all">All reports</option>
+              <option value="review">Needs review ({reportTotals.needsReview})</option>
+            </select>
+          </label>
           <p role="status" aria-live="polite" className="shrink-0 pb-3 text-xs font-semibold text-slate-600">
-            Showing {filteredFiberReports.length} of {fiberReports.length} reports
+            Showing {visibleReports.length} of {fiberReports.length} reports
           </p>
         </div>
       )}
       headerActions={hasRole(['HOD Fiber', 'Management', 'GM', 'Dev']) && (
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
           <button onClick={() => {setErrorMessage(''); setTeamData({ name: '', leader_id: '', member_ids: [], assigned_vehicle: '' }); setIsTeamModal(true);}} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><UserPlus className="w-4 h-4"/> Mobilize Team</button>
-          <button onClick={() => { setErrorMessage(''); setReportData(blankReportData()); setSelectedLeftoverItem(''); setSelectedLeftoverQty(''); setIsReportModal(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><FileText className="w-4 h-4"/> Submit Report</button>
+          <button onClick={() => { setErrorMessage(''); setReportData(blankReportData()); setReportAttempted(false); setSelectedLeftoverItem(''); setSelectedLeftoverQty(''); setIsReportModal(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><FileText className="w-4 h-4"/> Submit Report</button>
         </div>
       )}
     >
@@ -278,18 +340,70 @@ export default function Fiber() {
         </div>
       ) : (
         <div className="erp-readable-list space-y-3">
-          {filteredFiberReports.map((report) => (
+          {/* Archive KPI strip: totals come from the whole archive so the
+              "needs review" number stays stable while a search is typed. */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Reports filed</p>
+              <p className="mt-1 text-xl font-black text-slate-900">{reportTotals.total}</p>
+              <p className="text-[11px] text-slate-500">{visibleReportTotals.total} in current view</p>
+            </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-800">Supervisor-ready</p>
+              <p className="mt-1 text-xl font-black text-emerald-900">{reportTotals.complete}</p>
+              <p className="text-[11px] text-emerald-800">Identifiable closure, traced route, specific work</p>
+            </div>
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-amber-900">Needs review</p>
+              <p className="mt-1 text-xl font-black text-amber-950">{reportTotals.needsReview}</p>
+              <button type="button" onClick={() => setReportReviewFilter(reportTotals.needsReview ? 'review' : 'all')} disabled={!reportTotals.needsReview} className="mt-1 text-[11px] font-bold text-amber-900 underline decoration-amber-400 underline-offset-2 disabled:no-underline disabled:opacity-60">
+                {reportTotals.needsReview ? 'Show only these reports' : 'Nothing to fix'}
+              </button>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Distance surveyed</p>
+              <p className="mt-1 text-xl font-black text-slate-900">{formatOtdrDistance(reportTotals.totalMetres) || '—'}</p>
+              <p className="text-[11px] text-slate-500">Sum of recorded OTDR distances</p>
+            </div>
+          </div>
+          {visibleReports.map((report) => {
+            const quality = summariseFiberReport(report);
+            return (
             <article key={report.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-bold text-slate-900">{report.work_order_id || report.ticket_no || report.id}</h3>
-                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700">{report.report_date}</span>
+                <h3 className="break-words font-bold text-slate-900">{report.work_order_id || report.ticket_no || report.id}</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  {quality.isComplete ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-800">
+                      <CircleCheck aria-hidden="true" className="h-3.5 w-3.5" /> Supervisor-ready
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-900">
+                      <CircleAlert aria-hidden="true" className="h-3.5 w-3.5" /> Needs review
+                    </span>
+                  )}
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700">{report.report_date}</span>
+                </div>
               </div>
               <p className="mt-1 text-sm font-semibold text-emerald-800">{report.splicer_name} · {report.vehicle_route}</p>
               <p className="mt-2 text-sm text-slate-700">{report.failure_point_desc}</p>
-              <p className="mt-1 text-xs text-slate-600">{report.closure_location_gps} · {Number(report.otdr_distance_meters || 0).toLocaleString()} m OTDR</p>
+              <p className="mt-1 text-xs text-slate-600">{report.closure_location_gps} · {quality.distanceLabel || 'no distance'} OTDR</p>
               <p className="mt-2 whitespace-pre-wrap text-xs text-slate-600">{report.manipulations_made}</p>
+              {!quality.isComplete && (
+                <ul className="mt-3 flex flex-wrap gap-1.5 border-t border-amber-100 pt-3">
+                  {quality.issues.map((issue) => (
+                    <li key={issue} className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900">{issue}</li>
+                  ))}
+                </ul>
+              )}
             </article>
-          ))}
+            );
+          })}
+          {visibleReports.length === 0 && filteredFiberReports.length > 0 && (
+            <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">
+              Every report matching this search passed the quality check. Choose “All reports” to see them again.
+            </p>
+          )}
           {filteredFiberReports.length === 0 && (
             <div className="bg-white p-6 sm:p-12 text-center border-2 border-dashed border-slate-200 rounded-xl text-slate-500 w-full">
               <FileText className="w-10 h-10 mx-auto mb-3 text-slate-300" />
@@ -433,7 +547,10 @@ export default function Fiber() {
 
               <div className="sm:col-span-2">
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Closure Location & GPS / Identifier</label>
-                <input type="text" required disabled={isReportSubmitting} placeholder="e.g. Manhole 12, Wuse Zone 5" onChange={e => setReportData({...reportData, closure_location_gps: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
+                <input type="text" required disabled={isReportSubmitting} placeholder="e.g. Manhole 12, Wuse Zone 5" onChange={e => setReportData({...reportData, closure_location_gps: e.target.value})} aria-describedby="closure-location-hint" className={`w-full border p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60 ${reportAttempted && !closureCheck.ok ? 'border-rose-400' : 'border-slate-300'}`} />
+                <p id="closure-location-hint" className={`mt-1 text-[11px] ${reportAttempted && !closureCheck.ok ? 'font-semibold text-rose-700' : 'text-slate-600'}`}>
+                  {reportData.closure_location_gps ? closureCheck.message : 'Use a manhole, pole, cabinet or OLT identifier — not only a neighbourhood.'}
+                </p>
               </div>
               <div className="sm:col-span-2">
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Failure Point Description</label>
@@ -441,7 +558,10 @@ export default function Fiber() {
               </div>
               <div className="sm:col-span-2">
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Manipulations & Changes Made</label>
-                <textarea required disabled={isReportSubmitting} placeholder="e.g. Spliced cores 1-12; replaced damaged tray..." onChange={e => setReportData({...reportData, manipulations_made: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 h-20 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
+                <textarea required disabled={isReportSubmitting} placeholder="e.g. Spliced cores 1-12; replaced damaged tray..." onChange={e => setReportData({...reportData, manipulations_made: e.target.value})} aria-describedby="manipulations-hint" className={`w-full border p-2.5 rounded-lg text-sm bg-white text-slate-900 h-20 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60 ${reportAttempted && !manipulationCheck.ok ? 'border-rose-400' : 'border-slate-300'}`} />
+                <p id="manipulations-hint" className={`mt-1 text-[11px] ${reportAttempted && !manipulationCheck.ok ? 'font-semibold text-rose-700' : 'text-slate-600'}`}>
+                  {reportData.manipulations_made ? manipulationCheck.message : 'Exact work only: which cores, hardware or closures changed. “Fixed cable” is rejected.'}
+                </p>
               </div>
 
               <div>
@@ -449,8 +569,25 @@ export default function Fiber() {
                 <input type="text" required disabled={isReportSubmitting} placeholder="e.g. Node A to Wuse Hub" onChange={e => setReportData({...reportData, route_segment: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
               <div>
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">OTDR Distance to Cut (m)</label>
-                <input type="number" required min="0.01" step="0.01" disabled={isReportSubmitting} placeholder="1452" onChange={e => setReportData({...reportData, otdr_distance_meters: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-mono placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
+                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">OTDR Distance to Cut</label>
+                {/* Free text on purpose: field teams type 1452, 1,452m or 1.45km
+                    and the stored value is normalised to metres on submit. */}
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  disabled={isReportSubmitting}
+                  value={reportData.otdr_distance_meters}
+                  aria-describedby="otdr-distance-hint"
+                  placeholder="e.g. 1,452 m or 1.45 km"
+                  onChange={e => setReportData({...reportData, otdr_distance_meters: e.target.value})}
+                  className={`w-full border p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-mono placeholder-slate-500 disabled:cursor-wait disabled:opacity-60 ${reportAttempted && otdrPreview === null ? 'border-rose-400' : 'border-slate-300'}`}
+                />
+                <p id="otdr-distance-hint" className={`mt-1 text-[11px] ${reportAttempted && otdrPreview === null ? 'font-semibold text-rose-700' : 'text-slate-600'}`}>
+                  {otdrPreview === null
+                    ? 'Metres or kilometres; commas are fine. The stored value is always in metres.'
+                    : `Saved as ${otdrPreview.toLocaleString('en-NG')} m (${formatOtdrDistance(otdrPreview)}) once submitted.`}
+                </p>
               </div>
 
               <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3">

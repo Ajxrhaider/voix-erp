@@ -1,3 +1,11 @@
+/**
+ * Dashboard (UI test)
+ *
+ * Top-level routed page rendered inside the authenticated shell.
+ *
+ * Test-only file: it renders the component in jsdom (or drives the API in
+ * node) with synthetic data, so it must never depend on a real database.
+ */
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';

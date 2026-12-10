@@ -1,3 +1,11 @@
+/**
+ * Accounting Module
+ *
+ * Accounting surfaces: ledger entry, invoices, trends and the audit trail.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 import React, { useState, useContext } from 'react';
 import { AppContext } from '../../context/AppContext';
 import { Calculator } from 'lucide-react';

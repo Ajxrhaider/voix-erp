@@ -1,3 +1,11 @@
+/**
+ * safe Json
+ *
+ * Code imported by both the browser bundle and the API, so behaviour cannot drift.
+ *
+ * Keep behaviour changes covered by the matching *.test.js file; the README
+ * describes how the client, server and shared modules fit together.
+ */
 export function tryParseJson(value) {
   if (typeof value !== 'string') return { ok: false, value: null };
   try {
