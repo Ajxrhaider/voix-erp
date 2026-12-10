@@ -1,8 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ban, Download, FilePlus2, FileText, LoaderCircle, Plus, Trash2, X } from 'lucide-react';
 import { getBusinessIsoDate } from '../../utils/billingDates.js';
+import CsvExportButton from '../CsvExportButton.jsx';
 
 const FINANCE_ROLES = ['Accounting', 'Admin', 'Management', 'GM', 'Dev'];
+
+// A standalone invoice has no payment record attached (posting one is a
+// separate workflow), so "overdue" can only mean: still issued, and the due
+// date has passed. Voided invoices are never overdue.
+function overdueDays(invoice, today) {
+  if (invoice.status !== 'issued' || !invoice.due_date) return 0;
+  // The API computes this against the business date; the local fallback keeps
+  // older servers and optimistic rows consistent.
+  const fromServer = Number(invoice.days_overdue);
+  if (Number.isFinite(fromServer) && fromServer > 0) return fromServer;
+  if (String(invoice.due_date).slice(0, 10) >= today) return 0;
+  return Math.max(1, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${String(invoice.due_date).slice(0, 10)}T00:00:00Z`)) / 86400000));
+}
+
+function isOverdue(invoice, today) {
+  return overdueDays(invoice, today) > 0;
+}
 
 function dateString(date = new Date()) {
   return getBusinessIsoDate(date);
@@ -60,30 +78,42 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
 
-  const loadData = useCallback(async () => {
+  // Both requests share one signal so closing the tab or unmounting the panel
+  // cannot leave a state update behind; a failure is retryable in place.
+  const loadData = useCallback(async (signal) => {
     setLoading(true);
     setLoadError('');
     try {
       const [customerResponse, invoiceResponse] = await Promise.all([
-        authFetch('/api/crm/customers'),
-        authFetch('/api/accounting/invoices')
+        authFetch('/api/crm/customers', signal ? { signal } : undefined),
+        authFetch('/api/accounting/invoices', signal ? { signal } : undefined)
       ]);
       const [customerData, invoiceData] = await Promise.all([
         customerResponse.json().catch(() => []),
         invoiceResponse.json().catch(() => [])
       ]);
+      if (signal?.aborted) return;
       if (!customerResponse.ok) throw new Error(customerData.message || 'Customers could not be loaded.');
       if (!invoiceResponse.ok) throw new Error(invoiceData.message || 'Invoices could not be loaded.');
       setCustomers(Array.isArray(customerData) ? customerData : []);
       setInvoices(Array.isArray(invoiceData) ? invoiceData : []);
     } catch (error) {
+      if (signal?.aborted) return;
       setLoadError(error.message || 'Invoices could not be loaded.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [authFetch]);
 
-  useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadData(controller.signal);
+    return () => controller.abort();
+  }, [loadData]);
+
+  // "Today" is recomputed on render; the register is short-lived enough that a
+  // page left open across midnight simply refreshes on the next interaction.
+  const today = dateString();
 
   const filteredInvoices = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
@@ -91,10 +121,12 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
       const matchesSearch = !normalizedSearch
         || String(invoice.invoice_number || '').toLowerCase().includes(normalizedSearch)
         || String(invoice.customer_name || '').toLowerCase().includes(normalizedSearch);
-      const matchesStatus = statusFilter === 'all' || invoice.status === statusFilter;
+      const matchesStatus = statusFilter === 'all'
+        || invoice.status === statusFilter
+        || (statusFilter === 'overdue' && isOverdue(invoice, today));
       return matchesSearch && matchesStatus;
     });
-  }, [invoices, search, statusFilter]);
+  }, [invoices, search, statusFilter, today]);
 
   const preview = useMemo(() => {
     const subtotalKobo = form.items.reduce((total, item) => total + previewLineSubtotal(item), 0);
@@ -213,6 +245,7 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
 
   const issuedCount = invoices.filter((invoice) => invoice.status === 'issued').length;
   const voidCount = invoices.filter((invoice) => invoice.status === 'void').length;
+  const overdueInvoices = invoices.filter((invoice) => isOverdue(invoice, today));
 
   return (
     <section className="space-y-5" aria-labelledby="invoice-generator-title">
@@ -229,7 +262,12 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
         )}
       </div>
 
-      {loadError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{loadError}</p>}
+      {loadError && (
+        <div role="alert" className="flex flex-col gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-900 sm:flex-row sm:items-center sm:justify-between">
+          <span>{loadError}</span>
+          <button type="button" onClick={() => void loadData()} className="self-start rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-bold text-rose-900 hover:bg-rose-100">Try again</button>
+        </div>
+      )}
       {actionError && !formOpen && !voidTarget && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{actionError}</p>}
       {notice && !formOpen && !voidTarget && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">{notice}</p>}
 
@@ -242,9 +280,14 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
           <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Voided</p>
           <p className="mt-1 text-2xl font-black text-slate-950">{voidCount}</p>
         </div>
-        <div className="col-span-2 rounded-xl border border-slate-200 bg-white p-4 sm:col-span-1">
-          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Currency</p>
-          <p className="mt-1 text-2xl font-black text-slate-950">NGN · ₦</p>
+        <div className={`col-span-2 rounded-xl border p-4 sm:col-span-1 ${overdueInvoices.length ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-white'}`}>
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Overdue</p>
+          <p className={`mt-1 text-2xl font-black ${overdueInvoices.length ? 'text-rose-800' : 'text-slate-950'}`}>{overdueInvoices.length}</p>
+          <p className="mt-0.5 text-[11px] font-semibold text-slate-600">
+            {overdueInvoices.length
+              ? `${moneyFromKobo(overdueInvoices.reduce((total, invoice) => total + Number(invoice.total_kobo || 0), 0))} past due`
+              : 'All issued invoices are within terms'}
+          </p>
         </div>
       </div>
 
@@ -254,10 +297,30 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
           <select aria-label="Filter invoices by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900">
             <option value="all">All statuses</option>
             <option value="issued">Issued</option>
+            <option value="overdue">Overdue</option>
             <option value="void">Void</option>
           </select>
         </div>
-        <p className="text-xs text-slate-600">{filteredInvoices.length} invoice{filteredInvoices.length === 1 ? '' : 's'}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="status" aria-live="polite" className="text-xs text-slate-600">{filteredInvoices.length} invoice{filteredInvoices.length === 1 ? '' : 's'}</p>
+          <CsvExportButton
+            filename={`invoice-register-${today}`}
+            label="Export register"
+            rows={filteredInvoices}
+            columns={[
+              { label: 'Invoice', key: 'invoice_number' },
+              { label: 'Customer', key: 'customer_name' },
+              { label: 'Invoice date', key: 'invoice_date' },
+              { label: 'Due date', key: 'due_date' },
+              { label: 'Subtotal (NGN)', value: (invoice) => (Number(invoice.subtotal_kobo || 0) / 100).toFixed(2) },
+              { label: 'VAT (NGN)', value: (invoice) => (Number(invoice.vat_kobo || 0) / 100).toFixed(2) },
+              { label: 'Total (NGN)', value: (invoice) => (Number(invoice.total_kobo || 0) / 100).toFixed(2) },
+              { label: 'Status', key: 'status' },
+              { label: 'Overdue', value: (invoice) => (isOverdue(invoice, today) ? 'Yes' : 'No') },
+              { label: 'Days overdue', value: (invoice) => overdueDays(invoice, today) }
+            ]}
+          />
+        </div>
       </div>
 
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -295,7 +358,19 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
                     <td className="p-3 text-right font-mono">{moneyFromKobo(invoice.subtotal_kobo)}</td>
                     <td className="p-3 text-right font-mono">{moneyFromKobo(invoice.vat_kobo)}</td>
                     <td className="p-3 text-right font-mono font-bold text-slate-950">{moneyFromKobo(invoice.total_kobo)}</td>
-                    <td className="p-3"><span className={`rounded-full px-2 py-1 text-xs font-bold ${invoice.status === 'void' ? 'bg-rose-100 text-rose-900' : 'bg-emerald-100 text-emerald-900'}`}>{invoice.status}</span></td>
+                    <td className="p-3">
+                      {/* Overdue is a derived state, not a stored status: the
+                          invoice is still issued, the due date has just passed.
+                          Both chips stay on one line so the row height is stable. */}
+                      <div className="flex flex-wrap items-center gap-1 whitespace-nowrap">
+                        <span className={`rounded-full px-2 py-1 text-xs font-bold ${invoice.status === 'void' ? 'bg-slate-200 text-slate-700' : 'bg-emerald-100 text-emerald-900'}`}>{invoice.status}</span>
+                        {isOverdue(invoice, today) && (
+                          <span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-bold text-rose-900">
+                            overdue {overdueDays(invoice, today)}d
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="p-3">
                       <div className="flex justify-end gap-2">
                         <button type="button" onClick={() => downloadInvoice(invoice)} disabled={downloadingId === invoice.id} className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100 disabled:opacity-50">

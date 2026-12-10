@@ -212,12 +212,20 @@ router.post('/ledger', authenticateToken, requireRoles(['Accounting', 'Managemen
 
 router.get('/invoices', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (req, res) => {
   try {
+    // `days_overdue` is computed against the business date so clients and
+    // exports agree on what "overdue" means; void invoices are never overdue.
+    const today = getBusinessDateIso();
     const invoices = db.prepare(`
       SELECT id, invoice_number, customer_name, invoice_date, due_date,
-        subtotal_kobo, vat_kobo, total_kobo, status
+        subtotal_kobo, vat_kobo, total_kobo, status,
+        CASE
+          WHEN status = 'issued' AND date(due_date) < date(?) AND due_date IS NOT NULL
+            THEN CAST(julianday(date(?)) - julianday(date(due_date)) AS INTEGER)
+          ELSE 0
+        END AS days_overdue
       FROM invoices
       ORDER BY invoice_date DESC, invoice_number DESC
-    `).all();
+    `).all(today, today);
     return res.json(invoices);
   } catch (error) {
     logServerError('invoice_list_could_not_be_loaded', error, req);

@@ -1,5 +1,26 @@
 [
   {
+    "id": "invoice-register-overdue",
+    "title": "Flag overdue invoices and export the invoice register",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "GET /api/accounting/invoices now returns days_overdue (0 for void invoices and for issued invoices within terms, computed against the business date). The Invoice Generator shows an Overdue count with past-due value, marks overdue rows with a day count, filters to overdue, and exports the filtered register to CSV including status and days overdue."
+  },
+  {
+    "id": "dashboard-numeric-guards",
+    "title": "Stop NaN reaching the executive dashboard",
+    "kind": "Fix",
+    "mergedAt": null,
+    "summary": "Malformed or missing amounts from summary endpoints and ledger rows previously formatted as NaN in the dashboard KPI cards. Non-finite values now count as zero, and only finite ledger amounts are summed."
+  },
+  {
+    "id": "invoice-generator-load-cleanup",
+    "title": "Make the invoice register abortable and retryable",
+    "kind": "Improvement",
+    "mergedAt": null,
+    "summary": "The invoice/customer load now shares one AbortController and ignores responses after unmount, and a load failure offers an in-place Try again instead of requiring a page reload."
+  },
+  {
     "id": "executive-summary-export",
     "title": "Add net position, open deployments and a summary export to Management",
     "kind": "Feature",

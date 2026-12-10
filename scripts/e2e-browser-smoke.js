@@ -478,6 +478,25 @@ async function main() {
     const updatedInvoiceRow = page.getByRole('row', { name: new RegExp(invoiceNumber) });
     await updatedInvoiceRow.getByText('void', { exact: true }).waitFor({ timeout: 15000 });
     assert.equal(await updatedInvoiceRow.getByRole('button', { name: 'Void' }).count(), 0);
+
+    // The invoice register flags past-due issued invoices and exports what is
+    // on screen. A freshly issued invoice uses a future due date, so the
+    // overdue filter must show an empty state rather than any stale row.
+    await page.getByLabel('Filter invoices by status').selectOption('overdue');
+    await page.getByRole('row', { name: new RegExp(invoiceNumber) }).waitFor({ state: 'detached', timeout: 15000 });
+    assert.equal(await page.getByRole('button', { name: /Export register \(0 rows\)/ }).isDisabled(), true);
+    await page.getByLabel('Filter invoices by status').selectOption('all');
+    await page.getByRole('row', { name: new RegExp(invoiceNumber) }).waitFor({ timeout: 15000 });
+
+    const registerDownloadPromise = page.waitForEvent('download', { timeout: 30000 });
+    await page.getByRole('button', { name: /Export register \(\d+ rows\)/ }).click();
+    const registerDownload = await registerDownloadPromise;
+    assert.match(registerDownload.suggestedFilename(), /^invoice-register-\d{4}-\d{2}-\d{2}\.csv$/);
+    const registerPath = path.join(testRoot, registerDownload.suggestedFilename());
+    await registerDownload.saveAs(registerPath);
+    const registerCsv = readFileSync(registerPath, 'utf8');
+    assert.ok(registerCsv.includes(invoiceNumber), 'invoice register export includes the invoice just issued');
+    assert.ok(registerCsv.includes('Days overdue'), 'invoice register export carries the overdue column');
     assert.deepEqual(pageErrors, [], `Browser runtime errors: ${pageErrors.join('; ')}`);
 
     const invoiceBoundaryDb = new Database(databasePath, { readonly: true });
