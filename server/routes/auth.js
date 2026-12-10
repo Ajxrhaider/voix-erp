@@ -211,6 +211,62 @@ router.get('/staff', authenticateToken, requireRoles(CAN_LOOKUP_STAFF), (req, re
   res.json(staff.map((person) => ({ ...person, roles: parseJsonStringArray(person.roles) })));
 });
 
+// Bulk provisioning accepts explicit credentials and roles only; it never treats
+// a customer import as an account request or silently grants a default role.
+router.post('/staff/import', authenticateToken, requireRoles(['GM', 'HR', 'Management']), async (req, res, next) => {
+  const rows = req.body?.rows;
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > 50) return res.status(400).json({ message: 'Provide between 1 and 50 staff rows.' });
+  const names = new Set();
+  const emails = new Set();
+  const normalized = [];
+  for (const [index, row] of rows.entries()) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return res.status(400).json({ message: `Row ${index + 2}: invalid row.` });
+    const { username, fullname, password, email, department, roles } = row;
+    if (typeof username !== 'string' || !/^[a-z0-9._-]{3,64}$/.test(username.trim().toLowerCase()) || typeof fullname !== 'string' || !fullname.trim() || fullname.trim().length > 120) {
+      return res.status(400).json({ message: `Row ${index + 2}: provide a full name and a 3–64 character username using letters, numbers, dot, underscore or hyphen.` });
+    }
+    const passwordError = validateNewPassword(password);
+    if (passwordError) return res.status(400).json({ message: `Row ${index + 2}: ${passwordError}` });
+    if (!Array.isArray(roles) || !roles.length || roles.some((role) => typeof role !== 'string' || !VALID_STAFF_ROLES.has(role.trim()))) return res.status(400).json({ message: `Row ${index + 2}: select recognized roles.` });
+    const nextRoles = [...new Set(roles.map((role) => role.trim()))];
+    if (!canManagePrivilegedStaffRoles(req.user) && nextRoles.some((role) => PRIVILEGED_STAFF_ROLES.has(role))) return res.status(403).json({ message: `Row ${index + 2}: only management can assign privileged roles.` });
+    const user = username.trim().toLowerCase();
+    if (email != null && typeof email !== 'string') return res.status(400).json({ message: `Row ${index + 2}: invalid email.` });
+    const mail = (email || '').trim().toLowerCase();
+    if (mail && (mail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail))) return res.status(400).json({ message: `Row ${index + 2}: invalid email.` });
+    if (department != null && (typeof department !== 'string' || department.length > 120)) return res.status(400).json({ message: `Row ${index + 2}: invalid department.` });
+    if (names.has(user) || (mail && emails.has(mail))) return res.status(409).json({ message: `Row ${index + 2}: duplicate username or email in file; nothing was imported.` });
+    names.add(user); if (mail) emails.add(mail);
+    normalized.push({ username: user, fullname: fullname.trim(), password, email: mail || null, department: department?.trim() || 'General', roles: nextRoles });
+  }
+  try {
+    // Hash outside the write transaction; recheck collisions while holding it.
+    const prepared = [];
+    for (const row of normalized) prepared.push({ ...row, hash: await bcrypt.hash(row.password, 10) });
+    const insertBatch = db.transaction(() => {
+      const exists = db.prepare('SELECT id FROM users WHERE lower(username) = ? OR (? IS NOT NULL AND lower(email) = ?)');
+      for (const row of prepared) if (exists.get(row.username, row.email, row.email)) return false;
+      const insert = db.prepare('INSERT INTO users (id, username, password, fullname, email, roles, department) VALUES (?, ?, ?, ?, ?, ?, ?)');
+      for (const row of prepared) {
+        const id = generateId('staff', 'EMP');
+        insert.run(id, row.username, row.hash, row.fullname, row.email, JSON.stringify(row.roles), row.department);
+        writeAuditLog({ actorUserId: req.user.id, actorLabel: req.user.fullname || req.user.username, entityType: 'staff', entityId: id, action: 'staff_imported' });
+      }
+      return true;
+    });
+    if (!insertBatch.immediate()) return res.status(409).json({ message: 'A username or email already exists; nothing was imported. Review the staff directory.' });
+    const warnings = [];
+    try { req.io?.emit('erp-data-changed'); } catch (error) {
+      logServerError('staff_import_notification_failed', error, req);
+      warnings.push('Accounts were created, but live updates could not be sent.');
+    }
+    return res.status(201).json({ count: prepared.length, ...(warnings.length ? { warnings } : {}) });
+  } catch (error) {
+    if (String(error?.code || '').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({ message: 'The staff list conflicts with existing accounts; nothing was imported.' });
+    return next(error);
+  }
+});
+
 router.post('/staff', authenticateToken, requireRoles(['GM', 'HR', 'Management']), async (req, res, next) => {
   const { username, password, fullname, email, phone, roles, department } = req.body || {};
   if (!username || !password || !fullname) return res.status(400).json({ message: 'Missing required fields' });

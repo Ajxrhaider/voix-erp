@@ -368,6 +368,29 @@ test('staff directory exposes private contact fields only to HR and management r
   }
 });
 
+test('staff bulk import is atomic, role restricted and hashes credentials', async () => {
+  const hrToken = createTestToken({ id: 'EMP-000', username: 'hr.import', roles: ['HR'], fullname: 'Synthetic HR' });
+  const base = { username: 'bulk.fixture.one', fullname: 'Synthetic Bulk One', password: 'synthetic-password-123', roles: ['Fiber'], email: 'bulk-one@example.test' };
+  const second = { username: 'bulk.fixture.two', fullname: 'Synthetic Bulk Two', password: 'synthetic-password-456', roles: ['Sales'], email: 'bulk-two@example.test' };
+  const send = (rows, authToken = hrToken) => api('/api/auth/staff/import', { method: 'POST', authToken, body: { rows } });
+  assert.equal((await send([base], nocToken)).status, 403);
+  assert.equal((await send([base, { ...second, roles: ['Dev'] }])).status, 403);
+  assert.equal((await send([base, { ...second, password: 'short' }])).status, 400);
+  assert.equal((await send([base, { ...second, email: base.email.toUpperCase() }])).status, 409);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM users WHERE username LIKE ?').get('bulk.fixture.%').n, 0);
+  const response = await send([base, second]);
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).count, 2);
+  const saved = db.prepare('SELECT * FROM users WHERE username = ?').get(base.username);
+  assert.notEqual(saved.password, base.password);
+  assert.equal(await bcrypt.compare(base.password, saved.password), true);
+  assert.deepEqual(JSON.parse(saved.roles), ['Fiber']);
+  const audit = db.prepare("SELECT old_value_json, new_value_json FROM audit_logs WHERE entity_type = 'staff' AND entity_id = ? AND action = 'staff_imported'").get(saved.id);
+  assert.deepEqual(audit, { old_value_json: null, new_value_json: null });
+  assert.equal((await send([base, { ...second, username: 'bulk.fixture.three', email: 'bulk-three@example.test' }])).status, 409);
+  assert.equal(db.prepare('SELECT id FROM users WHERE username = ?').get('bulk.fixture.three'), undefined);
+});
+
 test('changing staff roles revokes active sessions and refreshes role-scoped client data', async () => {
   const staffId = 'EMP-ROLE-CHANGE-001';
   db.prepare(`

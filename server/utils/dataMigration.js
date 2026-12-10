@@ -1556,7 +1556,7 @@ export function importLegacyFiles(files) {
 
     for (const sheet of sheets.filter((entry) => entry.kind === 'staff_unsupported')) {
       summaries.push({ source: sheet.source, type: 'Staff import unavailable', rowsSkipped: sheet.rows.length,
-        message: 'This staff roster was archived but not imported. Employee accounts are not supported by the CRM importer; use HR to create staff individually.' });
+        message: 'This staff roster was archived but not imported. Employee accounts are not supported by the CRM importer; use the HR staff importer or create staff individually.' });
     }
     if (!sheets.some((sheet) => sheet.kind !== 'raw')) {
       summaries.push({ source: originalName, type: 'Not recognized', rowsSkipped: 0, message: 'The file is retained unchanged; none of its sheets matched a mapped ERP record type.' });
