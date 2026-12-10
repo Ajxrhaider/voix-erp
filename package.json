@@ -48,7 +48,7 @@
     "@sparticuz/chromium": "^141.0.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
-    "@testing-library/user-event": "^14.6.14",
+    "@testing-library/user-event": "^14.6.15",
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",

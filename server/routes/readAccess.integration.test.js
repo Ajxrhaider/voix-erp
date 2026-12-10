@@ -662,6 +662,55 @@ test('a saved requisition returns a warning rather than a failure when broadcast
   }
 });
 
+// A broadcast error after commit must never disguise an approval or rejection as failed.
+test('approval and rejection report committed stages when broadcasting fails', async () => {
+  for (const [id, action, expected] of [
+    ['REQ-NOTIFY-APPROVE', 'approve', 'Pending HR'],
+    ['REQ-NOTIFY-REJECT', 'reject', 'Rejected']
+  ]) {
+    db.prepare(`INSERT INTO requisitions (id, type, requested_by, department, purpose, amount, materials_list, approval_stage)
+      VALUES (?, 'Cash', 'EMP-READ-REQUESTER', 'Sales', 'Synthetic review', 12, '[]', 'Pending Accounting')`).run(id);
+    failLiveUpdates = true;
+    try {
+      const response = await api(`/api/inventory/requisitions/${id}/${action}`, {
+        authToken: tokens.accounting, method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
+      });
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.match(body.warnings[0], /saved.*live updates/i);
+      assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(id).approval_stage, expected);
+      const replay = await api(`/api/inventory/requisitions/${id}/${action}`, {
+        authToken: tokens.accounting, method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
+      });
+      assert.ok([403, 409].includes(replay.status));
+      assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(id).approval_stage, expected);
+    } finally { failLiveUpdates = false; }
+  }
+});
+
+test('material issuance remains committed and is not duplicated when broadcasting fails', async () => {
+  const id = 'REQ-NOTIFY-ISSUE';
+  db.prepare(`INSERT INTO requisitions (id, type, requested_by, department, purpose, amount, materials_list, approval_stage)
+    VALUES (?, 'Materials', 'EMP-READ-REQUESTER', 'Sales', 'Synthetic issuance', 0, ?, 'Pending Inventory')`)
+    .run(id, JSON.stringify([{ itemId: 'INV-READ-001', itemName: 'Synthetic Drop Cable', qty: 2 }]));
+  const before = db.prepare('SELECT qty FROM inventory WHERE id = ?').get('INV-READ-001').qty;
+  failLiveUpdates = true;
+  try {
+    const send = () => api(`/api/inventory/requisitions/${id}/approve`, {
+      authToken: tokens.inventory, method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+    });
+    const response = await send();
+    assert.equal(response.status, 200);
+    assert.match((await response.json()).warnings[0], /saved.*live updates/i);
+    assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get('INV-READ-001').qty, before - 2);
+    assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(id).approval_stage, 'Completed');
+    const replay = await send();
+    assert.equal(replay.status, 200);
+    assert.equal((await replay.json()).already_completed, true);
+    assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get('INV-READ-001').qty, before - 2);
+  } finally { failLiveUpdates = false; }
+});
+
 test('procurement retains its committed stock and expense when broadcasting fails', async () => {
   failLiveUpdates = true;
   try {

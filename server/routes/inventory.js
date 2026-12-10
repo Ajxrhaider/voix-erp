@@ -407,12 +407,21 @@ router.patch('/requisitions/:id/reject', authenticateToken, (req, res) => {
   if (result.invalidExpectedStage) return res.status(400).json({ message: 'The approval stage is required to reject this requisition.' });
   if (result.stale || result.conflict) return res.status(409).json({ message: 'This requisition changed. Refresh it and review the current approval stage before acting.' });
 
-  const requester = db.prepare('SELECT email FROM users WHERE id = ?').get(result.requisition.requested_by);
-  if (requester?.email) {
-    sendEmail(requester.email, 'Requisition Rejected', `Your requisition ${result.requisition.id} has been formally rejected.`);
+  // The stage change has committed. Notification problems must not report it as
+  // a failed rejection; email remains best-effort and is not delivery proof.
+  const warnings = [];
+  try {
+    const requester = db.prepare('SELECT email FROM users WHERE id = ?').get(result.requisition.requested_by);
+    if (requester?.email) void sendEmail(requester.email, 'Requisition Rejected', `Your requisition ${result.requisition.id} has been formally rejected.`);
+  } catch (error) {
+    logServerError('requisition_rejection_email_setup_failed', error, req);
+    warnings.push('The rejection was saved, but the email notification could not be started.');
   }
-  emitChange(req);
-  res.json({ message: 'Requisition rejected.' });
+  try { emitChange(req); } catch (error) {
+    logServerError('requisition_rejection_notification_failed', error, req);
+    warnings.push('The rejection was saved, but live updates could not be sent to other sessions.');
+  }
+  res.json({ message: 'Requisition rejected.', ...(warnings.length ? { warnings } : {}) });
 });
 
 router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
@@ -566,9 +575,14 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
   }
   if (result.conflict) return res.status(409).json({ message: result.detail || 'This requisition is no longer awaiting approval.' });
 
-  if (result.notification) sendEmail(result.notification.to, result.notification.subject, result.notification.body);
-  emitChange(req);
-  res.json({ message: result.message });
+  // Approval, inventory, and ledger changes have already committed here.
+  if (result.notification) void sendEmail(result.notification.to, result.notification.subject, result.notification.body);
+  const warnings = [];
+  try { emitChange(req); } catch (error) {
+    logServerError('requisition_approval_notification_failed', error, req);
+    warnings.push('The approval was saved, but live updates could not be sent to other sessions.');
+  }
+  res.json({ message: result.message, ...(warnings.length ? { warnings } : {}) });
 });
 
 export default router;

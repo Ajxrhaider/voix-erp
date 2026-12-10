@@ -176,8 +176,9 @@ export default function Requisitions() {
       const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/approve`, {
         method: 'PATCH', body: JSON.stringify({ expected_stage: expectedStage })
       });
-      await readResponse(response, 'This requisition could not be approved.');
-      notify('Requisition approved.', { type: 'success' });
+      const body = await readResponse(response, 'This requisition could not be approved.');
+      notify(body.already_completed ? body.message : 'Requisition approved.', { type: 'success' });
+      for (const warning of Array.isArray(body.warnings) ? body.warnings : []) notify(warning, { type: 'error' });
       try {
         await refreshSystemData();
       } catch (refreshError) {
@@ -194,7 +195,7 @@ export default function Requisitions() {
   const handleReject = async (request) => {
     const shouldReject = await confirm({
       title: 'Reject this requisition?',
-      message: 'The requester will be notified that this requisition was rejected.',
+      message: 'A notification email will be attempted if the requester has an email address and email is configured.',
       confirmLabel: 'Reject requisition',
       tone: 'danger'
     });
@@ -206,8 +207,9 @@ export default function Requisitions() {
       const response = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/reject`, {
         method: 'PATCH', body: JSON.stringify({ expected_stage: expectedStage })
       });
-      await readResponse(response, 'This requisition could not be rejected.');
+      const body = await readResponse(response, 'This requisition could not be rejected.');
       notify('Requisition rejected.', { type: 'info' });
+      for (const warning of Array.isArray(body.warnings) ? body.warnings : []) notify(warning, { type: 'error' });
       try {
         await refreshSystemData();
       } catch (refreshError) {
