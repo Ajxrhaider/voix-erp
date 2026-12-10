@@ -111,13 +111,13 @@ describe('requisition amount projection', () => {
     expect(authFetch).toHaveBeenCalledTimes(1);
     expect(JSON.parse(authFetch.mock.calls[0][1].body)).toEqual({ expected_stage: 'Pending Accounting' });
 
-    resolveAction({ ok: true, status: 200, json: async () => ({}) });
+    resolveAction({ ok: true, status: 200, json: async () => ({ message: 'Saved' }) });
     await waitFor(() => expect(refreshSystemData).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign & Approve' }).disabled).toBe(false));
   });
 
   it.each(['approve', 'reject'])('shows committed %s and live-update warning', async (action) => {
-    const authFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ warnings: ['The decision was saved, but live updates could not be sent to other sessions.'] }) }));
+    const authFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: 'Saved', warnings: ['The decision was saved, but live updates could not be sent to other sessions.'] }) }));
     const refreshSystemData = vi.fn(async () => {});
     renderRequisitions(['Management'], 1234, '[]', 'Cash', { authFetch, refreshSystemData });
     fireEvent.click(screen.getByRole('button', { name: action === 'approve' ? 'Sign & Approve' : 'Reject' }));
@@ -128,6 +128,46 @@ describe('requisition amount projection', () => {
     expect(await screen.findByText(/decision was saved, but live updates/i)).toBeTruthy();
     expect(await screen.findByText(action === 'approve' ? 'Requisition approved.' : 'Requisition rejected.')).toBeTruthy();
     await waitFor(() => expect(refreshSystemData).toHaveBeenCalledTimes(1));
+  });
+
+  it.each(['approve', 'reject'])('blocks repeat %s after a lost decision response until review', async (action) => {
+    const authFetch = vi.fn(async (route) => {
+      if (route.endsWith('/status')) return { ok: true, status: 200, json: async () => ({ id: 'REQ-UI-001', approval_stage: 'Completed' }) };
+      throw new Error('connection lost');
+    });
+    renderRequisitions(['Management'], 1234, '[]', 'Cash', { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: action === 'approve' ? 'Sign & Approve' : 'Reject' }));
+    if (action === 'reject') fireEvent.click(await screen.findByRole('button', { name: 'Reject requisition' }));
+    const warning = await screen.findByRole('region', { name: 'Uncertain decision for REQ-UI-001' });
+    expect(warning.textContent).toMatch(/outcome.*unknown/i);
+    expect(screen.getByRole('button', { name: 'Sign & Approve' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Reject' }).disabled).toBe(true);
+    expect(typeof authFetch.mock.calls[0][1].consumeResponse).toBe('function');
+    fireEvent.click(screen.getByRole('button', { name: 'Check decision status' }));
+    expect(await screen.findByText(/Current stage: Completed/)).toBeTruthy();
+    expect(screen.getByText(/may still be processing/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'I reviewed; dismiss warning' }));
+    expect(screen.getByRole('button', { name: 'Sign & Approve' }).disabled).toBe(false);
+  });
+
+  it('keeps a malformed successful response uncertain and does not treat an unavailable check as proof of failure', async () => {
+    const authFetch = vi.fn(async (route) => route.endsWith('/status')
+      ? { ok: false, status: 404, json: async () => ({ message: 'Missing' }) }
+      : { ok: true, status: 200, json: async () => ({}) });
+    renderRequisitions(['Management'], 1234, '[]', 'Cash', { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign & Approve' }));
+    await screen.findByRole('region', { name: 'Uncertain decision for REQ-UI-001' });
+    fireEvent.click(screen.getByRole('button', { name: 'Check decision status' }));
+    expect(await screen.findByText(/Status unavailable/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign & Approve' }).disabled).toBe(true);
+  });
+
+  it('shows a definite decision rejection without blocking review actions', async () => {
+    const authFetch = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ message: 'Stage changed. Refresh first.' }) }));
+    renderRequisitions(['Management'], 1234, '[]', 'Cash', { authFetch });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign & Approve' }));
+    expect(await screen.findByText('Stage changed. Refresh first.')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Uncertain decision for REQ-UI-001' })).toBeNull();
   });
 
   it('previews a cash request and prevents duplicate submissions while saving', async () => {

@@ -290,6 +290,16 @@ router.get('/requisitions/creation-status', authenticateToken, requireRoles(CAN_
   return res.json(record ? { found: true, id: record.id, approval_stage: record.approval_stage } : { found: false });
 });
 
+// Decision recovery only exposes the stage, including terminal records omitted
+// from the active list; a current stage does not prove a prior request finished.
+router.get('/requisitions/:id/status', authenticateToken, requireRoles(CAN_VIEW_REQUISITIONS), (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const record = db.prepare('SELECT id, approval_stage, requested_by FROM requisitions WHERE id = ?').get(req.params.id);
+  const mayReview = record && (record.requested_by === req.user.id || Object.keys(APPROVAL_ROLES).some((stage) => canApproveStage(req.user, stage)));
+  if (!mayReview) return res.status(404).json({ message: 'Requisition not found.' });
+  return res.json({ id: record.id, approval_stage: record.approval_stage });
+});
+
 router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIONS), (req, res) => {
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
     return res.status(400).json({ message: 'Provide requisition details as a JSON object.' });

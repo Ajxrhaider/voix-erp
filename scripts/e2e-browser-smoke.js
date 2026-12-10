@@ -772,10 +772,33 @@ async function main() {
     await uncertainRequest.getByText(/Saved as REQ-.*Pending Accounting/).waitFor();
     await uncertainRequest.getByRole('button', { name: 'I checked the requisition list; close' }).click();
     await page.unroute(requisitionRoute);
-    await page.setViewportSize({ width: 1365, height: 900 });
     const requisitionCard = page.getByText(fiberRequisitionPurpose, { exact: true }).locator('xpath=../../..');
     await requisitionCard.getByRole('button', { name: 'Sign & Approve', exact: true }).waitFor({ state: 'visible' });
-    for (let approvalStep = 0; approvalStep < 3; approvalStep += 1) {
+    // The server commits the first approval but the phone loses its response.
+    const decisionRoute = '**/api/inventory/requisitions/*/approve';
+    await page.route(decisionRoute, async (route) => {
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      await route.abort();
+    });
+    await requisitionCard.getByRole('button', { name: 'Sign & Approve', exact: true }).click();
+    const decisionWarning = page.getByRole('region', { name: /Uncertain decision for REQ-/ });
+    await decisionWarning.getByText(/outcome.*unknown/).waitFor();
+    await decisionWarning.getByRole('button', { name: 'Check decision status' }).click();
+    await decisionWarning.getByText(/Current stage: Pending HR/).waitFor();
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1365, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      const bounds = await decisionWarning.evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, width: window.innerWidth };
+      });
+      assert.ok(bounds.left >= -1 && bounds.right <= bounds.width + 1, `Decision warning should fit viewport: ${JSON.stringify(bounds)}`);
+    }
+    await decisionWarning.getByRole('button', { name: 'I reviewed; dismiss warning' }).click();
+    await page.unroute(decisionRoute);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Requisitions Pipeline' }).waitFor();
+    for (let approvalStep = 0; approvalStep < 2; approvalStep += 1) {
       const approvalResponsePromise = page.waitForResponse((response) =>
         response.url().includes('/api/inventory/requisitions/') && response.request().method() === 'PATCH'
       );

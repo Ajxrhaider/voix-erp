@@ -1,5 +1,12 @@
 [
   {
+    "id": "requisition-decision-uncertainty-review",
+    "title": "Review uncertain requisition decisions",
+    "kind": "Fix",
+    "mergedAt": null,
+    "summary": "Preserves an in-page warning on uncertain approval or rejection, blocks repeated actions until reviewed, and provides an authenticated minimal status check including terminal stages."
+  },
+  {
     "id": "requisition-decision-broadcast-warning",
     "title": "Preserve saved requisition decisions when broadcasts fail",
     "kind": "Fix",

@@ -571,6 +571,22 @@ test('developer changelog requires an authorized admin role and returns private 
   }
 });
 
+test('decision status is authenticated, minimal, non-cacheable and includes terminal records', async () => {
+  assert.equal((await api('/api/inventory/requisitions/REQ-READ-COMPLETE/status')).status, 401);
+  assert.equal((await api('/api/inventory/requisitions/REQ-READ-COMPLETE/status', { authToken: tokens.visitor })).status, 403);
+  for (const [id, stage] of [['REQ-READ-CASH', 'Pending Accounting'], ['REQ-READ-COMPLETE', 'Completed'], ['REQ-READ-REJECTED', 'Rejected']]) {
+    const response = await api(`/api/inventory/requisitions/${id}/status`, { authToken: tokens.accounting });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control'), /private, no-store/);
+    assert.deepEqual(await response.json(), { id, approval_stage: stage });
+  }
+  assert.equal((await api('/api/inventory/requisitions/REQ-READ-COMPLETE/status', { authToken: tokens.sales })).status, 404);
+  assert.equal((await api('/api/inventory/requisitions/REQ-READ-COMPLETE/status', { authToken: requesterToken })).status, 200);
+  const missing = await api('/api/inventory/requisitions/REQ-NOT-FOUND/status', { authToken: tokens.sales });
+  assert.equal(missing.status, 404);
+  assert.match(missing.headers.get('cache-control'), /no-store/);
+});
+
 test('requisition creation keys prevent duplicates and status checks remain creator-scoped', async () => {
   const key = 'a0292ef9-98c2-4120-a245-86cbb1484801';
   const headers = { 'Idempotency-Key': key };
