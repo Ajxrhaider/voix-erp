@@ -123,6 +123,18 @@ function legacyFiles({
   ];
 }
 
+test('staff rosters are not mistaken for customer profiles or provisioned as accounts', () => {
+  const file = csvFile('synthetic-roster.csv', [
+    ['Employee ID', 'Name', 'Email', 'Service Plan'],
+    ['EMP-SYNTH-EXAMPLE', 'Synthetic Staff Example', 'staff@example.test', 'Network']
+  ]);
+  assert.equal(readMigrationFile(file)[0].kind, 'staff_unsupported');
+  const result = importLegacyFiles([file]);
+  assert.ok(result.summaries.some((summary) => summary.type === 'Staff import unavailable' && /not imported/.test(summary.message)));
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customers WHERE name = 'Synthetic Staff Example'").get().n, 0);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM users WHERE id = 'EMP-SYNTH-EXAMPLE'").get().n, 0);
+});
+
 test('imports the supported legacy account, payment, income, expense, query and deployment formats repeatably', () => {
   const files = legacyFiles();
 

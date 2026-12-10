@@ -135,6 +135,12 @@ function parseMonthHeader(header) {
 function detectKind(headers) {
   const keys = new Set(headers);
   const hasAny = (...candidates) => candidates.some((candidate) => keys.has(candidate));
+  // Staff rosters must never be mistaken for customer profiles. Importing staff
+  // requires a separate HR-only workflow with explicit account provisioning.
+  const hasStaffIdentifier = hasAny('employee id', 'employee number', 'employee no', 'staff id', 'staff number', 'staff no');
+  const hasStaffName = hasAny('employee name', 'staff name', 'full name', 'fullname', 'name');
+  const hasExplicitCustomer = hasAny('customer id', 'customer name', 'client name', 'voix number', 'voix no', 'subscriber id');
+  if (hasStaffIdentifier && hasStaffName && !hasExplicitCustomer) return 'staff_unsupported';
   const hasCustomerName = hasAny('customer name', 'customer', 'enterprise name', 'client name', 'customer enterprise', 'name');
   const hasNamedCustomerField = hasAny('customer name', 'enterprise name', 'client name', 'customer enterprise');
   const hasProfileDetails = hasAny(
@@ -1548,6 +1554,10 @@ export function importLegacyFiles(files) {
     // results are missing or errors. The original and row index remain archived.
     if (unavailableCells) continue;
 
+    for (const sheet of sheets.filter((entry) => entry.kind === 'staff_unsupported')) {
+      summaries.push({ source: sheet.source, type: 'Staff import unavailable', rowsSkipped: sheet.rows.length,
+        message: 'This staff roster was archived but not imported. Employee accounts are not supported by the CRM importer; use HR to create staff individually.' });
+    }
     if (!sheets.some((sheet) => sheet.kind !== 'raw')) {
       summaries.push({ source: originalName, type: 'Not recognized', rowsSkipped: 0, message: 'The file is retained unchanged; none of its sheets matched a mapped ERP record type.' });
     }

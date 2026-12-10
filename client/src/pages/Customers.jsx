@@ -698,7 +698,7 @@ export default function Customers() {
               </div>
             ))}
           </div>
-          <p className="mt-3 text-xs text-blue-800">Successfully archived XLSX, XLS, CSV and HTML uploads are retained unchanged; the report notes any indexing errors. Mapped imports include the customer profile workbook’s individual payments and support logs, client and enterprise lists, query logs, deployments, day books and the HTML income records. Unmapped cells remain in the downloadable original.</p>
+          <p className="mt-3 text-xs text-blue-800">Successfully archived XLSX, XLS, CSV and HTML uploads are retained unchanged; the report notes any indexing errors. Employee lists are not supported and will not create staff accounts. Mapped imports include the customer profile workbook’s individual payments and support logs, client and enterprise lists, query logs, deployments, day books and the HTML income records. Unmapped cells remain in the downloadable original.</p>
         </section>
       )}
 
@@ -850,6 +850,7 @@ export default function Customers() {
           <section ref={importDialogRef} role="dialog" aria-modal="true" aria-labelledby="import-confirm-title" aria-busy={isImporting} className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
             <h2 id="import-confirm-title" className="text-lg font-black text-slate-900">Confirm legacy import</h2>
             <p className="mt-2 text-sm text-rose-900">Importing can overwrite existing records. A conflict-by-conflict preview is not available. Back up the database and test on a non-production copy first.</p>
+            <p className="mt-2 text-sm font-semibold text-rose-900">Do not upload employee lists here. Staff import is not supported, and uploaded files are archived for CRM import access.</p>
             <p className="mt-2 text-sm text-slate-700">Formulas are not recalculated. Saved spreadsheet results may be stale, and scripts, macros and custom functions are not converted or executed. Recalculate and verify exports before importing; CSV files containing recognized spreadsheet error values are archived but not imported.</p>
             <p className="mt-3 text-sm font-bold text-slate-800">Selected files ({pendingImportFiles.length})</p>
             <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded-lg bg-slate-50 p-2 text-sm text-slate-700">

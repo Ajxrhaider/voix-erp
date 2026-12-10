@@ -108,6 +108,11 @@ export default function HR() {
         </div>
       </header>
 
+      {/* Staff accounts need explicit roles and credentials; CRM imports cannot provision them. */}
+      <div role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+        Bulk employee import is not available yet. Add staff individually here; uploading a staff list through CRM will not create employee accounts.
+      </div>
+
       <div className="erp-readable-list grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
         {kpis.map(k => (
           <div key={k.title} className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
