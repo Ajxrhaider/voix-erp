@@ -193,7 +193,9 @@ export default function Fiber() {
       subtitle="Dynamic routing teams & Official splicing reports"
       icon={<Users className="w-6 h-6" />}
       csvExport={activeTab === 'reports' && canViewFiberReports ? {
-        filename: 'fiber-splicing-reports',
+        // The export mirrors the visible list, so the same search box decides
+        // both what is on screen and what leaves the system.
+        filename: `fiber-splicing-reports-${getBusinessIsoDate()}`,
         label: 'Export reports',
         rows: filteredFiberReports,
         columns: [
@@ -201,9 +203,14 @@ export default function Fiber() {
           { label: 'Work order', key: 'work_order_id' },
           { label: 'Ticket', key: 'ticket_no' },
           { label: 'Report date', key: 'report_date' },
+          { label: 'Time arrived', key: 'time_arrived' },
+          // Team leads are shown to operators as names; the export should not
+          // require a second lookup to know who filed the report.
+          { label: 'Team lead', value: (report) => staff.find((person) => person.id === report.team_lead)?.fullname || report.team_lead || '' },
           { label: 'Splicer', key: 'splicer_name' },
           { label: 'Vehicle / route', key: 'vehicle_route' },
           { label: 'Failure point', key: 'failure_point_desc' },
+          { label: 'Route segment', key: 'route_segment' },
           { label: 'Closure location', key: 'closure_location_gps' },
           { label: 'OTDR distance (m)', key: 'otdr_distance_meters' },
           { label: 'Work performed', key: 'manipulations_made' }

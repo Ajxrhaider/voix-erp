@@ -89,6 +89,34 @@ describe('accounting audit trail access', () => {
     expect(authFetch).toHaveBeenCalledWith('/api/accounting/audit-events?limit=50', expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
+  it('keeps the aged-receivables report retryable and free of stale numbers', async () => {
+    const report = {
+      as_of: '2026-05-31',
+      summary: { current: 0, '1_30': 0, '31_60': 0, '61_90': 0, '90_plus': 120000, total: 120000 },
+      customers: [{ customer_id: 'CUS-UI-AGING-001', name: 'Synthetic Overdue Customer', voix_no: 'VN-UI-AGING-001', aging_bucket: '90_plus', outstanding_balance: 120000, days_overdue: 120, next_due_date: '2026-02-01' }]
+    };
+    const authFetch = vi.fn()
+      .mockResolvedValueOnce({ ok: false, json: async () => ({ message: 'Synthetic receivables outage.' }) })
+      .mockResolvedValue({ ok: true, json: async () => report });
+    renderAccounting(['Accounting'], authFetch);
+
+    fireEvent.click(screen.getByRole('button', { name: /Aged Receivables/ }));
+    expect(await screen.findByText('Synthetic receivables outage.')).toBeTruthy();
+    // Errors are recoverable in place: no reload or tab switch is required.
+    expect(authFetch).toHaveBeenCalledWith('/api/accounting/receivables/aging', expect.objectContaining({ signal: expect.any(AbortSignal) }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Synthetic Overdue Customer')).toBeTruthy();
+    expect(screen.queryByText('Synthetic receivables outage.')).toBeNull();
+    expect(screen.getByText(/As of 2026-05-31/)).toBeTruthy();
+    expect(authFetch).toHaveBeenCalledTimes(2);
+
+    // The header Refresh button reloads the report on demand.
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByText('Synthetic Overdue Customer');
+    expect(authFetch).toHaveBeenCalledTimes(3);
+  });
+
   it('does not expose the audit trail tab to administrators without financial-report access', () => {
     const { authFetch } = renderAccounting(['Admin']);
 

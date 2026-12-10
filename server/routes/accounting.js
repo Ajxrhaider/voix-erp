@@ -6,6 +6,7 @@ import { listAuditEventPage, listAuditLogs, writeAuditLog } from '../services/au
 import { generatePaymentReceiptPdf, paymentReceiptNumber } from '../services/receiptPdf.js';
 import { generateInvoicePdf } from '../services/invoicePdf.js';
 import { getBusinessDateIso } from '../utils/businessDate.js';
+import { buildMonthlyTrend, clampTrendMonthCount, shiftIsoMonth } from '../services/financeTrends.js';
 
 const router = express.Router();
 const CAN_VIEW_RECEIPTS = ['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev'];
@@ -491,6 +492,38 @@ router.get('/audit-events', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_R
   } catch (error) {
     logServerError('audit_events_could_not_be_loaded', error, req);
     return res.status(500).json({ message: 'Audit events could not be loaded.' });
+  }
+});
+
+// Income vs expense by month for the finance trend chart and CSV export. The
+// window always includes empty months so a quiet period is visible, not skipped.
+router.get('/trends', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPORTS), (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const rawMonths = req.query.months === undefined ? 6 : req.query.months;
+  if (typeof rawMonths !== 'string' || !/^\d{1,2}$/.test(rawMonths)) {
+    return res.status(400).json({ message: 'Choose a trend window of 3–24 months.' });
+  }
+  const months = clampTrendMonthCount(Number(rawMonths));
+  const rawEnd = req.query.end_month === undefined || req.query.end_month === ''
+    ? getBusinessDateIso().slice(0, 7)
+    : req.query.end_month;
+  const endMonth = typeof rawEnd === 'string' && /^\d{4}-\d{2}$/.test(rawEnd) && shiftIsoMonth(rawEnd, 0)
+    ? rawEnd
+    : null;
+  if (!endMonth) return res.status(400).json({ message: 'Use a valid YYYY-MM end month for the trend report.' });
+
+  const fromMonth = shiftIsoMonth(endMonth, -(months - 1));
+  try {
+    const rows = db.prepare(`
+      SELECT type, entry_date, gross_amount
+      FROM accounting_ledger
+      WHERE type IN ('Income', 'Expense')
+        AND entry_date >= ? AND entry_date < ?
+    `).all(`${fromMonth}-01`, `${shiftIsoMonth(endMonth, 1)}-01`);
+    return res.json({ currency: 'NGN', months, ...buildMonthlyTrend(rows, { endMonth, months }) });
+  } catch (error) {
+    logServerError('finance_trends_could_not_be_loaded', error, req);
+    return res.status(500).json({ message: 'The income and expense trend could not be loaded.' });
   }
 });
 
