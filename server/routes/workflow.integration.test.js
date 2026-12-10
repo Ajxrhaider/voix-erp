@@ -1562,14 +1562,14 @@ test('payment-due trigger applies the notice window without returning customer d
 
     const feedResponse = await api('/api/auth/notifications');
     assert.equal(feedResponse.status, 200);
-    const feed = await feedResponse.json();
+    // Other workflow alerts may already be present in this shared feed.
+    const feed = (await feedResponse.json()).filter((notification) => notification.type === 'Payment Due');
     assert.equal(feed.length, 2);
-    assert.ok(feed.every((notification) => notification.type === 'Payment Due'));
 
     const markReadResponse = await api(`/api/auth/notifications/${feed[0].id}/read`, { method: 'PATCH' });
     assert.equal(markReadResponse.status, 200);
     const refreshedFeed = await api('/api/auth/notifications');
-    assert.equal((await refreshedFeed.json()).length, 1);
+    assert.equal((await refreshedFeed.json()).filter((notification) => notification.type === 'Payment Due').length, 1);
   } finally {
     if (originalReminderDays === undefined) delete process.env.PAYMENT_DUE_NOTICE_DAYS;
     else process.env.PAYMENT_DUE_NOTICE_DAYS = originalReminderDays;

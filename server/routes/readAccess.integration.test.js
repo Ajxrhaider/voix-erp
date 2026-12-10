@@ -14,6 +14,7 @@ process.env.JWT_SECRET = 'voix_test_read_access_secret';
 
 const { default: db } = await import('../db.js');
 const { default: inventoryRoutes } = await import('./inventory.js');
+const { default: authRoutes } = await import('./auth.js');
 const { default: developerChangelogRoutes } = await import('./developerChangelog.js');
 const { default: teamRoutes } = await import('./teams.js');
 const { default: ticketRoutes } = await import('./tickets.js');
@@ -26,6 +27,7 @@ app.use((req, _res, next) => {
   next();
 });
 app.use('/api/inventory', inventoryRoutes);
+app.use('/api/auth', authRoutes);
 app.use('/api/admin/developer-changelog', developerChangelogRoutes);
 app.use('/api/teams', teamRoutes);
 app.use('/api/tickets', ticketRoutes);
@@ -659,6 +661,61 @@ test('a linked work-order materials request can be replayed without a duplicate'
   assert.equal(second.status, 200);
   assert.deepEqual(await second.json(), { id, replayed: true, approval_stage: 'Pending Accounting' });
   assert.equal(db.prepare('SELECT count(*) AS count FROM requisitions WHERE purpose = ?').get(body.purpose).count, 1);
+});
+
+test('requisition stages notify the appropriate active reviewers and requester exactly once', async () => {
+  insertUser('EMP-NOTIFY-ACCOUNTING', 'notify-accounting', ['Accounting']);
+  insertUser('EMP-NOTIFY-HR', 'notify-hr', ['HR']);
+  insertUser('EMP-NOTIFY-GM', 'notify-gm', ['GM']);
+  insertUser('EMP-NOTIFY-INACTIVE', 'notify-inactive', ['Accounting']);
+  db.prepare('UPDATE users SET is_active = 0 WHERE id = ?').run('EMP-NOTIFY-INACTIVE');
+  const accountToken = createTestToken(['Accounting'], 'EMP-NOTIFY-ACCOUNTING');
+  const hrToken = createTestToken(['HR'], 'EMP-NOTIFY-HR');
+  const gmToken = createTestToken(['GM'], 'EMP-NOTIFY-GM');
+  const key = 'a0292ef9-98c2-4120-a245-86cbb1484821';
+  const request = { type: 'Cash', purpose: 'Synthetic notification workflow', amount: '2' };
+  const create = () => api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', headers: { 'Idempotency-Key': key }, body: request });
+  const response = await create();
+  assert.equal(response.status, 201);
+  const { id } = await response.json();
+  assert.equal((await create()).status, 200);
+  const notices = () => db.prepare("SELECT user_id, message, type FROM notifications WHERE reference_id = ? AND type = 'Requisition' ORDER BY id").all(id);
+  assert.equal(notices().filter((row) => row.user_id === 'EMP-NOTIFY-ACCOUNTING').length, 1);
+  assert.equal(notices().some((row) => ['EMP-NOTIFY-INACTIVE', 'EMP-NOTIFY-HR'].includes(row.user_id)), false);
+  const feed = await api('/api/auth/notifications', { authToken: accountToken });
+  assert.equal(feed.status, 200);
+  assert.ok((await feed.json()).some((row) => row.type === 'Requisition' && row.message.includes(id)));
+  for (const [token, from, next, reviewer] of [
+    [accountToken, 'Pending Accounting', 'Pending HR', 'EMP-NOTIFY-HR'],
+    [hrToken, 'Pending HR', 'Pending GM', 'EMP-NOTIFY-GM'],
+    [gmToken, 'Pending GM', 'Completed', null]
+  ]) {
+    const send = () => api(`/api/inventory/requisitions/${id}/approve`, { authToken: token, method: 'PATCH', body: { expected_stage: from } });
+    assert.equal((await send()).status, 200);
+    assert.equal(notices().some((row) => row.message.includes(`awaiting ${from.slice(8)} review`)), false);
+    const requesterNotice = notices().filter((row) => row.user_id === 'EMP-READ-REQUESTER' && row.message.includes(next === 'Completed' ? 'completed' : next));
+    assert.equal(requesterNotice.length, 1);
+    if (reviewer) assert.equal(notices().filter((row) => row.user_id === reviewer).length, 1);
+    const before = notices().length;
+    assert.ok([403, 409].includes((await send()).status));
+    assert.equal(notices().length, before);
+  }
+  assert.ok(notices().every((row) => !row.message.includes('Synthetic notification workflow') && !row.message.includes('2.00')));
+  const rejected = await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', body: { ...request, purpose: 'Synthetic rejected notice' } });
+  const rejectedId = (await rejected.json()).id;
+  assert.equal((await api(`/api/inventory/requisitions/${rejectedId}/reject`, { authToken: accountToken, method: 'PATCH', body: { expected_stage: 'Pending Accounting' } })).status, 200);
+  const rejectNotice = db.prepare("SELECT message FROM notifications WHERE reference_id = ? AND user_id = ? AND type = 'Requisition'").get(rejectedId, 'EMP-READ-REQUESTER');
+  assert.match(rejectNotice.message, /rejected/i);
+});
+
+test('requisition creation rolls back if durable notification storage fails', async () => {
+  db.exec(`CREATE TEMP TRIGGER fail_requisition_notices BEFORE INSERT ON notifications
+    WHEN NEW.type = 'Requisition' BEGIN SELECT RAISE(ABORT, 'synthetic notice failure'); END;`);
+  try {
+    const response = await api('/api/inventory/requisitions', { authToken: requesterToken, method: 'POST', body: { type: 'Cash', purpose: 'Synthetic rollback notice', amount: '2' } });
+    assert.ok(response.status >= 400);
+    assert.equal(db.prepare("SELECT count(*) AS count FROM requisitions WHERE purpose = 'Synthetic rollback notice'").get().count, 0);
+  } finally { db.exec('DROP TRIGGER fail_requisition_notices'); }
 });
 
 test('a saved requisition returns a warning rather than a failure when broadcasting fails', async () => {
