@@ -3,6 +3,7 @@ import { AppContext } from '../context/AppContext';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { Users, UserPlus, Search, X } from 'lucide-react';
 import CsvExportButton from '../components/CsvExportButton.jsx';
+import StaffImport from '../components/StaffImport.jsx';
 
 const AVAILABLE_ROLES = ['GM', 'Management', 'HR', 'Accounting', 'HOD NOC', 'NOC', 'HOD Fiber', 'Fiber', 'Customer Service', 'Sales', 'Inventory', 'Dev', 'Admin'];
 const PRIVILEGED_ROLES = new Set(['GM', 'Management', 'Dev', 'Admin']);
@@ -108,10 +109,7 @@ export default function HR() {
         </div>
       </header>
 
-      {/* Staff accounts need explicit roles and credentials; CRM imports cannot provision them. */}
-      <div role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-        Bulk employee import is not available yet. Add staff individually here; uploading a staff list through CRM will not create employee accounts.
-      </div>
+      {hasRole(['HR', 'Management', 'GM', 'Dev']) && <StaffImport authFetch={authFetch} refreshSystemData={refreshSystemData} />}
 
       <div className="erp-readable-list grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
         {kpis.map(k => (
