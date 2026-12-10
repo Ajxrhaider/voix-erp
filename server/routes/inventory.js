@@ -39,6 +39,39 @@ function emitChange(req) {
   req.io?.emit('erp-data-changed');
 }
 
+// Call inside the same transaction as the stage change. The dedupe key makes
+// replays harmless and messages avoid exposing amounts or request details.
+function notifyRequisitionReviewers(id, stage) {
+  const roles = APPROVAL_ROLES[stage] || [];
+  if (!roles.length) return;
+  const recipients = db.prepare('SELECT id, roles FROM users WHERE is_active = 1').all()
+    .filter((user) => parseJsonStringArray(user.roles).some((role) => roles.includes(role)));
+  const insert = db.prepare(`INSERT OR IGNORE INTO notifications
+    (user_id, dedupe_key, reference_id, title, message, type)
+    VALUES (?, ?, ?, ?, ?, 'Requisition')`);
+  for (const recipient of recipients) {
+    insert.run(recipient.id, `req-review:${id}:${stage}:${recipient.id}`, id,
+      'Requisition awaiting review', `Requisition ${id} is awaiting ${roles[0]} review.`);
+  }
+}
+
+// Pending work is no longer actionable after another reviewer decides it.
+// Keep read notifications as history but remove stale unread assignments.
+function clearPendingRequisitionReview(id) {
+  db.prepare("DELETE FROM notifications WHERE reference_id = ? AND type = 'Requisition' AND title = 'Requisition awaiting review' AND is_read = 0").run(id);
+}
+
+function notifyRequisitionRequester(id, requesterId, stage) {
+  if (!requesterId || !db.prepare('SELECT id FROM users WHERE id = ?').get(requesterId)) return;
+  const message = stage === 'Rejected' ? `Requisition ${id} was rejected.`
+    : stage === 'Completed' ? `Requisition ${id} was completed.`
+      : `Requisition ${id} was approved and moved to ${stage}.`;
+  db.prepare(`INSERT OR IGNORE INTO notifications
+    (user_id, dedupe_key, reference_id, title, message, type)
+    VALUES (?, ?, ?, 'Requisition update', ?, 'Requisition')`)
+    .run(requesterId, `req-decision:${id}:${stage}:${requesterId}`, id, message);
+}
+
 function parseSafeInteger(value) {
   if (typeof value === 'number') return value;
   if (typeof value === 'string' && value.trim() !== '') return Number(value);
@@ -363,6 +396,7 @@ router.post('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIO
         creationKey,
         creationHash
       );
+      notifyRequisitionReviewers(requisitionId, 'Pending Accounting');
       return { id: requisitionId, replayed: false };
     });
 
@@ -404,6 +438,8 @@ router.patch('/requisitions/:id/reject', authenticateToken, (req, res) => {
       if (typeof expectedStage !== 'string' || !APPROVAL_ROLES[expectedStage]) return { invalidExpectedStage: true };
       if (expectedStage !== currentStage) return { stale: true };
       db.prepare("UPDATE requisitions SET approval_stage = 'Rejected' WHERE id = ?").run(requisition.id);
+      clearPendingRequisitionReview(requisition.id);
+      notifyRequisitionRequester(requisition.id, requisition.requested_by, 'Rejected');
       return { requisition };
     });
     result = rejectRequest();
@@ -562,6 +598,9 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
 
       if (!nextStage) return { conflict: true };
       db.prepare('UPDATE requisitions SET approval_stage = ? WHERE id = ?').run(nextStage, requisition.id);
+      clearPendingRequisitionReview(requisition.id);
+      notifyRequisitionRequester(requisition.id, requisition.requested_by, nextStage);
+      notifyRequisitionReviewers(requisition.id, nextStage);
       return { requisition, message, notification };
     });
     result = approveRequest();
