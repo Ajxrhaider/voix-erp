@@ -245,6 +245,24 @@ router.get('/', authenticateToken, requireRoles(SEARCH_ACCESS_ROLES), (req, res)
         (row) => canViewTeamRoster ? [row.id, row.assigned_vehicle].filter(Boolean).join(' · ') : row.id);
     }
 
+    // Technician scorecards: HR and management search by technician or band.
+    if (canOpen('/fiber-kpi')) {
+      const kpiRows = selectSearchRows(`
+        SELECT k.id, k.work_date, k.performance_band, k.total_score, k.max_available, u.fullname
+        FROM fiber_kpi_days k
+        LEFT JOIN users u ON u.id = k.technician_id
+        WHERE lower(coalesce(u.fullname, '')) LIKE ? ESCAPE '!'
+          OR lower(coalesce(k.technician_id, '')) LIKE ? ESCAPE '!'
+          OR lower(coalesce(k.work_date, '')) LIKE ? ESCAPE '!'
+          OR lower(coalesce(k.performance_band, '')) LIKE ? ESCAPE '!'
+        ORDER BY k.work_date DESC, k.id DESC
+        LIMIT ${RESULTS_PER_TYPE}
+      `, pattern);
+      addResults(results, 'KPI scorecard', kpiRows, '/fiber-kpi',
+        (row) => `${row.fullname || row.id} · ${row.work_date}`,
+        (row) => [row.performance_band, `${row.total_score}/${row.max_available}`, 'Daily KPI'].filter(Boolean).join(' · '));
+    }
+
     if (canOpen('/fiber')) {
       const reportRows = selectSearchRows(`
         SELECT id, work_order_id, ticket_no, report_date, splicer_name, failure_point_desc

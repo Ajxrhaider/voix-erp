@@ -94,6 +94,7 @@ export const ROLE_WORKSPACES = [
     partners: ['Management', 'General Manager', 'Department leads', 'IT Administration'],
     tools: [
       tool('Staff directory', '/hr', 'Create staff accounts and maintain role assignments.'),
+      tool('Technician KPI', '/fiber-kpi', 'Score daily technician performance and review the monthly summary.'),
       tool('Requisitions', '/requisitions', 'Submit or track authorized people-team requests.'),
       tool('My account', '/profile', 'Review and maintain your own contact information.')
     ]
@@ -207,6 +208,7 @@ export const ROLE_WORKSPACES = [
     partners: ['Fiber technicians', 'NOC', 'Inventory & Stores', 'Deployment owners'],
     tools: [
       tool('Fiber teams', '/fiber', 'Manage daily Fiber teams and review field reports.'),
+      tool('Technician KPI', '/fiber-kpi', 'Score the team\'s daily KPI and act on weak areas.'),
       tool('Work orders', '/work-orders', 'Dispatch and track operational work.'),
       tool('NOC desk', '/noc', 'Coordinate incidents that require field resolution.'),
       tool('Deployments', '/deployments', 'Review installation work awaiting field completion.'),
@@ -236,6 +238,7 @@ export const ROLE_WORKSPACES = [
     partners: ['Head of Fiber', 'NOC', 'Inventory & Stores', 'Deployment owners'],
     tools: [
       tool('Fiber reports', '/fiber', 'Submit and review authorized field reports.'),
+      tool('My KPI scorecard', '/fiber-kpi', 'See how your own daily scorecard and monthly average stand.'),
       tool('My work orders', '/work-orders', 'Review assigned tasks and record completion.'),
       tool('Deployments', '/deployments', 'Review field-facing installation work.'),
       tool('Requisitions', '/requisitions', 'Request or track work-related materials.')

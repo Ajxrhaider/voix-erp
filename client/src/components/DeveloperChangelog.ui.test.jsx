@@ -25,7 +25,9 @@ describe('developer changelog', () => {
     expect(await screen.findByText('Synthetic feature 1')).toBeTruthy();
     expect(screen.getByText('Showing 10 of 12 records')).toBeTruthy();
     expect(screen.queryByText('Synthetic feature 11')).toBeNull();
-    const link = screen.getByRole('link', { name: /View pull request #1 / });
+    // jsdom 31 joins the visible label and the sr-only hint without a space, so
+    // match on the label boundary rather than a literal trailing space.
+    const link = screen.getByRole('link', { name: /View pull request #1\b/ });
     expect(link.getAttribute('href')).toBe('https://github.com/Ajxrhaider/voix-erp/pull/1');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     fireEvent.click(screen.getByRole('button', { name: 'Show more changes' }));

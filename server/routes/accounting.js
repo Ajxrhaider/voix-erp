@@ -15,6 +15,8 @@ import { generatePaymentReceiptPdf, paymentReceiptNumber } from '../services/rec
 import { generateInvoicePdf } from '../services/invoicePdf.js';
 import { getBusinessDateIso } from '../utils/businessDate.js';
 import { buildMonthlyTrend, clampTrendMonthCount, shiftIsoMonth } from '../services/financeTrends.js';
+import { buildBalanceSheet, buildProfitAndLoss, buildTrialBalance, monthRange } from '../services/trialBalance.js';
+import { groupedChartOfAccounts } from '../../shared/chartOfAccounts.js';
 
 const router = express.Router();
 const CAN_VIEW_RECEIPTS = ['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev'];
@@ -540,6 +542,86 @@ router.get('/trends', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPORTS
   } catch (error) {
     logServerError('finance_trends_could_not_be_loaded', error, req);
     return res.status(500).json({ message: 'The income and expense trend could not be loaded.' });
+  }
+});
+
+/**
+ * Ledger rows for a report window. `from`/`until` are half-open ISO dates so the
+ * last day of a month is always included. Rows without a readable date are
+ * excluded rather than being silently dated to today.
+ */
+function ledgerRowsForRange(from, until) {
+  return db.prepare(`
+    SELECT type, category, gross_amount, vat_amount, net_amount, entry_date
+    FROM accounting_ledger
+    WHERE entry_date >= ? AND entry_date < ?
+  `).all(from, until);
+}
+
+/** Resolve and validate the `month`/`from`/`until` query into a window. */
+function resolveReportWindow(query) {
+  const month = typeof query.month === 'string' && query.month ? query.month : null;
+  if (month) {
+    const range = monthRange(month);
+    return range ? { ...range, label: month } : null;
+  }
+  const from = validIsoDate(query.from);
+  const untilExclusiveRaw = validIsoDate(query.until);
+  if (!from || !untilExclusiveRaw) return null;
+  if (untilExclusiveRaw <= from) return null;
+  return { from, until: untilExclusiveRaw, label: `${from} to ${untilExclusiveRaw}` };
+}
+
+// The chart of accounts the day book posts against, grouped by statement. The
+// reference workbook kept this on a separate tab; the ERP ships it as an API so
+// the picker and the trial balance can never use different account lists.
+router.get('/chart-of-accounts', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPORTS), (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.json({ currency: 'NGN', statements: groupedChartOfAccounts() });
+});
+
+// Trial balance for a month (or an explicit date window).
+router.get('/trial-balance', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPORTS), (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const window = resolveReportWindow(req.query);
+  if (!window) {
+    return res.status(400).json({ message: 'Choose a valid month (YYYY-MM) or an inclusive from/until date window.' });
+  }
+  try {
+    const rows = ledgerRowsForRange(window.from, window.until);
+    const report = buildTrialBalance(rows);
+    return res.json({
+      currency: 'NGN',
+      period: { from: window.from, until: window.until, label: window.label },
+      entries: rows.length,
+      ...report
+    });
+  } catch (error) {
+    logServerError('trial_balance_could_not_be_built', error, req);
+    return res.status(500).json({ message: 'The trial balance could not be built.' });
+  }
+});
+
+// Profit & loss and balance sheet for the same window, in one round trip: the
+// two statements are derived from the same rows, so they can never disagree.
+router.get('/financial-statements', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPORTS), (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const window = resolveReportWindow(req.query);
+  if (!window) {
+    return res.status(400).json({ message: 'Choose a valid month (YYYY-MM) or an inclusive from/until date window.' });
+  }
+  try {
+    const rows = ledgerRowsForRange(window.from, window.until);
+    return res.json({
+      currency: 'NGN',
+      period: { from: window.from, until: window.until, label: window.label },
+      entries: rows.length,
+      profitAndLoss: buildProfitAndLoss(rows),
+      balanceSheet: buildBalanceSheet(rows)
+    });
+  } catch (error) {
+    logServerError('financial_statements_could_not_be_built', error, req);
+    return res.status(500).json({ message: 'The profit and loss and balance sheet could not be built.' });
   }
 });
 
