@@ -1,5 +1,40 @@
 [
   {
+    "id": "fiber-kpi-module-access",
+    "title": "Route, navigation and role workspaces for the new modules",
+    "kind": "Improvement",
+    "mergedAt": null,
+    "summary": "Technician KPI is a routed module with its own role list (HR, HOD Fiber, Fiber, NOC, HOD NOC, Management, GM, Dev) and a sidebar entry, and the HR, Head of Fiber and Fiber role workspaces list it among their tools so the workspace overview stays accurate."
+  },
+  {
+    "id": "fiber-kpi-search",
+    "title": "Find a technician scorecard from global search",
+    "kind": "Improvement",
+    "mergedAt": null,
+    "summary": "Global search now includes daily KPI scorecards for roles that can open the module, matching technician name, ID, work date or performance band and showing the band with the score and available points."
+  },
+  {
+    "id": "accounting-expense-vouchers",
+    "title": "Post expense vouchers instead of squeezing costs into the income form",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "Accounting now has a dedicated expense voucher form: payee, voucher number, expense category with workbook suggestions, description, payment mode and a live inclusive/exclusive VAT split. Posting writes the same ledger row shape as income so expenses flow into the trial balance and profit & loss immediately. The form validates client-side (amount, payee, description), keeps the dialog open with the server message when posting fails, and is reachable from any non-invoice accounting tab."
+  },
+  {
+    "id": "accounting-statements",
+    "title": "Trial balance, profit & loss and balance sheet from the live ledger",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "The Accounting module gains a Financial Statements tab that replaces the reference accounting workbook’s Daily Record consolidation and trial-balance tabs. A chart of accounts (1010–6770, grouped by statement and section) maps every day-book category to an account code, income and expenses are posted against Cash & Bank with VAT split to 2050/2060, and the three statements are derived from the same ledger rows so they cannot disagree. Unmapped categories are reported as suspense with their totals, abnormal balances are flagged in words, and any imbalance is called out rather than rounded away. Each statement exports to CSV and the tab is readable on phones as stacked cards."
+  },
+  {
+    "id": "fiber-technician-kpi",
+    "title": "Score fibre technicians against the KPI workbook",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "Adds a Technician KPI module backed by the shared scoring engine taken from the Voix Networks Fibre Technician KPI workbook: attendance and punctuality, field readiness, work-order completion, time management, technical competence and customer experience, weighted 10/10/25/15/25/15. One row per technician per workday is upserted (editing a day keeps a single record), the server recomputes every score and audits each write, and the monthly summary reports the average, days scored and the workbook performance band. HR and management can score a day, the team sees the summary, and a partly assessed day is banded on the share of weight it could actually score rather than being marked Poor."
+  },
+  {
     "id": "fiber-report-quality-gate",
     "title": "Reject vague fiber restoration reports and score the archive",
     "kind": "Feature",

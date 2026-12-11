@@ -12,6 +12,8 @@ import ModuleLayout from '../components/layout/ModuleLayout';
 import InvoiceGenerator from '../components/Accounting/InvoiceGenerator';
 import AuditEventsPanel from '../components/Accounting/AuditEventsPanel.jsx';
 import FinanceTrendChart from '../components/Accounting/FinanceTrendChart.jsx';
+import FinancialStatements from '../components/Accounting/FinancialStatements.jsx';
+import ExpenseEntryModal from '../components/Accounting/ExpenseEntryModal.jsx';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import * as XLSX from 'xlsx';
 import { Download, LoaderCircle, RefreshCw } from 'lucide-react';
@@ -47,6 +49,8 @@ export default function Accounting() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  // Expense vouchers use their own modal so the income form stays focused.
+  const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
   const [isSavingIncome, setIsSavingIncome] = useState(false);
   const incomeSubmissionInFlight = useRef(false);
   const [agingReport, setAgingReport] = useState(null);
@@ -328,7 +332,9 @@ export default function Accounting() {
   };
 
   const csvExport = useMemo(() => {
-    if (!canExportFinancialRecords || ['invoices', 'audit-log'].includes(activeTab)) return null;
+    // The statements panel owns its own export (three different tables), so the
+    // page-level CSV button is not used on those tabs.
+    if (!canExportFinancialRecords || ['invoices', 'audit-log', 'statements'].includes(activeTab)) return null;
     if (activeTab === 'aging') {
       const customers = Array.isArray(agingReport?.customers) ? agingReport.customers : [];
       return {
@@ -402,9 +408,10 @@ export default function Accounting() {
       title="Accounting & Revenue"
       subtitle="ISP Revenue Ledger • 7.5% Auto-VAT • Subscription Expirations"
       csvExport={csvExport}
-      headerActions={activeTab !== 'invoices' && activeTab !== 'audit-log' && hasRole(['Accounting', 'Management', 'GM', 'Dev']) && (
+      headerActions={!['invoices', 'audit-log', 'statements'].includes(activeTab) && hasRole(['Accounting', 'Management', 'GM', 'Dev']) && (
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
           <button onClick={() => setIsModalOpen(true)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">+ Post Income Entry</button>
+          <button onClick={() => setIsExpenseModalOpen(true)} className="bg-rose-700 hover:bg-rose-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">− Post Expense</button>
           <button onClick={exportToExcel} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">Export Excel (.xlsx)</button>
         </div>
       )}
@@ -415,11 +422,14 @@ export default function Accounting() {
         <button onClick={() => setActiveTab('monthly')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'monthly' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📅 Monthly VAT Summary</button>
         {canViewFinancialReports && <button onClick={() => setActiveTab('trends')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'trends' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📈 Growth Trends</button>}
         {canViewFinancialReports && <button onClick={() => setActiveTab('aging')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'aging' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📉 Aged Receivables</button>}
+        {canViewFinancialReports && <button onClick={() => setActiveTab('statements')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'statements' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>⚖️ Financial Statements</button>}
         {canViewFinancialReports && <button onClick={() => setActiveTab('audit-log')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'audit-log' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>🧾 Audit Trail</button>}
         {hasRole(['Accounting', 'Admin', 'Management', 'GM', 'Dev']) && <button onClick={() => setActiveTab('invoices')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'invoices' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>🧾 Invoice Generator</button>}
       </div>
 
-      {activeTab === 'audit-log' ? (
+      {activeTab === 'statements' ? (
+        <FinancialStatements authFetch={authFetch} canView={canViewFinancialReports} />
+      ) : activeTab === 'audit-log' ? (
         <AuditEventsPanel authFetch={authFetch} />
       ) : activeTab === 'trends' ? (
         <FinanceTrendChart authFetch={authFetch} />
@@ -652,6 +662,23 @@ export default function Accounting() {
             </table>
           </div>
         </div>
+      )}
+
+      {isExpenseModalOpen && (
+        <ExpenseEntryModal
+          authFetch={authFetch}
+          approverName={user?.fullname || ''}
+          onClose={() => setIsExpenseModalOpen(false)}
+          onSaved={async () => {
+            setIsExpenseModalOpen(false);
+            try {
+              await refreshSystemData();
+              notify('Expense voucher posted to the ledger.', { type: 'success' });
+            } catch (refreshError) {
+              notify(`Expense was saved, but the ledger could not be refreshed.${refreshError?.message ? ` ${refreshError.message}` : ''} Refresh the page to confirm it appears.`, { type: 'error' });
+            }
+          }}
+        />
       )}
 
       {isModalOpen && (
