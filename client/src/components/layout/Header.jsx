@@ -309,8 +309,12 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 md:gap-5">
-        <ServiceStatus />
-        <RealtimeStatus />
+        {/* On a phone the two status pills collapse to dots and crowd out the
+            page title, so they are hidden below the small breakpoint. */}
+        <div className="hidden items-center gap-1.5 sm:flex sm:gap-3">
+          <ServiceStatus />
+          <RealtimeStatus />
+        </div>
         <button
           ref={searchTriggerRef}
           type="button"

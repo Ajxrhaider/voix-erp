@@ -58,6 +58,12 @@ const PAGE_GUIDES = {
     focus: 'Make sure each assignment has a clear objective, location, responsible team, and a recorded completion outcome.',
     tools: ['/noc', '/fiber', '/deployments']
   },
+  '/field-ops': {
+    area: 'Network operations · Field forms A / B / D',
+    purpose: 'Run the day from the three field sheets: the morning work plan (Form A), the work-order sheet the team carries (Form B), and the end-of-day activity return (Form D).',
+    focus: 'Plan the tickets first, print the work-order sheet for the team, then file the daily return so NOC and Customer Service can confirm closure.',
+    tools: ['/work-orders', '/fiber', '/fiber-kpi', '/inventory']
+  },
   '/inventory': {
     area: 'Supply chain · Inventory control',
     purpose: 'Monitor stock levels and fulfill approved material requests with traceable issue and return records.',
@@ -162,7 +168,12 @@ function getPageSignals(pathname, data) {
 
 export default function ModuleOverview({ pathname }) {
   const data = useContext(AppContext);
-  const [expanded, setExpanded] = useState(true);
+  // The guide is useful context on a desktop, but on a phone it pushed the page
+  // itself below the fold, so it starts collapsed on narrow viewports.
+  const [expanded, setExpanded] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+    return !window.matchMedia('(max-width: 767px)').matches;
+  });
   const guide = PAGE_GUIDES[pathname];
   if (!guide) return null;
 
@@ -182,7 +193,7 @@ export default function ModuleOverview({ pathname }) {
     : signalsUnavailable ? 'Unavailable' : signal.value;
 
   return (
-    <section aria-labelledby="module-overview-title" className="mx-auto mb-5 w-full max-w-7xl rounded-2xl border border-voix-100 bg-gradient-to-r from-white via-white to-voix-50/70 p-4 shadow-sm sm:p-5">
+    <section aria-labelledby="module-overview-title" className="no-print mx-auto mb-5 w-full max-w-7xl rounded-2xl border border-voix-100 bg-gradient-to-r from-white via-white to-voix-50/70 p-4 shadow-sm sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-white">
@@ -191,7 +202,8 @@ export default function ModuleOverview({ pathname }) {
           <div className="min-w-0">
             <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-voix-700">Page guide · {guide.area}</p>
             <h2 id="module-overview-title" className="mt-0.5 text-sm font-extrabold tracking-tight text-slate-950 sm:text-base">What this workspace is for</h2>
-            <p className="mt-1 max-w-4xl text-xs leading-relaxed text-slate-600 sm:text-sm">{guide.purpose}</p>
+            {/* Collapsed on a phone: one short lead line instead of a full paragraph. */}
+            <p className={`mt-1 max-w-4xl text-xs leading-relaxed text-slate-600 sm:text-sm ${expanded ? '' : 'line-clamp-3 md:line-clamp-none'}`}>{guide.purpose}</p>
           </div>
         </div>
         <button

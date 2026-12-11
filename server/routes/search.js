@@ -263,6 +263,39 @@ router.get('/', authenticateToken, requireRoles(SEARCH_ACCESS_ROLES), (req, res)
         (row) => [row.performance_band, `${row.total_score}/${row.max_available}`, 'Daily KPI'].filter(Boolean).join(' · '));
     }
 
+    // Field forms (A / D): a supervisor searching a ticket number should find
+    // the plan that scheduled it and the return that recorded it.
+    if (canOpen('/field-ops')) {
+      const planRows = selectSearchRows(`
+        SELECT id, plan_date, title, prepared_by, lines_json
+        FROM field_work_plans
+        WHERE lower(coalesce(title, '')) LIKE ? ESCAPE '!'
+          OR lower(coalesce(prepared_by, '')) LIKE ? ESCAPE '!'
+          OR lower(coalesce(lines_json, '')) LIKE ? ESCAPE '!'
+          OR lower(coalesce(plan_date, '')) LIKE ? ESCAPE '!'
+        ORDER BY plan_date DESC, id DESC
+        LIMIT ${RESULTS_PER_TYPE}
+      `, pattern);
+      addResults(results, 'Work plan', planRows, '/field-ops',
+        (row) => `${row.title || 'Work plan'} · ${row.plan_date}`,
+        (row) => [row.prepared_by, 'Form A'].filter(Boolean).join(' · '));
+
+      const activityRows = selectSearchRows(`
+        SELECT a.id, a.work_date, a.activities_json, a.issues_challenges, u.fullname
+        FROM field_daily_activities a
+        LEFT JOIN users u ON u.id = a.technician_id
+        WHERE lower(coalesce(u.fullname, '')) LIKE ? ESCAPE '!'
+          OR lower(coalesce(a.activities_json, '')) LIKE ? ESCAPE '!'
+          OR lower(coalesce(a.work_date, '')) LIKE ? ESCAPE '!'
+          OR lower(coalesce(a.issues_challenges, '')) LIKE ? ESCAPE '!'
+        ORDER BY a.work_date DESC, a.id DESC
+        LIMIT ${RESULTS_PER_TYPE}
+      `, pattern);
+      addResults(results, 'Daily activity', activityRows, '/field-ops',
+        (row) => `${row.fullname || 'Daily return'} · ${row.work_date}`,
+        (row) => [row.issues_challenges ? 'Has blockers' : 'No blockers', 'Form D'].join(' · '));
+    }
+
     if (canOpen('/fiber')) {
       const reportRows = selectSearchRows(`
         SELECT id, work_order_id, ticket_no, report_date, splicer_name, failure_point_desc

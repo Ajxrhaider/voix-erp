@@ -514,6 +514,53 @@ db.exec(`
     UNIQUE(technician_id, work_date)
   );
   CREATE INDEX IF NOT EXISTS idx_fiber_kpi_days_date ON fiber_kpi_days(work_date DESC);
+
+  -- Form A: the morning work plan. One header row per plan, one row per line,
+  -- so a plan can be printed exactly as it was written and still be searchable
+  -- by ticket. The lines_json column keeps the submitted shape for reprints.
+  CREATE TABLE IF NOT EXISTS field_work_plans (
+    id TEXT PRIMARY KEY,
+    plan_date DATE NOT NULL,
+    title TEXT,
+    prepared_by TEXT,
+    notes TEXT,
+    lines_json TEXT DEFAULT '[]',
+    item_count INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT REFERENCES users(id),
+    updated_by TEXT REFERENCES users(id),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_field_work_plans_date ON field_work_plans(plan_date DESC);
+
+  -- Form D: the daily activities return. One row per technician per day, which
+  -- matches the paper form's single sheet per team member and makes "what did
+  -- this technician do on this day" a single lookup.
+  CREATE TABLE IF NOT EXISTS field_daily_activities (
+    id TEXT PRIMARY KEY,
+    work_date DATE NOT NULL,
+    technician_id TEXT NOT NULL REFERENCES users(id),
+    department TEXT,
+    left_for_duties_at TEXT,
+    closed_at TEXT,
+    activities_json TEXT DEFAULT '[]',
+    teammates_json TEXT DEFAULT '[]',
+    materials_json TEXT DEFAULT '{}',
+    task_completion TEXT,
+    task_pending TEXT,
+    project_update TEXT,
+    network_performance TEXT,
+    issues_challenges TEXT,
+    other_information TEXT,
+    approved_by TEXT,
+    approved_at DATETIME,
+    created_by TEXT REFERENCES users(id),
+    updated_by TEXT REFERENCES users(id),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(technician_id, work_date)
+  );
+  CREATE INDEX IF NOT EXISTS idx_field_daily_activities_date ON field_daily_activities(work_date DESC);
 `);
 
 const addColumn = (table, column, definition) => {
@@ -828,7 +875,7 @@ export function generateId(seqName, prefix) {
   return `${prefix}-${String(result.next_val).padStart(3, '0')}`;
 }
 
-const sequences = ['staff', 'customer', 'customer_group', 'sale', 'deployment', 'ticket', 'work_order', 'team', 'inventory', 'requisition', 'report', 'cc_report', 'auth_session'];
+const sequences = ['field_plan', 'field_activity', 'staff', 'customer', 'customer_group', 'sale', 'deployment', 'ticket', 'work_order', 'team', 'inventory', 'requisition', 'report', 'cc_report', 'auth_session'];
 const insertSequence = db.prepare('INSERT OR IGNORE INTO id_sequences (seq_name, next_val) VALUES (?, 100)');
 const initializeSequences = db.transaction(() => sequences.forEach((sequence) => insertSequence.run(sequence)));
 initializeSequences();

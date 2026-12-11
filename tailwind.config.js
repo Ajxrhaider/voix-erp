@@ -1,5 +1,13 @@
 // The Vercel build runs from the repository root; scan the actual client app.
-/** @type {import('tailwindcss').Config} */
+/**
+ * Tailwind CSS v4 configuration.
+ *
+ * v4 is CSS-first: the theme lives in `client/src/index.css` via `@theme`.
+ * This file is kept so the Vercel build and the editor tooling still find the
+ * scanned source files (`@config`/auto-detection both honour `content`).
+ *
+ * @type {import('tailwindcss').Config}
+ */
 export default {
   content: [
     "./index.html",

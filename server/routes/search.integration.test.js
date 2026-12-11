@@ -234,3 +234,32 @@ test('global search escapes LIKE wildcards and caps response size', async () => 
   assert.ok(results.some((result) => result.type === 'Staff member'));
   assert.ok(results.some((result) => result.type === 'Field team'));
 });
+
+test('global search finds field work plans and daily returns for authorized roles', async () => {
+  db.prepare(`INSERT INTO field_work_plans (id, plan_date, title, prepared_by, lines_json, item_count, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+    'FPA-SEARCH-1', getBusinessDateIso(), 'Needle restoration plan', 'Search Lead',
+    JSON.stringify([{ ticket_id: 'TKT-SEARCH-001', team: 'Needle team' }]), 1, 'EMP-SEARCH-AUTH'
+  );
+  db.prepare(`INSERT INTO field_daily_activities (id, work_date, technician_id, activities_json, materials_json, issues_challenges, created_by)
+    VALUES (?, ?, ?, ?, '{}', ?, ?)`).run(
+    'FDA-SEARCH-1', getBusinessDateIso(), 'EMP-SEARCH-STAFF',
+    JSON.stringify(['TKT-SEARCH-001']), 'Needle access blocked', 'EMP-SEARCH-AUTH'
+  );
+
+  const response = await api('/api/search?q=needle', { roles: ['Management'] });
+  assert.equal(response.status, 200);
+  const results = (await response.json()).results;
+  const plan = results.find((result) => result.type === 'Work plan');
+  const activity = results.find((result) => result.type === 'Daily activity');
+  assert.equal(plan?.path, '/field-ops');
+  assert.match(plan?.title || '', /Needle restoration plan/);
+  assert.equal(activity?.path, '/field-ops');
+  assert.match(activity?.subtitle || '', /Has blockers/);
+
+  // A Sales user has no field-ops scope, so neither record may leak.
+  const salesResponse = await api('/api/search?q=needle', { roles: ['Sales'] });
+  assert.equal(salesResponse.status, 200);
+  const salesResults = (await salesResponse.json()).results;
+  assert.ok(salesResults.every((result) => !['Work plan', 'Daily activity'].includes(result.type)));
+});
