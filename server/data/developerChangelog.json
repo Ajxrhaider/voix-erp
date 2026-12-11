@@ -1,5 +1,47 @@
 [
   {
+    "id": "shell-mobile-and-print-fixes",
+    "title": "Phone header, page guide and printable-sheet polish",
+    "kind": "Fix",
+    "mergedAt": null,
+    "summary": "Three shell problems found while testing the new field sheets on a 390px viewport and in print preview. The header rendered the global-search button twice (an icon-only copy at every width), the two status pills crowded the page title on a phone, and the page guide always started expanded so the actual page sat below the fold — the guide now starts collapsed under 768px and the pills move into the desktop group. The page header card, tab strip, KPI cards and filter bars are now marked no-print, so printing a field form produces the sheet rather than the module chrome, and only the plan or work-order sheet currently open is printed."
+  },
+  {
+    "id": "field-ops-forms",
+    "title": "Forms A, B and D: work plan, work-order sheet and daily activity return",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "Adds the Field Operations module (/field-ops) that replaces the three paper forms in the reference set. Form A builds the morning plan line by line (ticket, team, tools/materials, nature of job, labour) and stores it as a printable sheet with month-to-date counts. Form B renders the maintenance work-order sheet from the work order that already exists - ticket IDs, location, issued materials with requested/received/returned/consumed quantities and signature blocks - so nothing is stored twice. Form D records one daily return per technician per day (tickets, teammates, the cable/router/patch cord/pigtail/connector/FAT/closure table, completion and pending work, project and network notes, blockers, closing time) and rolls materials up for the month. Validation is shared with the browser, only HOD Fiber, Management, GM and Dev can sign a return off, and every write is audited."
+  },
+  {
+    "id": "field-ops-search",
+    "title": "Find a work plan or daily return from global search",
+    "kind": "Improvement",
+    "mergedAt": null,
+    "summary": "Global search now covers Form A work plans (title, preparer, date and any line text including the ticket number) and Form D daily returns (technician, ticket, date, blockers) for roles that can open Field Operations, and both link straight to the module."
+  },
+  {
+    "id": "tailwind-v4-upgrade",
+    "title": "Tailwind CSS 4 and the CSS regression it would have caused",
+    "kind": "Upgrade",
+    "mergedAt": null,
+    "summary": "Upgrades Tailwind CSS from 3.4 to 4.3 with the separate @tailwindcss/postcss plugin, the CSS-first @import/@config entry point and explicit @source globs for the repository-root client. v4 changes two defaults this app depends on, so the stylesheet restores a default border colour (otherwise ~950 `border` utilities render near-black) and keeps `outline-none` as a real no-outline alias. It also adds the missing `no-print` rule: the class was used across the shell and the printable sheets but had no CSS behind it, so printing produced the whole navigation chrome instead of the sheet."
+  },
+  {
+    "id": "express-5-and-node-engines",
+    "title": "Express 5 and a truthful Node engine range",
+    "kind": "Upgrade",
+    "mergedAt": null,
+    "summary": "Moves the API to Express 5.3 (no breaking route patterns were in use; the full node and UI suites pass unchanged) and corrects `engines.node`, which claimed 24.x while the app and CI run on 22.x. jsdom, lucide-react and playwright-core are refreshed to their current releases."
+  },
+  {
+    "id": "dead-client-components",
+    "title": "Remove 21 unused client components",
+    "kind": "Improvement",
+    "mergedAt": null,
+    "summary": "Deletes the early-prototype component files that no route, page or test imported (module dashboards, the old generic Layout, the JSON-based DataImporter, the stub field portal and similar). They still shipped in the Vite module graph checks and confused navigation work; the live implementations live in pages/ and components/layout/."
+  },
+  {
     "id": "fiber-kpi-module-access",
     "title": "Route, navigation and role workspaces for the new modules",
     "kind": "Improvement",

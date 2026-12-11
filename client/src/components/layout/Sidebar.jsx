@@ -20,7 +20,9 @@ import {
   UserCircle,
   Users,
   Wrench,
-  X
+  X,
+  ClipboardList,
+  Gauge
 } from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
 import { MODULE_NAV_ITEMS, hasModuleAccess } from '../../utils/moduleAccess.js';
@@ -35,6 +37,8 @@ const NAV_ICONS = {
   '/noc': Activity,
   '/fiber': Server,
   '/work-orders': Wrench,
+  '/fiber-kpi': Gauge,
+  '/field-ops': ClipboardList,
   '/inventory': PackageSearch,
   '/requisitions': FileSignature,
   '/accounting': BarChart3,

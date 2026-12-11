@@ -1,6 +1,11 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+/* Tailwind v4: load the legacy JS config for the `voix` brand palette and make
+   the scanned sources explicit, because Vite's root is `./client` while the
+   config and pages live at the repository root. */
+@config "../../tailwind.config.js";
+@source "../index.html";
+@source "../src/**/*.{js,jsx,ts,tsx}";
 
 /* Light text is the application default; dark workspaces opt in explicitly. */
 html {
@@ -18,6 +23,33 @@ body {
 
 /* Unstyled text inherits a contrast-safe color from its surface. Keep these
    defaults in Tailwind's base layer so explicit utility colors still win. */
+/* ------------------------------------------------------------------
+   Tailwind CSS 3 → 4 compatibility shims.
+
+   v4 changed two defaults that this app relied on:
+   1. `border` / `divide` default to the *current text colour* instead of
+      `gray-200`. Without the shim every hairline border turns near-black.
+   2. `outline-none` was renamed `outline-hidden`; the old name is kept below
+      as a real "no outline" alias so existing focus styles still work.
+   ------------------------------------------------------------------ */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, #e5e7eb);
+  }
+}
+
+/* `outline-none` was renamed `outline-hidden` in v4; keep the old name as a
+   real "no outline" alias so existing focus styles still work. */
+@utility outline-none {
+  --tw-outline-style: none;
+  outline-style: none;
+}
+
+
 @layer base {
   :where(.bg-slate-950, .bg-slate-900, .bg-slate-800, .bg-slate-700) {
     color: #e2e8f0;
@@ -284,8 +316,42 @@ body {
 }
 
 @media print {
+  /* `no-print` predates Tailwind's `print:hidden` and is used across the shell
+     (header, tab strips, filter bars) and by every printable sheet. Without a
+     rule it was a silent no-op, so printed sheets carried the whole chrome. */
+  .no-print {
+    display: none !important;
+  }
+
+  /* Printing must show the sheet, not a scroll container with pinned chrome. */
+  .app-shell,
   .app-main-canvas {
     background: #fff;
+    overflow: visible !important;
+  }
+
+  .app-sidebar {
+    display: none !important;
+  }
+
+  .custom-scrollbar {
+    overflow: visible !important;
+  }
+
+  /* Tables are the printable artefact: keep them readable on A4 and stop long
+     notes from being clipped mid-row. */
+  .erp-readable-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    font-size: 11px;
+  }
+
+  .erp-readable-table tr {
+    break-inside: avoid;
+  }
+
+  @page {
+    margin: 12mm;
   }
 
   .app-route-enter,

@@ -34,6 +34,7 @@ import deploymentRoutes from './routes/deployments.js';
 import ticketRoutes from './routes/tickets.js';
 import teamRoutes from './routes/teams.js';
 import fiberKpiRoutes from './routes/fiberKpi.js';
+import fieldOpsRoutes from './routes/fieldOps.js';
 import inventoryRoutes from './routes/inventory.js';
 import accountingRoutes from './routes/accounting.js';
 import paymentWebhookRoutes from './routes/paymentWebhooks.js';
@@ -109,6 +110,9 @@ app.use('/api/deployments', deploymentRoutes);
 app.use('/api/tickets', ticketRoutes);
 app.use('/api/teams', teamRoutes);
 app.use('/api/fiber-kpi', fiberKpiRoutes);
+// Forms A / B / D from the field-operations reference set: work plans, printable
+// work-order sheets and the daily activity return.
+app.use('/api/field-ops', fieldOpsRoutes);
 app.use('/api/inventory', inventoryRoutes);
 app.use('/api/accounting', accountingRoutes);
 app.use('/api/webhooks/payments', paymentWebhookRoutes);

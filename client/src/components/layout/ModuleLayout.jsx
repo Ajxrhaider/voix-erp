@@ -12,7 +12,7 @@ import CsvExportButton from '../CsvExportButton.jsx';
 export default function ModuleLayout({ title, badgeText, subtitle, icon, headerActions, csvExport, tabs, activeTab, onTabChange, kpis, filterBar, children }) {
   return (
     <div className="mx-auto w-full max-w-7xl space-y-4 pb-10 sm:space-y-6">
-      <header className="module-hero flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 md:flex-row md:items-center">
+      <header className="module-hero no-print flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 md:flex-row md:items-center">
         <div className="module-hero-content flex min-w-0 items-center gap-3 sm:gap-4">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-voix-50 text-voix-700 ring-1 ring-inset ring-voix-100 shadow-sm sm:h-12 sm:w-12">
             {icon || (
@@ -63,7 +63,7 @@ export default function ModuleLayout({ title, badgeText, subtitle, icon, headerA
       )}
 
       {kpis && kpis.length > 0 && (
-        <div className="erp-readable-list grid w-full grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
+        <div className="erp-readable-list no-print grid w-full grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
           {kpis.map((kpi) => (
             <article key={kpi.title} className="erp-stat-card rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:text-xs">{kpi.title}</p>

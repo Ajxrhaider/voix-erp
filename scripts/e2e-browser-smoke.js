@@ -955,6 +955,75 @@ async function main() {
     await hrStaffRow.getByText('Accounting', { exact: true }).waitFor({ timeout: 15000 });
     assert.equal(await hrStaffRow.getByText('Sales', { exact: true }).count(), 0);
 
+    // Field forms A / B / D: the printable work-order sheet, a saved work plan and
+    // a daily activity return. This is the module that replaces the paper sheets,
+    // so it must work on a phone as well as on a desktop viewport.
+    const fieldLookup = new Database(databasePath, { readonly: true });
+    let fieldTicketId = '';
+    try {
+      // The dispatch step only exposes the work-order number in the UI, so the
+      // ticket the field forms should reference is read from the same database.
+      fieldTicketId = fieldLookup.prepare('SELECT id FROM tickets WHERE query_type = ?').get(fiberTicketType)?.id || '';
+    } finally {
+      fieldLookup.close();
+    }
+    assert.match(fieldTicketId, /^TKT-|^Q-|^\w+-?\d/i, `expected a synthetic ticket id, got ${fieldTicketId}`);
+
+    await primaryNavigation.getByRole('link', { name: 'Field Forms', exact: true }).click();
+    await page.getByRole('heading', { name: 'Field Forms', exact: true }).waitFor();
+    await page.getByLabel('Plan title').fill(`Synthetic plan ${workOrderId}`);
+    await page.getByLabel('Prepared by').fill('Synthetic Browser Team Lead');
+    await page.getByLabel('Line 1 ticket ID').fill(fieldTicketId);
+    await page.getByLabel('Line 1 team').fill('Synthetic Browser Fiber Team');
+    await page.getByLabel('Line 1 tools').fill('OTDR, splicing machine');
+    await page.getByLabel('Line 1 nature of job').fill(fiberWorkOrderObjective);
+    await page.getByLabel('Line 1 labour').fill('2 splicers');
+    await page.getByRole('button', { name: 'Save work plan', exact: true }).click();
+    await page.getByText(`Synthetic plan ${workOrderId}`, { exact: false }).first().waitFor({ timeout: 20000 });
+
+    // Form B is derived from a work order rather than stored again. Fulfilled work
+    // orders are excluded from the picker, so a synthetic open one is created for
+    // this assertion only.
+    const sheetWorkOrderId = 'WO-E2E-SHEET-001';
+    const sheetDb = new Database(databasePath);
+    let sheetInventoryId = '';
+    try {
+      // Reuse the item the materials flow issued, so the sheet shows a real name.
+      sheetInventoryId = sheetDb.prepare('SELECT id FROM inventory WHERE item_name = ?').get(fiberInventoryItemName)?.id || '';
+      sheetDb.prepare(`INSERT INTO work_orders (id, ticket_id, objective, location, assigned_materials, status)
+        VALUES (?, ?, ?, ?, ?, 'Assigned')`).run(
+        sheetWorkOrderId, fieldTicketId, 'Synthetic Form B sheet',
+        'Synthetic Fiber Test Lab',
+        JSON.stringify([{ itemId: sheetInventoryId, itemName: fiberInventoryItemName, qty: 5 }])
+      );
+    } finally {
+      sheetDb.close();
+    }
+    // The shell caches the work-order list at sign-in, so reload once to pick up
+    // the work order inserted above (the API is the source of truth either way).
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Field Forms', exact: true }).waitFor({ timeout: 30000 });
+    await page.getByRole('button', { name: 'Form B · Work order' }).click();
+    await page.getByLabel('Select work order').selectOption(sheetWorkOrderId);
+    // The sheet lives inside the selected card rather than its own landmark.
+    const workOrderSheet = page.locator('section[aria-label="Work order sheet"]');
+    await workOrderSheet.getByText(sheetWorkOrderId, { exact: false }).first().waitFor({ timeout: 20000 });
+    await workOrderSheet.getByText(fiberInventoryItemName, { exact: false }).first().waitFor({ timeout: 20000 });
+
+    await page.getByRole('button', { name: 'Form D · Daily activities' }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'New daily return', exact: true }).click();
+    const dailyReturn = page.getByRole('dialog', { name: /Form D/i });
+    await dailyReturn.getByLabel('Technician').selectOption(fiberTechnicianId);
+    await dailyReturn.getByLabel('Activities by ticket number').fill(fieldTicketId);
+    await dailyReturn.getByLabel('Fibre cable used').fill('37');
+    await dailyReturn.getByLabel('Time closed').fill('17:30');
+    await dailyReturn.getByLabel('Issues & challenges').fill('Synthetic browser blocker');
+    await dailyReturn.getByRole('button', { name: 'Save daily return', exact: true }).click();
+    await dailyReturn.waitFor({ state: 'hidden', timeout: 20000 });
+    await page.getByText('Synthetic browser blocker', { exact: false }).waitFor({ timeout: 20000 });
+    await page.setViewportSize({ width: 1365, height: 900 });
+
     assert.deepEqual(pageErrors, [], `Browser runtime errors: ${pageErrors.join('; ')}`);
 
     const verificationDb = new Database(databasePath, { readonly: true });
@@ -1301,6 +1370,24 @@ async function main() {
       assert.notEqual(savedHrStaff.password, hrStaffPassword);
       assert.ok(bcrypt.compareSync(hrStaffPassword, savedHrStaff.password), 'Staff password should be stored as a bcrypt hash');
 
+      const savedPlan = verificationDb.prepare(
+        'SELECT plan_date, item_count, lines_json FROM field_work_plans WHERE title = ?'
+      ).get(`Synthetic plan ${workOrderId}`);
+      assert.ok(savedPlan, 'the Form A work plan saved through the browser should persist');
+      assert.equal(savedPlan.item_count, 1);
+      assert.equal(JSON.parse(savedPlan.lines_json)[0].ticket_id, fieldTicketId);
+
+      const savedReturn = verificationDb.prepare(`
+        SELECT work_date, activities_json, materials_json, issues_challenges, approved_at
+        FROM field_daily_activities WHERE technician_id = ?
+      `).get(fiberTechnicianId);
+      assert.ok(savedReturn, 'the Form D daily return saved through the browser should persist');
+      assert.deepEqual(JSON.parse(savedReturn.activities_json), [fieldTicketId]);
+      assert.equal(JSON.parse(savedReturn.materials_json).fibre_cable_used, 37);
+      assert.equal(savedReturn.issues_challenges, 'Synthetic browser blocker');
+      // A field technician cannot sign their own return off.
+      assert.equal(savedReturn.approved_at, null);
+
       // Assert on the rows this run must have created rather than an exact total:
       // the CRM payment, the inventory auto-expense and the voucher flow all post
       // to this ledger, and pinning a grand total made the suite brittle.
@@ -1321,7 +1408,7 @@ async function main() {
 
     await context.close();
     testPassed = true;
-    console.log('Browser smoke passed: notification history navigation, synthetic CRM, legacy CSV import and location-group assignment, accounting, Customer Service resolution and audited group-outage due-date credits with CRM history verification, NOC-to-Fiber operations, Sales-to-provisioning activation, and HR staff/role management.');
+    console.log('Browser smoke passed: notification history navigation, synthetic CRM, legacy CSV import and location-group assignment, accounting, Customer Service resolution and audited group-outage due-date credits with CRM history verification, NOC-to-Fiber operations, field forms A/B/D (work plan, printable work-order sheet, daily return), Sales-to-provisioning activation, and HR staff/role management.');
   } catch (error) {
     console.error(error);
     if (apiProcess) console.error(`\n${apiProcess.label} logs:\n${apiProcess.logs}`);
