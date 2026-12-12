@@ -31,7 +31,11 @@ const STATUS_PRESENTATION = {
   },
   unreachable: {
     label: 'API unreachable',
-    detail: 'The API could not be reached. Existing page data remains available.',
+    // The old wording told the user nothing about what to do, and the status
+    // flips to this after a single dropped poll — often a laptop waking from
+    // sleep or a dev server compiling — while the request that matters is still
+    // fine. The detail now says what is actually known and what happens next.
+    detail: 'The last readiness check did not get a response. Retrying automatically; page data already loaded stays usable.',
     style: 'border-rose-200 bg-rose-50 text-rose-800',
     Icon: WifiOff
   },
@@ -68,6 +72,16 @@ export default function ServiceStatus() {
     let retryCheckAfterCurrent = false;
     let controller = null;
     let timeoutId = null;
+    /**
+     * Consecutive transport failures.
+     *
+     * A single dropped poll is not proof the API is down, but retrying without a
+     * bound is worse than a wrong badge: the retry chain re-enters `checkService`
+     * from its own `finally`, so a persistently unreachable API becomes a hot
+     * loop against a dead port. One delayed retry, then the honest answer.
+     */
+    let consecutiveFailures = 0;
+    let retryTimerId = null;
 
     const updateStatus = (state, uptimeSeconds = null) => {
       if (active) setService({ state, uptimeSeconds });
@@ -108,23 +122,55 @@ export default function ServiceStatus() {
             headers: { Accept: 'application/json' },
             signal: requestController.signal
           });
-          const payload = await response.json().catch(() => ({}));
+          let payload = {};
+          try {
+            payload = await response.json();
+          } catch {
+            // A non-JSON body is not a reason to claim the API is down: the
+            // status code below still tells us something useful.
+          }
           return { response, payload };
         })();
         const { response, payload } = await Promise.race([request, cancellation]);
         if (!active || requestController.signal.aborted) return;
 
         if (response.ok && payload.status === 'ready') {
+          consecutiveFailures = 0;
           const uptimeSeconds = Number(payload.uptimeSeconds);
           updateStatus('ready', Number.isFinite(uptimeSeconds) ? uptimeSeconds : null);
+        } else if (response.status === 503 && payload.status === 'not_ready') {
+          // The API answered and told us exactly what is wrong (usually the
+          // database). That is a degraded service, not an unreachable one.
+          updateStatus('degraded');
+        } else if (response.status >= 500 || response.status === 404) {
+          // Reached the network but not a working readiness endpoint: the route
+          // may be missing on an older deployment, or the server is erroring.
+          updateStatus('degraded');
         } else {
           updateStatus('degraded');
         }
       } catch {
         if (active && (!requestController.signal.aborted || timedOut)) {
-          updateStatus(typeof navigator !== 'undefined' && navigator.onLine === false
-            ? 'offline'
-            : 'unreachable');
+          const browserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          if (browserOffline) {
+            consecutiveFailures = 0;
+            updateStatus('offline');
+          } else {
+            consecutiveFailures += 1;
+            if (consecutiveFailures < 2) {
+              // One confirmed failure: hold at "checking" and retry once, shortly.
+              // A laptop waking from sleep, a dev server restarting or a compile
+              // mid-flight all look identical from here, and a red badge that
+              // flickers teaches people to ignore the badge.
+              updateStatus('checking');
+              retryTimerId = window.setTimeout(() => {
+                retryTimerId = null;
+                if (active) void checkService();
+              }, 1500);
+            } else {
+              updateStatus('unreachable');
+            }
+          }
         }
       } finally {
         window.clearTimeout(requestTimeoutId);
@@ -142,6 +188,7 @@ export default function ServiceStatus() {
     checkServiceRef.current = checkService;
 
     const handleOnline = () => {
+      consecutiveFailures = 0;
       updateStatus('checking');
       void checkService();
     };
@@ -167,6 +214,7 @@ export default function ServiceStatus() {
       active = false;
       checkServiceRef.current = null;
       if (timeoutId !== null) window.clearTimeout(timeoutId);
+      if (retryTimerId !== null) window.clearTimeout(retryTimerId);
       controller?.abort();
       window.clearInterval(timer);
       window.removeEventListener('online', handleOnline);

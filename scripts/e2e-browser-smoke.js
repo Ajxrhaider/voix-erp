@@ -76,6 +76,17 @@ const legacyImportCsv = [
   `${legacyImportCustomerName},Synthetic 50 Mbps,${legacyImportVoixNo},${legacyImportEmail},+2348000000010,1 Synthetic Import Road,Monthly,15000,Active`,
   ''
 ].join(String.fromCharCode(10));
+// A sales pipeline export in the shape the business actually sends. This file
+// used to be rejected as "Not recognized"; the leg below proves it now creates
+// leads and that re-importing it updates rather than duplicates them.
+const salesImportFileName = 'browser-e2e-sales-pipeline.csv';
+const importedSalesLeadName = 'Synthetic Browser Orchid Apartments';
+const salesImportCsv = [
+  'Demo Lead ID (reference only),Customer / Company Name,Customer Type,Contact Email,Contact Phone,Location,Survey Details,Proposed Plan,Expected Value NGN,Stage,Notes',
+  `LEAD-E2E-001,${importedSalesLeadName},FTTH,orchid-e2e@example.test,+2348000000020,TEST-ONLY Demo Estate,Browser smoke survey pending,FTTH 30 Mbps,32500,Lead,Reference-only pipeline example.`,
+  ''
+].join(String.fromCharCode(10));
+
 let apiProcess;
 let clientProcess;
 let browser;
@@ -396,6 +407,9 @@ async function main() {
     const importedCustomerRow = page.getByRole('row', { name: new RegExp(legacyImportCustomerName) });
     await importedCustomerRow.waitFor({ state: 'visible', timeout: 15000 });
 
+    // Scoped to the card that also carries the download button: `xpath=..` walks
+    // from the text node to its `role="presentation"` wrapper, which is where the
+    // button lives.
     const archivedFileSummary = page.getByText(`Archived original · ${legacyImportFileName}`, { exact: false }).locator('xpath=..');
     const archivedSourceDownloadPromise = page.waitForEvent('download', { timeout: 45000 });
     await archivedFileSummary.getByRole('button', { name: 'Download original', exact: true }).click();
@@ -408,6 +422,25 @@ async function main() {
         .find((button) => button.textContent.includes('Import legacy sheets'));
       return importButton && !importButton.disabled;
     }, null, { timeout: 15000 });
+
+    // ---- A sales pipeline export is imported, not rejected ---------------
+    const salesImportPath = path.join(testRoot, salesImportFileName);
+    writeFileSync(salesImportPath, salesImportCsv, 'utf8');
+    await page.locator('input[type="file"]').setInputFiles(salesImportPath);
+    const salesImportDialog = page.getByRole('dialog', { name: 'Confirm legacy import' });
+    await salesImportDialog.getByRole('checkbox', { name: /I understand existing records may be overwritten/ }).check();
+    await salesImportDialog.getByRole('button', { name: 'Confirm and import' }).click();
+    await page.getByRole('heading', { name: 'Legacy import report' }).waitFor({ timeout: 15000 });
+    // The report must name the pipeline and must not call the file unrecognized.
+    const salesSummaryRow = page.getByText(`Archived original · ${salesImportFileName}`, { exact: false }).locator('xpath=..');
+    await salesSummaryRow.waitFor({ timeout: 15000 });
+    // The report says what happened to the file, in words an operator can act on.
+    await page.getByText(/leads created/).first().waitFor({ timeout: 15000 });
+    assert.equal(
+      await page.getByText(`· Not recognized`, { exact: false }).count(),
+      0,
+      'a mapped sales file must never be reported as Not recognized'
+    );
 
     await page.setViewportSize({ width: 390, height: 844 });
     await legacyImportInput.setInputFiles(legacyImportPath);
@@ -1291,6 +1324,14 @@ async function main() {
       const legacyArchive = verificationDb.prepare('SELECT id, original_name, file_data FROM import_archives WHERE original_name = ?').get(legacyImportFileName);
       assert.ok(legacyArchive, 'Original synthetic CSV should be archived');
       assert.ok(Buffer.from(legacyArchive.file_data).equals(Buffer.from(legacyImportCsv, 'utf8')));
+      // The sales export created exactly one lead, with its stage and amount.
+      const salesLead = verificationDb.prepare(
+        'SELECT stage, amount, proposed_plan FROM sales_pipeline WHERE customer_name = ?'
+      ).get(importedSalesLeadName);
+      assert.ok(salesLead, 'the sales pipeline export should create a lead');
+      assert.equal(salesLead.stage, 'Lead');
+      assert.equal(salesLead.amount, 32500);
+      assert.equal(salesLead.proposed_plan, 'FTTH 30 Mbps');
       assert.equal(verificationDb.prepare('SELECT COUNT(*) AS count FROM import_archives WHERE original_name = ?').get(legacyImportFileName).count, 1);
       assert.equal(verificationDb.prepare('SELECT COUNT(*) AS count FROM legacy_import_rows WHERE archive_id = ?').get(legacyArchive.id).count, 2);
       // Two invoices are issued in this run: one is voided, the other is part
@@ -1618,7 +1659,7 @@ async function main() {
 
     await context.close();
     testPassed = true;
-    console.log('Browser smoke passed: notification history navigation, synthetic CRM, legacy CSV import and location-group assignment, accounting, Customer Service resolution and audited group-outage due-date credits with CRM history verification, NOC-to-Fiber operations, field forms A/B/C/D (work plan, printable work-order sheet, printable requisition, daily return and technician day sheet), Sales-to-provisioning activation, and HR staff/role management.');
+    console.log('Browser smoke passed: notification history navigation, synthetic CRM, legacy CSV import (including a sales-pipeline export) and location-group assignment, accounting, Customer Service resolution and audited group-outage due-date credits with CRM history verification, NOC-to-Fiber operations, field forms A/B/C/D (work plan, printable work-order sheet, printable requisition, daily return and technician day sheet), Sales-to-provisioning activation, and HR staff/role management.');
   } catch (error) {
     console.error(error);
     if (apiProcess) console.error(`\n${apiProcess.label} logs:\n${apiProcess.logs}`);

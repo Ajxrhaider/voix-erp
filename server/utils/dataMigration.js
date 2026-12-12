@@ -147,8 +147,19 @@ function detectKind(headers) {
   // requires a separate HR-only workflow with explicit account provisioning.
   const hasStaffIdentifier = hasAny('employee id', 'employee number', 'employee no', 'staff id', 'staff number', 'staff no');
   const hasStaffName = hasAny('employee name', 'staff name', 'full name', 'fullname', 'name');
+  // A roster marker is a staff-only column. A roster export commonly *also*
+  // carries customer columns (the accounts each technician is assigned), so the
+  // old rule — "refuse only when no customer column is present" — let a staff
+  // file through to the customer importer and created fake subscribers from
+  // employee rows. Importing staff as customers is the expensive mistake here,
+  // so an explicit staff column wins over customer columns.
+  const hasRosterMarker = hasAny(
+    'employee id', 'employee number', 'employee no', 'staff id', 'staff number', 'staff no',
+    'employee name', 'staff name', 'department', 'designation', 'job title'
+  );
   const hasExplicitCustomer = hasAny('customer id', 'customer name', 'client name', 'voix number', 'voix no', 'subscriber id');
-  if (hasStaffIdentifier && hasStaffName && !hasExplicitCustomer) return 'staff_unsupported';
+  if (hasStaffIdentifier && hasStaffName) return 'staff_unsupported';
+  if (hasRosterMarker && hasStaffName && !hasExplicitCustomer) return 'staff_unsupported';
   const hasCustomerName = hasAny('customer name', 'customer', 'enterprise name', 'client name', 'customer enterprise', 'name');
   const hasNamedCustomerField = hasAny('customer name', 'enterprise name', 'client name', 'customer enterprise');
   const hasProfileDetails = hasAny(
@@ -170,6 +181,13 @@ function detectKind(headers) {
     return 'deployments';
   }
   if (keys.has('particulars') && hasAny('total amount', 'amount') && keys.has('date')) return 'daybook';
+
+  // Sales pipeline sheets were previously unmatched and reported as "Not
+  // recognized". `stage` is the discriminator: no other import kind has it.
+  if (keys.has('stage') && hasAny('customer company name', 'customer name', 'company name', 'lead name')
+    && hasAny('proposed plan', 'expected value ngn', 'expected value', 'survey details')) {
+    return 'sales';
+  }
 
   const hasGenericProfileMarker = hasAny('mac address', 'mac', 'service type', 'service plan', 'payment schedule', 'ip address', 'static ip');
   if (hasCustomerName && hasCustomerIdentifier && (keys.has('name') || hasNamedCustomerField)) return 'customers';
@@ -275,6 +293,8 @@ function buildSheetRows(matrix, source, sheetName) {
     if (detected.kind === 'deployments' && !value(row, 'customer name', 'customer', 'name')) continue;
     if (detected.kind === 'income'
       && !value(row, 'customer name', 'customer enterprise', 'enterprise name')) continue;
+    if (detected.kind === 'sales'
+      && !value(row, 'customer company name', 'customer name', 'company name', 'lead name', 'customer')) continue;
     if (detected.kind === 'daybook'
       && !value(row, 'date', 'particulars', 'description', 'total amount', 'amount')) continue;
 
@@ -1416,7 +1436,102 @@ function importIncome(sheet) {
   return { source: sheet.source, type: 'Income day book', ledgerEntriesImported: imported, rowsSkipped: skipped, unlinkedCustomers, invoiceConflicts };
 }
 
-const importOrder = { customers: 0, income: 1, deployments: 2, queries: 3, daybook: 4, profile_history: 5, raw: 6 };
+
+/**
+ * Import a sales pipeline sheet.
+ *
+ * Runs before customer-provisioning imports (see `importOrder`) because a sales
+ * lead is often the first record a business has about a customer. The importer
+ * is deliberately narrow:
+ *
+ *  - a lead is matched on the normalised company name, so re-importing the same
+ *    export updates the existing lead instead of creating a duplicate — the
+ *    failure mode that makes a pipeline useless after two imports;
+ *  - a stage that is not one of the pipeline's own stages falls back to `Lead`
+ *    rather than being written through, because the column has a CHECK
+ *    constraint and a spreadsheet typo would otherwise abort the whole file;
+ *  - a lead never creates a deployment. Turning a lead into an installation is
+ *    a deliberate act in the Sales screen, not a side effect of an import.
+ */
+function importSales(sheet) {
+  const stages = ['Lead', 'Qualification', 'Proposal', 'Negotiation', 'Closing/Won', 'Lost'];
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+  let unknownStages = 0;
+  const findExisting = db.prepare('SELECT id FROM sales_pipeline WHERE lower(trim(customer_name)) = ?');
+  const insert = db.prepare(`
+    INSERT INTO sales_pipeline (
+      id, customer_name, customer_type, contact_email, contact_phone, location,
+      survey_details, proposed_plan, amount, stage, sales_rep_id
+    ) VALUES (@id, @customer_name, @customer_type, @contact_email, @contact_phone, @location,
+      @survey_details, @proposed_plan, @amount, @stage, NULL)
+  `);
+  const update = db.prepare(`
+    UPDATE sales_pipeline SET
+      customer_type = @customer_type, contact_email = @contact_email, contact_phone = @contact_phone,
+      location = @location, survey_details = @survey_details, proposed_plan = @proposed_plan,
+      amount = @amount, stage = @stage
+    WHERE id = @id
+  `);
+
+  const run = db.transaction(() => {
+    for (const row of sheet.rows) {
+      const customerName = cleanText(value(
+        row, 'customer company name', 'customer name', 'company name', 'lead name', 'customer'
+      ));
+      if (!customerName) {
+        skipped += 1;
+        continue;
+      }
+      const rawStage = cleanText(value(row, 'stage', 'pipeline stage', 'status'));
+      // Title-case so "closing/won" from a spreadsheet matches the pipeline's
+      // own vocabulary exactly.
+      const normalisedStage = stages.find((stage) => stage.toLowerCase() === rawStage.toLowerCase());
+      if (rawStage && !normalisedStage) unknownStages += 1;
+      const amount = parseAmount(value(row, 'expected value ngn', 'expected value', 'amount', 'value')) ?? 0;
+      const record = {
+        customer_name: customerName,
+        customer_type: inferCustomerType(value(row, 'customer type', 'type', 'segment'), ''),
+        contact_email: cleanText(value(row, 'contact email', 'email address', 'email')) || null,
+        contact_phone: cleanText(value(row, 'contact phone', 'phone number', 'phone')) || null,
+        location: cleanText(value(row, 'location', 'address', 'area')) || 'Location not provided',
+        survey_details: cleanText(value(row, 'survey details', 'survey notes', 'notes'))
+          || 'Imported from a spreadsheet; survey details not recorded.',
+        proposed_plan: cleanText(value(row, 'proposed plan', 'plan', 'package')) || 'Plan not specified',
+        amount,
+        stage: normalisedStage || 'Lead'
+      };
+      const existing = findExisting.get(normaliseNameForKey(record.customer_name));
+      if (existing) {
+        update.run({ ...record, id: existing.id });
+        updated += 1;
+      } else {
+        insert.run({ ...record, id: generateId('sale', 'SALE') });
+        created += 1;
+      }
+    }
+  });
+  run();
+  return {
+    source: sheet.source,
+    type: 'Sales pipeline',
+    salesCreated: created,
+    salesUpdated: updated,
+    rowsSkipped: skipped,
+    unknownStages
+  };
+}
+
+/** Lower-cased, whitespace-collapsed key used to match an existing lead. */
+function normaliseNameForKey(value) {
+  return cleanText(value).toLowerCase().replace(/\s+/g, ' ');
+}
+
+// `sales` runs first: a lead is the earliest record of a prospective customer,
+// and importing it first keeps the pipeline complete even when the same file
+// also carries provisioning rows.
+const importOrder = { sales: 0, customers: 1, income: 2, deployments: 3, queries: 4, daybook: 5, profile_history: 6, raw: 7 };
 
 function archiveUploadedFile(file) {
   const buffer = Buffer.isBuffer(file.buffer) ? file.buffer : Buffer.from(file.buffer || '');
@@ -1567,7 +1682,25 @@ export function importLegacyFiles(files) {
         message: 'This staff roster was archived but not imported. Employee accounts are not supported by the CRM importer; use the HR staff importer or create staff individually.' });
     }
     if (!sheets.some((sheet) => sheet.kind !== 'raw')) {
-      summaries.push({ source: originalName, type: 'Not recognized', rowsSkipped: 0, message: 'The file is retained unchanged; none of its sheets matched a mapped ERP record type.' });
+      // "Not recognized" is a dead end unless it says what was seen and what to
+      // do next. The column list comes from the archive row index, never from
+      // the mapped rows, so this reports the file as delivered rather than as
+      // interpreted.
+      const observedHeaders = [...new Set(
+        sheets.flatMap((sheet) => (sheet.archiveRows || []).slice(0, 30)).flatMap((row) => (row.cells || []))
+          .map((cell) => cleanText(cell))
+          .filter(Boolean)
+          .slice(0, 25)
+      )];
+      summaries.push({
+        source: originalName,
+        type: 'Not recognized',
+        rowsSkipped: 0,
+        observedHeaders,
+        message: 'The file is archived and its rows are searchable, but no sheet matched a record type the importer can create. '
+          + 'Recognised files are customer profiles, income day books, deployments, customer queries, expense day books and sales pipeline exports. '
+          + 'Rename a column so it matches one of those exports, or create the records manually.'
+      });
     }
     parsedSheets.push(...sheets);
   }
@@ -1594,7 +1727,8 @@ export function importLegacyFiles(files) {
   sheetsToImport.sort((a, b) => (importOrder[a.kind] ?? 99) - (importOrder[b.kind] ?? 99));
   for (const sheet of sheetsToImport) {
     try {
-      if (sheet.kind === 'customers') summaries.push(importCustomers(sheet));
+      if (sheet.kind === 'sales') summaries.push(importSales(sheet));
+      else if (sheet.kind === 'customers') summaries.push(importCustomers(sheet));
       else if (sheet.kind === 'income') summaries.push(importIncome(sheet));
       else if (sheet.kind === 'deployments') summaries.push(importDeployments(sheet));
       else if (sheet.kind === 'queries') summaries.push(importQueries(sheet));
