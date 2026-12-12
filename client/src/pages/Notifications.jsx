@@ -7,7 +7,7 @@
  * describes how the client, server and shared modules fit together.
  */
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Bell, CheckCheck, LoaderCircle, RefreshCw, Search, X } from 'lucide-react';
+import { AlarmClock, Bell, CheckCheck, LoaderCircle, RefreshCw, Search, X } from 'lucide-react';
 import { AppContext } from '../context/AppContext.jsx';
 import ModuleLayout from '../components/layout/ModuleLayout.jsx';
 
@@ -302,8 +302,23 @@ export default function Notifications() {
               <article key={entry.id} className={`rounded-xl border bg-white p-4 shadow-sm transition-colors sm:p-5 ${unread ? 'border-voix-200' : 'border-slate-200'}`}>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="flex min-w-0 items-start gap-3">
-                    <span aria-hidden="true" className={`mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${entry.type === 'Payment Due' ? 'bg-amber-50 text-amber-700' : 'bg-voix-50 text-voix-700'}`}>
-                      <Bell aria-hidden="true" className="h-4 w-4" />
+                    <span
+                      aria-hidden="true"
+                      className={`mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                        // Colour by urgency, not by source: a service-level breach
+                        // is the one alert that means a customer is waiting now.
+                        entry.type === 'SLA' && /^SLA breached/i.test(entry.title || '')
+                          ? 'bg-rose-50 text-rose-700'
+                          : entry.type === 'SLA'
+                            ? 'bg-amber-50 text-amber-700'
+                            : entry.type === 'Payment Due'
+                              ? 'bg-amber-50 text-amber-700'
+                              : 'bg-voix-50 text-voix-700'
+                      }`}
+                    >
+                      {entry.type === 'SLA'
+                        ? <AlarmClock aria-hidden="true" className="h-4 w-4" />
+                        : <Bell aria-hidden="true" className="h-4 w-4" />}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">

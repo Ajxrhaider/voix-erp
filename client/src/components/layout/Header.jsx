@@ -403,7 +403,15 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
                     className="block w-full px-4 py-3.5 text-left transition hover:bg-slate-50 focus-visible:bg-slate-50"
                   >
                     <span className="flex items-start gap-3">
-                      <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.type === 'Payment Due' ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                      <span
+                        className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                          notification.type === 'SLA' && /^SLA breached/i.test(notification.title || '')
+                            ? 'bg-rose-500'
+                            : notification.type === 'SLA' || notification.type === 'Payment Due'
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-500'
+                        }`}
+                      />
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-bold text-slate-900">{notification.title}</span>
                         <span className="mt-1 block text-xs leading-relaxed text-slate-600">{notification.message}</span>

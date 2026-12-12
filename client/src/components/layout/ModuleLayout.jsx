@@ -9,7 +9,17 @@
 import React from 'react';
 import CsvExportButton from '../CsvExportButton.jsx';
 
-export default function ModuleLayout({ title, badgeText, subtitle, icon, headerActions, csvExport, tabs, activeTab, onTabChange, kpis, filterBar, children }) {
+/**
+ * Page chrome shared by every module.
+ *
+ * `compactKpis` asks for a two-up KPI grid on phones. Modules whose figures are
+ * short (counters, percentages, durations) should set it; modules that print
+ * long currency values keep one card per row so nothing has to shrink or clip.
+ */
+export default function ModuleLayout({
+  title, badgeText, subtitle, icon, headerActions, csvExport, tabs, activeTab,
+  onTabChange, kpis, filterBar, compactKpis = false, children
+}) {
   return (
     <div className="mx-auto w-full max-w-7xl space-y-4 pb-10 sm:space-y-6">
       <header className="module-hero no-print flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 md:flex-row md:items-center">
@@ -63,7 +73,7 @@ export default function ModuleLayout({ title, badgeText, subtitle, icon, headerA
       )}
 
       {kpis && kpis.length > 0 && (
-        <div className="erp-readable-list no-print grid w-full grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
+        <div className={`erp-readable-list no-print grid w-full gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4 ${compactKpis ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {kpis.map((kpi) => (
             <article key={kpi.title} className="erp-stat-card rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:text-xs">{kpi.title}</p>

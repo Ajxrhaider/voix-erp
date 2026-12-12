@@ -42,6 +42,7 @@ import testDataResetRoutes from './routes/testDataReset.js';
 import developerChangelogRoutes from './routes/developerChangelog.js';
 import workspaceRoutes from './routes/workspaces.js';
 import searchRoutes from './routes/search.js';
+import serviceLevelRoutes from './routes/serviceLevels.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -113,6 +114,8 @@ app.use('/api/fiber-kpi', fiberKpiRoutes);
 // Forms A / B / D from the field-operations reference set: work plans, printable
 // work-order sheets and the daily activity return.
 app.use('/api/field-ops', fieldOpsRoutes);
+// Service-level clock: due times, breach reporting and compliance rates.
+app.use('/api/sla', serviceLevelRoutes);
 app.use('/api/inventory', inventoryRoutes);
 app.use('/api/accounting', accountingRoutes);
 app.use('/api/webhooks/payments', paymentWebhookRoutes);

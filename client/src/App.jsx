@@ -32,6 +32,7 @@ const Inventory = lazy(() => import('./pages/Inventory.jsx'));
 const Requisitions = lazy(() => import('./pages/Requisitions.jsx'));
 const Accounting = lazy(() => import('./pages/Accounting.jsx'));
 const HR = lazy(() => import('./pages/HR.jsx'));
+const ServiceLevels = lazy(() => import('./pages/ServiceLevels.jsx'));
 const Management = lazy(() => import('./pages/Management.jsx'));
 const Admin = lazy(() => import('./pages/Admin.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
@@ -88,6 +89,7 @@ export default function App() {
                   <Route path="inventory" element={<RoleProtectedRoute modulePath="/inventory"><Inventory /></RoleProtectedRoute>} />
                   <Route path="requisitions" element={<RoleProtectedRoute modulePath="/requisitions"><Requisitions /></RoleProtectedRoute>} />
                   <Route path="accounting" element={<RoleProtectedRoute modulePath="/accounting"><Accounting /></RoleProtectedRoute>} />
+                  <Route path="sla" element={<RoleProtectedRoute modulePath="/sla"><ServiceLevels /></RoleProtectedRoute>} />
                   <Route path="hr" element={<RoleProtectedRoute modulePath="/hr"><HR /></RoleProtectedRoute>} />
                   <Route path="management" element={<RoleProtectedRoute modulePath="/management"><Management /></RoleProtectedRoute>} />
                   <Route path="admin" element={<RoleProtectedRoute modulePath="/admin"><Admin /></RoleProtectedRoute>} />

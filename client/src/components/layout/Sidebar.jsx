@@ -22,7 +22,8 @@ import {
   Wrench,
   X,
   ClipboardList,
-  Gauge
+  Gauge,
+  Timer
 } from 'lucide-react';
 import { AppContext } from '../../context/AppContext';
 import { MODULE_NAV_ITEMS, hasModuleAccess } from '../../utils/moduleAccess.js';
@@ -42,6 +43,7 @@ const NAV_ICONS = {
   '/inventory': PackageSearch,
   '/requisitions': FileSignature,
   '/accounting': BarChart3,
+  '/sla': Timer,
   '/hr': Users,
   '/management': BarChart3,
   '/admin': Server

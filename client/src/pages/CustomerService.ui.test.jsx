@@ -143,6 +143,21 @@ describe('Customer Care report archive access', () => {
     expect(screen.getByText('No archived report matches this search and date range.')).toBeTruthy();
   });
 
+  it('prints the SLA clock on each query card so the due time is visible in the board', () => {
+    const breached = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
+    const fresh = new Date().toISOString().slice(0, 10);
+    renderCustomerService(['Customer Service'], [
+      { id: 'TKT-CARD-OLD', external_ref: 'VNQ-11', customer_name: 'Card Old Customer', title: 'Fibre down', status: 'Open', description: 'No service', priority: 'Critical', date_received: breached, is_full_outage: 0, downtime_record_count: 0, downtime_credit_applied_count: 0 },
+      { id: 'TKT-CARD-NEW', external_ref: 'VNQ-12', customer_name: 'Card New Customer', title: 'Question', status: 'Open', description: 'Billing question', priority: 'Low', date_received: fresh, is_full_outage: 0, downtime_record_count: 0, downtime_credit_applied_count: 0 }
+    ], []);
+
+    // The old critical ticket advertises the breach; the fresh low one shows time left.
+    expect(screen.getByText(/SLA breached/)).toBeTruthy();
+    expect(screen.getByText(/SLA on track/)).toBeTruthy();
+    expect(screen.getAllByText(/left$/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/\(Critical · 4 hours\)/).length).toBeGreaterThan(0);
+  });
+
   it('triages queries with quick filters for SLA risk, unassigned work and outages', () => {
     const stale = new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10);
     const tickets = [

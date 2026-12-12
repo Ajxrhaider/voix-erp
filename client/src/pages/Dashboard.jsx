@@ -19,6 +19,7 @@ import {
 import { Link } from 'react-router-dom';
 import { AppContext } from '../context/AppContext';
 import RoleWorkspaceBar from '../components/RoleWorkspaceBar.jsx';
+import AttentionPanel from '../components/ServiceLevels/AttentionPanel.jsx';
 import { MODULE_NAV_ITEMS, hasModuleAccess } from '../utils/moduleAccess.js';
 
 const isActiveTicket = (ticket) => !['closed', 'resolved', 'converted to work order'].includes(String(ticket.status || '').trim().toLowerCase());
@@ -106,6 +107,9 @@ export default function Dashboard() {
   };
 
   const isExecutive = hasRole(['GM', 'Management', 'HR', 'Accounting', 'Sales']);
+  // Only roles that can open the Service Levels report get its headline strip;
+  // showing a warning about a page somebody cannot open would be a dead end.
+  const canSeeSla = hasModuleAccess(user?.roles, '/sla');
   const canOpen = (path) => hasModuleAccess(user?.roles, path);
   const currentDate = new Date().toLocaleDateString('en-NG', {
     weekday: 'long',
@@ -156,6 +160,8 @@ export default function Dashboard() {
       </section>
 
       <RoleWorkspaceBar />
+
+      {canSeeSla && <AttentionPanel tickets={tickets || []} />}
 
       {isExecutive && (
         <section aria-labelledby="executive-snapshot-title" className="space-y-3">

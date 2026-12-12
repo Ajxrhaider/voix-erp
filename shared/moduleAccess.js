@@ -29,6 +29,11 @@ export const MODULE_ACCESS_ROLES = {
     'Customer Service', 'Sales', 'Inventory', 'Dev', 'Admin'
   ],
   '/accounting': ['Accounting', 'Admin', 'Management', 'GM', 'Dev'],
+  // Service-level clock: the same people who can read the query board, plus HR
+  // and management, who report on it.
+  '/sla': [
+    'Customer Service', 'NOC', 'HOD NOC', 'HOD Fiber', 'Management', 'GM', 'HR', 'Dev'
+  ],
   '/hr': ['HR', 'Management', 'GM', 'Dev'],
   '/management': ['Management', 'GM', 'Dev'],
   '/admin': ['Admin', 'Dev', 'Management', 'GM'],
@@ -53,6 +58,7 @@ export const MODULE_NAV_ITEMS = [
   { name: 'Inventory', path: '/inventory' },
   { name: 'Requisitions', path: '/requisitions' },
   { name: 'Accounting', path: '/accounting' },
+  { name: 'Service Levels', path: '/sla' },
   { name: 'HR Directory', path: '/hr' },
   { name: 'Management', path: '/management' },
   { name: 'IT Admin', path: '/admin' }

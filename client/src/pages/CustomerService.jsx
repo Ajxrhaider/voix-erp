@@ -19,6 +19,7 @@ import { addMonthsClamped, getBusinessIsoDate } from '../utils/billingDates.js';
 import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, toLocalDateTimeValue } from '../utils/downtime.js';
 import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard, History, Search, X } from 'lucide-react';
 import { parseJsonObject, parseJsonObjectArray } from '../../../shared/safeJson.js';
+import { evaluateTicketSla, formatSlaDuration } from '../../../shared/sla.js';
 
 const CC_REPORT_ACCESS_ROLES = ['Customer Service', 'Management', 'GM', 'Dev'];
 
@@ -26,27 +27,6 @@ function reportText(value, fallback = 'N/A') {
   if (typeof value === 'string' && value.trim()) return value;
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   return fallback;
-}
-
-/**
- * "SLA at risk" triage flag for the query board: an open, non-resolved ticket
- * that is either already overdue by its due date or has sat for two business
- * days without a response, matching the two-day first-response expectation in
- * the manual query log the field teams keep in the spreadsheet.
- */
-const SLA_FIRST_RESPONSE_HOURS = 48;
-
-function isSlaAtRisk(ticket, todayIsoDate) {
-  const status = String(ticket?.status || '').trim().toLowerCase();
-  if (['resolved', 'closed'].includes(status)) return false;
-  const dueDate = String(ticket?.due_date || '').slice(0, 10);
-  if (dueDate && todayIsoDate && dueDate < todayIsoDate) return true;
-  const received = String(ticket?.date_received || ticket?.created_at || '').slice(0, 10);
-  if (!received || !todayIsoDate) return false;
-  const receivedTime = Date.parse(`${received}T00:00:00Z`);
-  const todayTime = Date.parse(`${todayIsoDate}T00:00:00Z`);
-  if (!Number.isFinite(receivedTime) || !Number.isFinite(todayTime)) return false;
-  return (todayTime - receivedTime) / 3_600_000 >= SLA_FIRST_RESPONSE_HOURS;
 }
 
 function reportNumber(value) {
@@ -94,9 +74,24 @@ export default function CustomerService() {
     ? getElapsedDowntimeSeconds(closingTicket.outage_start_at, closingTicket.outage_restored_at)
     : null;
   // Triage dates are computed once per render so the memo lists stay stable.
-  const todayIsoDate = getBusinessIsoDate();
   const visibleQueryTickets = useMemo(() => tickets.filter((ticket) => ticket.status !== 'Closed'
     || (ticket.is_full_outage && Number(ticket.downtime_credit_applied_count || 0) < Number(ticket.downtime_record_count || 0))), [tickets]);
+  // The SLA clock is evaluated once per render pass (not per card) so a list of a
+  // hundred queries does not run the business-hour walk a hundred times inside
+  // its own map. Keys are ticket ids, which are unique.
+  //
+  // "At risk" here means the same thing the Service Levels page shows: inside
+  // the business-hour window but already late, or 75% of it used (which also
+  // covers a ticket that has blown its first-response target). Keeping one
+  // definition stops the board and the report from disagreeing.
+  const slaByTicket = useMemo(() => {
+    const now = Date.now();
+    return new Map(visibleQueryTickets.map((ticket) => [ticket.id, evaluateTicketSla(ticket, { now })]));
+  }, [visibleQueryTickets]);
+  const isTicketSlaAtRisk = (ticket) => {
+    const sla = slaByTicket.get(ticket.id);
+    return Boolean(sla) && (sla.state === 'breached' || sla.state === 'at_risk' || sla.response_state === 'breached');
+  };
   const queryTicketStatuses = useMemo(() => [...new Set(visibleQueryTickets.map((ticket) => String(ticket.status || '').trim()).filter(Boolean))].sort(), [visibleQueryTickets]);
   const filteredQueryTickets = useMemo(() => {
     const query = ticketSearchQuery.trim().toLocaleLowerCase();
@@ -104,14 +99,14 @@ export default function CustomerService() {
       const normalizedStatus = String(ticket.status || '').trim().toLowerCase();
       const matchesStatus = ticketStatusFilter === 'all' || normalizedStatus === ticketStatusFilter.slice('status:'.length);
       const matchesQuick = ticketQuickFilter === 'all'
-        || (ticketQuickFilter === 'sla' && isSlaAtRisk(ticket, todayIsoDate))
+        || (ticketQuickFilter === 'sla' && isTicketSlaAtRisk(ticket))
         || (ticketQuickFilter === 'unassigned' && !String(ticket.assigned_to || '').trim())
         || (ticketQuickFilter === 'outage' && Boolean(ticket.is_full_outage));
       const matchesSearch = !query || [ticket.id, ticket.external_ref, ticket.customer_name, ticket.query_type, ticket.category, ticket.location, ticket.description, ticket.assigned_to, ticket.priority]
         .some((value) => String(value || '').toLocaleLowerCase().includes(query));
       return matchesStatus && matchesQuick && matchesSearch;
     });
-  }, [ticketQuickFilter, ticketSearchQuery, ticketStatusFilter, todayIsoDate, visibleQueryTickets]);
+  }, [slaByTicket, ticketQuickFilter, ticketSearchQuery, ticketStatusFilter, visibleQueryTickets]);
   // Counts drive the chip labels; they ignore the status/search filters so a
   // chip always advertises how much work exists, not how much is left.
   const openQueryCount = useMemo(
@@ -119,8 +114,10 @@ export default function CustomerService() {
     [visibleQueryTickets]
   );
   const slaAtRiskCount = useMemo(
-    () => visibleQueryTickets.filter((ticket) => isSlaAtRisk(ticket, todayIsoDate)).length,
-    [todayIsoDate, visibleQueryTickets]
+    () => visibleQueryTickets.filter((ticket) => isTicketSlaAtRisk(ticket)).length,
+    // Re-derived whenever the clock map changes, which it does when a ticket is
+    // added, edited or refreshed from the server.
+    [slaByTicket, visibleQueryTickets]
   );
   const unassignedQueryCount = useMemo(
     () => visibleQueryTickets.filter((ticket) => !String(ticket.assigned_to || '').trim()).length,
@@ -579,6 +576,29 @@ export default function CustomerService() {
                   <p className="font-mono text-[11px] sm:text-xs font-bold text-slate-600">{t.external_ref || t.id} • {t.query_type || t.category}</p>
                   <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${t.status === 'Resolved' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{t.status}</span>
                 </div>
+                {(() => {
+                  // A one-glance SLA chip: the clock the manager will ask about,
+                  // printed on the card where the decision is actually made.
+                  const sla = slaByTicket.get(t.id);
+                  if (!sla) return null;
+                  const tone = sla.state === 'breached'
+                    ? 'border-rose-200 bg-rose-50 text-rose-900'
+                    : sla.state === 'at_risk'
+                      ? 'border-amber-200 bg-amber-50 text-amber-900'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-900';
+                  return (
+                    <p className={`mb-2 inline-flex flex-wrap items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold ${tone}`}>
+                      <span className="uppercase tracking-wide">SLA {sla.state.replace('_', ' ')}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold">
+                        {sla.remaining_minutes < 0
+                          ? `${formatSlaDuration(Math.abs(sla.remaining_minutes))} over`
+                          : `${formatSlaDuration(sla.remaining_minutes)} left`}
+                      </span>
+                      <span className="font-medium">({sla.priority} · {sla.policy.label})</span>
+                    </p>
+                  );
+                })()}
                 <h3 className="font-bold text-slate-900 text-lg mb-1 leading-tight">{t.customer_name}</h3>
                 <p className="text-sm text-slate-700">{t.description}</p>
                 <div className="text-[11px] sm:text-xs text-slate-600 mt-3 bg-slate-50 p-2 rounded-lg border border-slate-100 flex flex-wrap gap-x-4 gap-y-1">
