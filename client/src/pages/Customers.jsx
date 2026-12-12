@@ -123,6 +123,40 @@ export default function Customers() {
   const [message, setMessage] = useState(null);
   const [formError, setFormError] = useState('');
   const [importSummary, setImportSummary] = useState(null);
+  // Generated staff passwords are shown once, so the report offers a copy action
+  // rather than expecting an operator to retype twelve random characters.
+  const [copiedCredentials, setCopiedCredentials] = useState('');
+
+  /**
+   * Copy generated staff credentials to the clipboard as `username,password,roles`
+   * — the shape that pastes cleanly into a hand-over sheet.
+   *
+   * Falls back to a hidden textarea because `navigator.clipboard` is unavailable
+   * on plain-HTTP origins (an office LAN address, which is exactly where an
+   * administrator imports a roster) and inside some kiosk browsers.
+   */
+  const copyStaffCredentials = useCallback(async (accounts, source) => {
+    const text = (accounts || []).map((account) => `${account.username},${account.password},${(account.roles || []).join(';')}`).join('\n');
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const holder = document.createElement('textarea');
+        holder.value = text;
+        holder.setAttribute('readonly', '');
+        holder.style.position = 'fixed';
+        holder.style.opacity = '0';
+        document.body.appendChild(holder);
+        holder.select();
+        document.execCommand('copy');
+        document.body.removeChild(holder);
+      }
+      setCopiedCredentials(source);
+      setMessage({ type: 'success', text: 'Copied the generated passwords. Paste them somewhere safe now — they cannot be shown again.' });
+    } catch {
+      setMessage({ type: 'error', text: 'Copying was blocked by the browser. Select the list and copy it manually.' });
+    }
+  }, []);
   const [paymentReminderDays, setPaymentReminderDays] = useState(7);
 
   // Keep keyboard users within the confirmation and return them to the import
@@ -677,7 +711,72 @@ export default function Customers() {
             {importSummary.summaries?.map((summary, index) => (
               <div key={`${summary.source}-${index}`} className="rounded-lg border border-blue-100 bg-white/80 px-3 py-2">
                 <p className="font-semibold">{summary.source} <span className="font-normal text-blue-700">· {summary.type}</span></p>
-                {summary.message && <p className="mt-0.5 text-xs text-rose-700">{summary.message}</p>}
+                {summary.type === 'Staff accounts' && (
+                  <div className="mt-2 space-y-2 text-xs">
+                    {summary.newAccounts?.length > 0 && (
+                      <div className="rounded-md border border-amber-300 bg-amber-50 p-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-semibold text-amber-950">
+                            Temporary passwords — shown once, not stored anywhere. Hand them over securely.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => copyStaffCredentials(summary.newAccounts, summary.source)}
+                            className="rounded border border-amber-400 bg-white px-2 py-1 font-semibold text-amber-900 hover:bg-amber-100"
+                          >
+                            {copiedCredentials === summary.source ? 'Copied' : 'Copy all'}
+                          </button>
+                        </div>
+                        {/* Stacked on a phone, inline on a desktop. `break-all` is
+                            confined to the two machine-readable tokens so a role
+                            name never splits mid-word, which is what made an
+                            earlier version read "Cust omer Service". */}
+                        <ul className="mt-1.5 space-y-1.5 text-amber-950">
+                          {summary.newAccounts.map((account) => (
+                            <li key={account.username} className="flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-2">
+                              <span className="font-mono break-all">{account.username}</span>
+                              <span className="font-mono break-all font-semibold">{account.password}</span>
+                              <span className="break-words text-amber-800">{account.roles?.join(', ')}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {summary.rejectedRows?.length > 0 && (
+                      <div className="rounded-md border border-rose-200 bg-rose-50 p-2 text-rose-900">
+                        <p className="font-semibold">Rows not imported</p>
+                        <ul className="mt-1 space-y-0.5">
+                          {summary.rejectedRows.map((entry) => (
+                            <li key={`${summary.source}-${entry.row}`}>Row {entry.row}: {entry.reason}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {summary.demotedPrivileges?.length > 0 && (
+                      <p className="text-blue-800">
+                        Privileged roles were not granted from the file — an upload is not an authorisation. Grant them deliberately in HR:
+                        {' '}{summary.demotedPrivileges.map((entry) => `${entry.name} (${entry.roles.join(', ')})`).join('; ')}
+                      </p>
+                    )}
+                    {summary.unmappedRoles?.length > 0 && (
+                      <p className="text-blue-800">
+                        Unrecognised role text, imported with an operational role: {summary.unmappedRoles.map((entry) => `${entry.name} (${entry.roles.join(', ')})`).join('; ')}
+                      </p>
+                    )}
+                    {summary.inactiveAccounts?.length > 0 && (
+                      <p className="text-blue-800">Imported as inactive: {summary.inactiveAccounts.join(', ')}</p>
+                    )}
+                  </div>
+                )}
+                {summary.message && (
+                  <p className={`mt-0.5 text-xs ${
+                    summary.type === 'Staff accounts' && (summary.staffCreated || summary.staffUpdated)
+                      ? 'text-blue-800'
+                      : 'text-rose-700'
+                  }`}>
+                    {summary.message}
+                  </p>
+                )}
                 <p className="mt-1 text-xs text-blue-800">
                   {summary.customersCreated !== undefined && `${summary.customersCreated} created · ${summary.customersUpdated || 0} merged`}
                   {summary.customersGrouped !== undefined && ` · ${summary.customersGrouped} assigned to a network location group`}
@@ -695,11 +794,10 @@ export default function Customers() {
                   {summary.queriesCreated !== undefined && `${summary.queriesCreated} queries created · ${summary.queriesUpdated || 0} updated`}
                   {summary.deploymentsCreated !== undefined && `${summary.deploymentsCreated} deployments created · ${summary.deploymentsUpdated || 0} updated`}
                   {summary.salesCreated !== undefined && `${summary.salesCreated} leads created · ${summary.salesUpdated || 0} updated`}
+                  {summary.staffCreated !== undefined && `${summary.staffCreated} accounts created · ${summary.staffUpdated || 0} updated`}
                   {summary.unknownStages > 0 && ` · ${summary.unknownStages} rows had an unknown stage and were imported as Lead`}
                   {summary.ledgerEntriesImported !== undefined && `${summary.ledgerEntriesImported} ledger rows imported`}
-                  {summary.rowsSkipped > 0 && summary.type === 'Staff import unavailable'
-                    ? ` · ${summary.rowsSkipped} staff rows left untouched`
-                    : summary.rowsSkipped > 0 && ` · ${summary.rowsSkipped} empty, invalid, or ambiguous rows skipped`}
+                  {summary.rowsSkipped > 0 && ` · ${summary.rowsSkipped} ${summary.rejectedRows ? 'row(s) refused, see below' : 'empty, invalid, or ambiguous rows skipped'}`}
                 </p>
                 {summary.type === 'Not recognized' && summary.observedHeaders?.length > 0 && (
                   <p className="mt-2 break-words text-xs text-rose-800">
@@ -718,7 +816,7 @@ export default function Customers() {
               </div>
             ))}
           </div>
-          <p className="mt-3 text-xs text-blue-800">Successfully archived XLSX, XLS, CSV and HTML uploads are retained unchanged; the report notes any indexing errors. Employee lists do not create staff accounts here; use the HR staff importer. Mapped imports include the customer profile workbook’s individual payments and support logs, client and enterprise lists, query logs, deployments, day books, sales pipeline exports and the HTML income records. Unmapped cells remain in the downloadable original.</p>
+          <p className="mt-3 text-xs text-blue-800">Successfully archived XLSX, XLS, CSV and HTML uploads are retained unchanged; the report notes any indexing errors. Staff rosters become real accounts with generated passwords shown once — privileged roles such as Management or Admin are never granted from a file. Mapped imports include the customer profile workbook’s individual payments and support logs, client and enterprise lists, query logs, deployments, day books, sales pipeline exports, staff rosters and the HTML income records. Unmapped cells remain in the downloadable original.</p>
         </section>
       )}
 

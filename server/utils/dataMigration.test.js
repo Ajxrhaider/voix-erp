@@ -131,34 +131,82 @@ function legacyFiles({
   ];
 }
 
-test('staff rosters are not mistaken for customer profiles or provisioned as accounts', () => {
+test('a staff roster creates real accounts, never customer profiles', async () => {
+  // This used to assert that rosters were refused outright. Refusing a staff
+  // list with "not supported" was the least useful thing the importer did:
+  // an employee list is exactly what an ERP is for.
   const file = csvFile('synthetic-roster.csv', [
     ['Employee ID', 'Name', 'Email', 'Service Plan'],
-    ['EMP-SYNTH-EXAMPLE', 'Synthetic Staff Example', 'staff@example.test', 'Network']
+    ['EMP-SYNTH-EXAMPLE', 'Synthetic Staff Example', 'synthetic-staff-example@example.test', 'Network']
   ]);
-  assert.equal(readMigrationFile(file)[0].kind, 'staff_unsupported');
-  const result = importLegacyFiles([file]);
-  assert.ok(result.summaries.some((summary) => summary.type === 'Staff import unavailable' && /not imported/.test(summary.message)));
+  assert.equal(readMigrationFile(file)[0].kind, 'staff');
+  const result = await importLegacyFiles([file]);
+  const staff = result.summaries.find((summary) => summary.type === 'Staff accounts');
+  assert.ok(staff, 'the roster reports as staff accounts');
+  assert.equal(staff.staffCreated, 1);
+  assert.equal(staff.rejectedRows, undefined);
+  // The account exists, carries a generated password exactly once, and granted
+  // no privileged role from the file.
+  const created = staff.newAccounts[0];
+  assert.equal(created.fullname, 'Synthetic Staff Example');
+  assert.match(created.password, /^[A-HJ-NP-Z2-9]{12}$/);
+  assert.ok(!['GM', 'Management', 'Dev', 'Admin'].some((role) => created.roles.includes(role)));
+  const stored = db.prepare("SELECT * FROM users WHERE lower(username) = 'synthetic-staff-example'").get();
+  assert.ok(stored, 'the account was written');
+  assert.ok(!JSON.stringify(stored).includes(created.password), 'the password is never stored in clear text');
+  // And it did not become a subscriber.
   assert.equal(db.prepare("SELECT count(*) AS n FROM customers WHERE name = 'Synthetic Staff Example'").get().n, 0);
-  assert.equal(db.prepare("SELECT count(*) AS n FROM users WHERE id = 'EMP-SYNTH-EXAMPLE'").get().n, 0);
 });
 
-test('a staff roster that also carries customer columns is still refused, not imported as customers', () => {
+test('re-importing a roster updates people instead of duplicating them', async () => {
+  const roster = (department, role) => csvFile('synthetic-roster-update.csv', [
+    ['Employee ID', 'Full Name', 'Username', 'Email', 'Department', 'Role'],
+    ['EMP-SYNTH-7001', 'Synthetic Roster Person', 'synthetic-roster-person', 'synthetic-roster-person@example.test', department, role]
+  ]);
+  const first = await importLegacyFiles([roster('Fiber Operations', 'Fiber')]);
+  assert.equal(first.summaries.find((s) => s.type === 'Staff accounts').staffCreated, 1);
+
+  const second = await importLegacyFiles([roster('Customer Care', 'Customer Service')]);
+  const staff = second.summaries.find((s) => s.type === 'Staff accounts');
+  assert.equal(staff.staffCreated, 0, 'no duplicate account is created');
+  assert.equal(staff.staffUpdated, 1);
+  // One human, one row.
+  const count = db.prepare("SELECT count(*) AS n FROM users WHERE lower(username) = 'synthetic-roster-person'").get().n;
+  assert.equal(count, 1);
+  const stored = db.prepare("SELECT department, roles FROM users WHERE lower(username) = 'synthetic-roster-person'").get();
+  assert.equal(stored.department, 'Customer Care');
+  assert.deepEqual(JSON.parse(stored.roles), ['Customer Service']);
+});
+
+test('a roster row that clashes with an existing person is reported, not silently duplicated', async () => {
+  const file = csvFile('roster-clash.csv', [
+    ['Full Name', 'Username', 'Email', 'Department', 'Role'],
+    ['Synthetic Complete Stranger', 'synthetic-roster-person', 'stranger@example.test', 'Fiber Operations', 'Fiber']
+  ]);
+  const result = await importLegacyFiles([file]);
+  const staff = result.summaries.find((s) => s.type === 'Staff accounts');
+  assert.equal(staff.staffCreated, 0);
+  assert.equal(staff.rejectedRows[0].reason, 'username "synthetic-roster-person" already belongs to Synthetic Roster Person');
+});
+
+test('a staff roster that also carries customer columns imports the staff, not the customers', async () => {
   // Regression: the roster guard only fired when *no* customer column was
   // present, so a roster listing each technician's assigned accounts fell
   // through to the customer importer and created fake subscribers from staff
-  // rows — the most expensive mistake this importer can make.
+  // rows — the most expensive mistake this importer can make. It must now
+  // import the staff and still refuse to invent customers from the same rows.
   const file = csvFile('roster-with-accounts.csv', [
     ['Employee ID', 'Full Name', 'Department', 'Customer Name', 'Voix Number'],
     ['EMP-SYNTH-9001', 'Synthetic Technician', 'Fiber Operations', 'Synthetic Subscriber Ltd', 'VN-SYNTH-0001']
   ]);
-  assert.equal(readMigrationFile(file)[0].kind, 'staff_unsupported');
-  const result = importLegacyFiles([file]);
-  assert.ok(result.summaries.some((summary) => summary.type === 'Staff import unavailable'));
+  assert.equal(readMigrationFile(file)[0].kind, 'staff');
+  const result = await importLegacyFiles([file]);
+  assert.equal(result.summaries.find((s) => s.type === 'Staff accounts').staffCreated, 1);
   assert.equal(db.prepare("SELECT count(*) AS n FROM customers WHERE name = 'Synthetic Subscriber Ltd'").get().n, 0);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customers WHERE name = 'Synthetic Technician'").get().n, 0);
 });
 
-test('a sales pipeline export is recognized, imported once, and updated on re-import', () => {
+test('a sales pipeline export is recognized, imported once, and updated on re-import', async () => {
   const file = csvFile('sales-pipeline.csv', [
     ['Demo Lead ID (reference only)', 'Customer / Company Name', 'Customer Type', 'Contact Email', 'Contact Phone', 'Location', 'Survey Details', 'Proposed Plan', 'Expected Value NGN', 'Stage', 'Notes'],
     ['SALE-SYNTH-001', 'Synthetic Orchid Apartments', 'FTTH', 'orchid@example.test', '08000000001', 'Synthetic Estate', 'Survey pending', 'FTTH 30 Mbps', '32500', 'Lead', 'Synthetic'],
@@ -166,7 +214,7 @@ test('a sales pipeline export is recognized, imported once, and updated on re-im
   ]);
   assert.equal(readMigrationFile(file)[0]?.kind, 'sales', 'recognizes a sales pipeline export by its Stage column');
 
-  const first = importLegacyFiles([file]);
+  const first = await importLegacyFiles([file]);
   const summary = first.summaries.find((entry) => entry.type === 'Sales pipeline');
   assert.ok(summary, JSON.stringify(first.summaries));
   assert.equal(summary.salesCreated, 2);
@@ -179,14 +227,14 @@ test('a sales pipeline export is recognized, imported once, and updated on re-im
 
   // Re-importing the same export updates rather than duplicating: a pipeline
   // with the same lead twice cannot be worked.
-  const second = importLegacyFiles([file]);
+  const second = await importLegacyFiles([file]);
   const secondSummary = second.summaries.find((entry) => entry.type === 'Sales pipeline');
   assert.equal(secondSummary.salesCreated, 0);
   assert.equal(secondSummary.salesUpdated, 2);
   assert.equal(db.prepare("SELECT count(*) AS n FROM sales_pipeline WHERE customer_name LIKE 'Synthetic %Park' OR customer_name LIKE 'Synthetic Orchid%'").get().n, 2);
 });
 
-test('a recognized file never produces a "Not recognized" row, and an unknown one explains itself', () => {
+test('a recognized file never produces a "Not recognized" row, and an unknown one explains itself', async () => {
   const known = csvFile('income-ok.csv', [
     ['Date', 'Invoice Number', 'Customer Name', 'Customer Type', 'Category', 'Gross Amount'],
     ['2026-01-15', 'INV-SYNTH-NOTREC-1', 'Synthetic NotRec Customer', 'FTTH', 'Imported Income', '2500']
@@ -201,7 +249,7 @@ test('a recognized file never produces a "Not recognized" row, and an unknown on
   // fixtures the later tests in this file count, so this test cannot change
   // their totals.
   const unknown = csvFile('mystery.csv', [['Widget Code', 'Gizmo Serial', 'Colour Shade'], ['W-1', 'S-1', 'Blue']]);
-  const unknownReport = importLegacyFiles([unknown]);
+  const unknownReport = await importLegacyFiles([unknown]);
   const note = unknownReport.summaries.find((summary) => summary.type === 'Not recognized');
   assert.ok(note, 'an unmapped file is reported');
   assert.ok(note.observedHeaders.includes('Widget Code'), `expected observed headers, got ${JSON.stringify(note.observedHeaders)}`);
@@ -211,7 +259,7 @@ test('a recognized file never produces a "Not recognized" row, and an unknown on
   assert.match(note.message, /Recognised files are/);
 });
 
-test('imports the supported legacy account, payment, income, expense, query and deployment formats repeatably', () => {
+test('imports the supported legacy account, payment, income, expense, query and deployment formats repeatably', async () => {
   const files = legacyFiles();
 
   const profiles = readMigrationFile(files[0]);
@@ -224,7 +272,7 @@ test('imports the supported legacy account, payment, income, expense, query and 
   assert.equal(readMigrationFile(files[7])[0]?.kind, 'queries', 'recognizes the older Issue / Status query layout');
   assert.equal(readMigrationFile(files[8])[0]?.kind, 'daybook', 'recognizes an expense day book with an Amount column');
 
-  const firstImport = importLegacyFiles(files);
+  const firstImport = await importLegacyFiles(files);
   assert.ok(firstImport.summaries.every((summary) => summary.type !== 'Import error'), JSON.stringify(firstImport.summaries));
 
   const amina = db.prepare('SELECT * FROM customers WHERE voix_no = ?').get('VN-C-001');
@@ -269,7 +317,7 @@ test('imports the supported legacy account, payment, income, expense, query and 
   assert.equal(db.prepare("SELECT count(*) AS count FROM tickets WHERE external_ref LIKE 'MIG-QUERY-%'").get().count, 1);
   assert.equal(firstImport.summaries.find((summary) => summary.source === 'ExpenseDayBook.xlsx')?.rowsSkipped, 1);
 
-  const secondImport = importLegacyFiles(legacyFiles({
+  const secondImport = await importLegacyFiles(legacyFiles({
     monthlyPayment: 9500,
     incomeGross: 11750,
     expenseAmount: 5500,
@@ -294,7 +342,7 @@ test('imports the supported legacy account, payment, income, expense, query and 
   assert.equal(db.prepare("SELECT status FROM deployments WHERE external_ref = 'VND-001'").get().status, 'Completed');
   assert.equal(db.prepare("SELECT status FROM deployments WHERE external_ref LIKE 'MIG-DEPLOYMENT-%'").get().status, 'Completed');
 
-  const unchangedImport = importLegacyFiles(legacyFiles({
+  const unchangedImport = await importLegacyFiles(legacyFiles({
     monthlyPayment: 9500,
     incomeGross: 11750,
     expenseAmount: 5500,
@@ -310,7 +358,7 @@ test('imports the supported legacy account, payment, income, expense, query and 
   assert.equal(db.prepare("SELECT count(*) AS count FROM accounting_ledger").get().count, 6);
 });
 
-test('batches profile tabs, parses numeric Excel dates, and preserves the original workbook on repeat imports', () => {
+test('batches profile tabs, parses numeric Excel dates, and preserves the original workbook on repeat imports', async () => {
   const workbook = XLSX.utils.book_new();
   const dateSerial = excelDateSerial('2025-01-15');
   XLSX.utils.book_append_sheet(workbook, profileHistoryTab('Profile History One', 'VN-PROFILE-TEST-001', 'House 12', dateSerial, 'PROFILE-REF-001'), '001');
@@ -320,7 +368,7 @@ test('batches profile tabs, parses numeric Excel dates, and preserves the origin
     buffer: XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' })
   };
 
-  const firstImport = importLegacyFiles([file]);
+  const firstImport = await importLegacyFiles([file]);
   assert.equal(firstImport.summaries.filter((summary) => summary.type === 'Customer profile history').length, 1);
   const summary = firstImport.summaries.find((item) => item.type === 'Customer profile history');
   assert.equal(summary.profileTabsImported, 2);
@@ -354,14 +402,14 @@ test('batches profile tabs, parses numeric Excel dates, and preserves the origin
     .get(firstImport.summaries.find((item) => item.type === 'Original file archived').fileSha256);
   assert.ok(Buffer.from(archive.file_data).equals(file.buffer), 'archived bytes should match the submitted workbook');
 
-  const secondImport = importLegacyFiles([file]);
+  const secondImport = await importLegacyFiles([file]);
   assert.equal(secondImport.summaries.find((item) => item.type === 'Customer profile history')?.profileTabsFailed, 0);
   assert.equal(db.prepare('SELECT count(*) AS count FROM legacy_customer_payments WHERE source_name = ?').get(file.originalname).count, 2);
   assert.equal(db.prepare('SELECT count(*) AS count FROM legacy_customer_support_history WHERE source_name = ?').get(file.originalname).count, 2);
   assert.equal(db.prepare('SELECT count(*) AS count FROM import_archives WHERE sha256 = ?').get(firstImport.summaries.find((item) => item.type === 'Original file archived').fileSha256).count, 1);
 });
 
-test('client-list duplicate placeholder headers keep the first address and preserve both raw cells', () => {
+test('client-list duplicate placeholder headers keep the first address and preserve both raw cells', async () => {
   const file = workbookFile('VOIX NETWORKS CLIENT LIST.xlsx', [
     ['Column 1', 'Service Type', 'Customer ID', 'MAC Address', 'Name', 'Column 1', 'Novemeber 2026'],
     ['Synthetic house 44', 'FTTH', 'VN-TEST-HEADER-01', 'AA:BB', 'Header Fixture', 'formula-result', 12000]
@@ -369,27 +417,27 @@ test('client-list duplicate placeholder headers keep the first address and prese
   const sheet = readMigrationFile(file)[0];
   assert.equal(sheet.rows[0]['column 1'], 'Synthetic house 44');
   assert.equal(sheet.rows[0].__rawCells[5], 'formula-result');
-  const result = importLegacyFiles([file]);
+  const result = await importLegacyFiles([file]);
   assert.ok(result.summaries.every((summary) => summary.type !== 'Import error'));
   assert.equal(db.prepare('SELECT address FROM customers WHERE voix_no = ?').get('VN-TEST-HEADER-01').address, 'Synthetic house 44');
   assert.equal(db.prepare("SELECT gross_amount FROM accounting_ledger WHERE inv_no = 'MIG-VN-TEST-HEADER-01-202611'").get().gross_amount, 12000);
 });
 
-test('customers with distinct identifiers but the same name are not overwritten during import', () => {
+test('customers with distinct identifiers but the same name are not overwritten during import', async () => {
   const file = workbookFile('Duplicate names.xlsx', [
     ['Customer ID', 'Name', 'Service Type'],
     ['VN-TEST-NAME-01', 'Same Name Fixture', 'FTTH'],
     ['VN-TEST-NAME-02', 'Same Name Fixture', 'FTTH']
   ]);
   for (let i = 0; i < 2; i += 1) {
-    const result = importLegacyFiles([file]);
+    const result = await importLegacyFiles([file]);
     assert.ok(result.summaries.every((summary) => summary.type !== 'Import error'));
   }
   const rows = db.prepare("SELECT voix_no FROM customers WHERE name = 'Same Name Fixture' ORDER BY voix_no").all();
   assert.deepEqual(rows.map((row) => row.voix_no), ['VN-TEST-NAME-01', 'VN-TEST-NAME-02']);
 });
 
-test('ambiguous names do not update arbitrary customers or attach profile history to a conflicting identifier', () => {
+test('ambiguous names do not update arbitrary customers or attach profile history to a conflicting identifier', async () => {
   const customers = workbookFile('Ambiguous Customers.xlsx', [
     ['Customer ID', 'Name', 'Service Type'],
     ['VN-AMBIG-01', 'Ambiguous Name Fixture', 'FTTH'],
@@ -400,7 +448,7 @@ test('ambiguous names do not update arbitrary customers or attach profile histor
     ['Name', 'Service Type', 'Phone Number'],
     ['Ambiguous Name Fixture', 'FTTH', 'synthetic-phone']
   ]);
-  const result = importLegacyFiles([noId]);
+  const result = await importLegacyFiles([noId]);
   assert.equal(result.summaries.find((entry) => entry.type === 'Customer accounts').rowsSkipped, 1);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM customers WHERE name = ? AND phone = ?").get('Ambiguous Name Fixture', 'synthetic-phone').count, 0);
 
@@ -408,7 +456,7 @@ test('ambiguous names do not update arbitrary customers or attach profile histor
   XLSX.utils.book_append_sheet(workbook, profileHistoryTab('Ambiguous Name Fixture', 'VN-AMBIG-03', 'Synthetic address', excelDateSerial('2025-01-01'), 'SYNTHETIC-REFERENCE'), '001');
   XLSX.utils.book_append_sheet(workbook, profileHistoryTab('Ambiguous Name Fixture', '', 'Synthetic address', excelDateSerial('2025-01-02'), 'SYNTHETIC-REFERENCE-2'), '002');
   const profile = { originalname: 'VOIX Customer Profile Sheet - ambiguous fixture.xlsx', buffer: XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) };
-  const profileResult = importLegacyFiles([profile]);
+  const profileResult = await importLegacyFiles([profile]);
   assert.equal(profileResult.summaries.find((entry) => entry.type === 'Customer profile history').unlinkedProfiles, 1);
   const third = db.prepare('SELECT id FROM customers WHERE voix_no = ?').get('VN-AMBIG-03');
   assert.ok(third);
@@ -416,7 +464,7 @@ test('ambiguous names do not update arbitrary customers or attach profile histor
   assert.deepEqual(history, [{ source_sheet: '001', customer_id: third.id }, { source_sheet: '002', customer_id: null }]);
 });
 
-test('conflicting query identifiers stay unlinked and unmatched deployments are reported', () => {
+test('conflicting query identifiers stay unlinked and unmatched deployments are reported', async () => {
   importLegacyFiles([workbookFile('conflict-customers.xlsx', [
     ['Customer ID', 'Name', 'Service Type', 'IP Address'],
     ['VN-CONFLICT-A', 'Conflict Fixture A', 'FTTH', '192.0.2.11'],
@@ -434,7 +482,7 @@ test('conflicting query identifiers stay unlinked and unmatched deployments are 
       ['VND-UNMATCHED', 'Missing Synthetic Customer', 'Synthetic location', 'Completed', 1000, '1/10/2025']
     ])
   ];
-  const result = importLegacyFiles(files);
+  const result = await importLegacyFiles(files);
   assert.equal(result.summaries.find((item) => item.type === 'Customer queries / tickets').unlinkedCustomers, 1);
   assert.equal(result.summaries.find((item) => item.type === 'Deployments').unlinkedCustomers, 1);
   const customer = db.prepare('SELECT id FROM customers WHERE voix_no = ?').get('VN-CONFLICT-A');
@@ -447,7 +495,7 @@ test('conflicting query identifiers stay unlinked and unmatched deployments are 
   assert.equal(db.prepare('SELECT customer_id FROM deployments WHERE external_ref = ?').get('VND-UNMATCHED').customer_id, null);
 });
 
-test('deployment payments do not overwrite unrelated or ambiguous ledger entries', () => {
+test('deployment payments do not overwrite unrelated or ambiguous ledger entries', async () => {
   importLegacyFiles([workbookFile('ledger-fixture-customers.xlsx', [
     ['Customer ID', 'Name', 'Service Type'],
     ['VN-LEDGER-A', 'Ledger Fixture A', 'FTTH'],
@@ -467,7 +515,7 @@ test('deployment payments do not overwrite unrelated or ambiguous ledger entries
     ['VND-LEDGER-3', 'Ledger Fixture C', 'Fixture location', 'Completed', 4200, '1/10/2025']
   ]);
   for (let i = 0; i < 2; i += 1) {
-    const result = importLegacyFiles([file]);
+    const result = await importLegacyFiles([file]);
     const summary = result.summaries.find((item) => item.type === 'Deployments');
     assert.equal(summary.ambiguousPayments, 1);
     assert.equal(summary.paymentEntriesImported, i === 0 ? 2 : 0);
@@ -478,13 +526,13 @@ test('deployment payments do not overwrite unrelated or ambiguous ledger entries
   assert.equal(db.prepare("SELECT count(*) AS count FROM accounting_ledger WHERE reference_id = (SELECT id FROM deployments WHERE external_ref = 'VND-LEDGER-3')").get().count, 0);
 });
 
-test('income rows with ambiguous customer names remain unlinked and are reported', () => {
+test('income rows with ambiguous customer names remain unlinked and are reported', async () => {
   importLegacyFiles([workbookFile('income-ambiguous-customers.xlsx', [
     ['Customer ID', 'Name', 'Service Type'],
     ['VN-INCOME-A', 'Income Ambiguous Fixture', 'FTTH'],
     ['VN-INCOME-B', 'Income Ambiguous Fixture', 'FTTH']
   ])]);
-  const result = importLegacyFiles([workbookFile('income-ambiguous.xlsx', [
+  const result = await importLegacyFiles([workbookFile('income-ambiguous.xlsx', [
     ['Date', 'Invoice No', 'Customer Name', 'Gross Amount'],
     ['1/10/2025', 'INC-AMBIG-FIXTURE', 'Income Ambiguous Fixture', 4200]
   ])]);
@@ -492,7 +540,7 @@ test('income rows with ambiguous customer names remain unlinked and are reported
   assert.equal(db.prepare('SELECT customer_id FROM accounting_ledger WHERE inv_no = ?').get('INC-AMBIG-FIXTURE').customer_id, null);
 });
 
-test('income and expense imports preserve conflicting ledger invoices', () => {
+test('income and expense imports preserve conflicting ledger invoices', async () => {
   importLegacyFiles([workbookFile('invoice-guard-customers.xlsx', [
     ['Customer ID', 'Name', 'Service Type'],
     ['VN-INV-GUARD-A', 'Invoice Guard A', 'FTTH'],
@@ -505,7 +553,7 @@ test('income and expense imports preserve conflicting ledger invoices', () => {
   insert.run(customer.id, 'CONFLICT-INCOME', 'Invoice Guard B', 'Income');
   insert.run(customer.id, 'CONFLICT-SAME-NAME', 'Invoice Guard A', 'Income');
   insert.run(customer.id, 'MIG-DAYBOOK-CONFLICT', 'Invoice Guard B', 'Income');
-  const result = importLegacyFiles([
+  const result = await importLegacyFiles([
     workbookFile('invoice-collision-income.xlsx', [
       ['Date', 'Invoice No', 'Customer Name', 'Gross Amount'],
       ['1/10/2025', 'CONFLICT-EXPENSE', 'No Customer Created Fixture', 900],
@@ -525,7 +573,7 @@ test('income and expense imports preserve conflicting ledger invoices', () => {
   assert.equal(db.prepare('SELECT gross_amount FROM accounting_ledger WHERE inv_no = ?').get('NEW-INVOICE-GUARD').gross_amount, 900);
 });
 
-test('formula results are reported and missing or error caches block the entire workbook without losing original bytes', () => {
+test('formula results are reported and missing or error caches block the entire workbook without losing original bytes', async () => {
   const workbook = XLSX.utils.book_new();
   const accounts = XLSX.utils.aoa_to_sheet([
     ['Name', 'VoixNumber', 'ServiceType', 'Amount Payable'],
@@ -540,7 +588,7 @@ test('formula results are reported and missing or error caches block the entire 
   another['!ref'] = 'A1:D2';
   XLSX.utils.book_append_sheet(workbook, another, 'Other');
   const file = { originalname: 'Synthetic Formula Blocked.xlsx', buffer: XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) };
-  const report = importLegacyFiles([file]);
+  const report = await importLegacyFiles([file]);
   const formula = report.summaries.find((summary) => summary.type === 'Formula review');
   assert.equal(formula.formulaCells, 2);
   assert.equal(formula.unavailableFormulaCells, 2);
@@ -551,7 +599,7 @@ test('formula results are reported and missing or error caches block the entire 
   assert.ok(Buffer.from(db.prepare('SELECT file_data FROM import_archives WHERE id = ?').get(archived.archiveId).file_data).equals(file.buffer));
 });
 
-test('cached formula values, including zero, are imported with an explicit stale-data warning', () => {
+test('cached formula values, including zero, are imported with an explicit stale-data warning', async () => {
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
     ['Name', 'VoixNumber', 'ServiceType', 'Amount Payable'],
@@ -562,7 +610,7 @@ test('cached formula values, including zero, are imported with an explicit stale
   sheet['!ref'] = 'A1:E2';
   XLSX.utils.book_append_sheet(workbook, sheet, 'Accounts');
   const file = { originalname: 'Synthetic Formula Cached.xlsx', buffer: XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) };
-  const report = importLegacyFiles([file]);
+  const report = await importLegacyFiles([file]);
   const formula = report.summaries.find((summary) => summary.type === 'Formula review');
   assert.equal(formula.formulaCells, 2);
   assert.equal(formula.unavailableFormulaCells, 0);
@@ -571,7 +619,7 @@ test('cached formula values, including zero, are imported with an explicit stale
   assert.equal(db.prepare('SELECT amount_payable FROM customers WHERE voix_no = ?').get('VN-FORMULA-CACHED').amount_payable, 100);
 });
 
-test('CSV spreadsheet errors block only the affected file and preserve existing financial values', () => {
+test('CSV spreadsheet errors block only the affected file and preserve existing financial values', async () => {
   const id = 'VN-CSV-ERROR-SAFETY';
   importLegacyFiles([csvFile('csv-before.csv', [
     ['Name', 'VoixNumber', 'ServiceType', 'Amount Payable'],
@@ -586,7 +634,7 @@ test('CSV spreadsheet errors block only the affected file and preserve existing 
     ['Name', 'VoixNumber', 'ServiceType', 'Amount Payable'],
     ['Synthetic CSV Valid Account', 'VN-CSV-VALID', 'FTTH', 0]
   ]);
-  const report = importLegacyFiles([bad, good]);
+  const report = await importLegacyFiles([bad, good]);
   const review = report.summaries.find((summary) => summary.type === 'CSV error review');
   assert.equal(review.errorCells, 2);
   assert.deepEqual(review.errorLocations.map((location) => location.cell), ['D2', 'D3']);

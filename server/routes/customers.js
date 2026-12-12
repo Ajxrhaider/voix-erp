@@ -920,7 +920,7 @@ router.post(
   authenticateToken,
   requireRoles(['Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']),
   handleImportUpload,
-  (req, res) => {
+  async (req, res) => {
     const files = [
       ...(req.files?.files || []),
       ...(req.files?.file || [])
@@ -932,8 +932,10 @@ router.post(
       return res.status(400).json({ message: 'Confirm that this import may overwrite existing records before proceeding.' });
     }
 
-    const result = importLegacyFiles(files);
-    const successfulImports = result.summaries.filter((summary) => ['Customer accounts', 'Customer profile history', 'Customer queries / tickets', 'Deployments', 'Day book expenses', 'Income day book'].includes(summary.type));
+    const result = await importLegacyFiles(files, {
+      actor: { id: req.user?.id, label: req.user?.fullname || req.user?.username }
+    });
+    const successfulImports = result.summaries.filter((summary) => ['Customer accounts', 'Customer profile history', 'Customer queries / tickets', 'Deployments', 'Day book expenses', 'Income day book', 'Staff accounts', 'Sales pipeline'].includes(summary.type));
     const warnings = [];
     if (successfulImports.length > 0) {
       try {
