@@ -1,0 +1,59 @@
+# Regression gates for every pull request into main.
+#
+# Deliberately narrow and fast. The expensive browser suite (`npm run test:e2e`)
+# needs a Chromium download and is not run here; the layout audit and the
+# browser smoke test stay a local/release step. What runs here is what catches
+# the mistakes that are cheap to make and expensive to discover late:
+#   - a documented command that does not exist (`Missing script`),
+#   - a script pointing at a renamed file,
+#   - a broken dev/build toolchain,
+#   - a failing server or client test.
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        # `npm ci` rebuilds better-sqlite3 from source; ubuntu-latest ships the
+        # toolchain for it and prebuilt binaries cover the common platforms.
+        run: npm ci
+
+      - name: Dependencies match package.json
+        run: npm run check:deps
+
+      - name: Documented commands exist
+        run: npm run check:scripts
+
+      - name: Server and utility tests
+        run: node --test
+
+      - name: Spreadsheet security tests
+        run: node node_modules/xlsx/test/security.test.js
+
+      - name: Client tests
+        run: npm run test:ui
+
+      - name: Production build
+        run: npm run build

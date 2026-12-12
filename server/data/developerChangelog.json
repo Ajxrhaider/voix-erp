@@ -1,5 +1,20 @@
 [
   {
+    "id": "documented-command-check-and-ci",
+    "title": "Fail the build on a documented command that does not exist, and add CI",
+    "kind": "Fix",
+    "mergedAt": null,
+    "summary": "A documented command that does not exist is worse than no documentation: `npm run check:deps` answered \"Missing script\" because the checkout predated the commit that added it, and the message reads like a broken project. `npm run check:scripts` now parses every npm command in the README and docs and every file path inside package.json, and fails if any is missing; it runs first in `npm test` and in CI. A new CI workflow also runs the dependency check, server and client tests and a production build on every pull request, none of which were gated before. The dependency preflight gained `check:deps:fix`, which installs and re-verifies in one step, and its version logic is unit-tested, including the one-major-version-behind case behind the original crash. The README now says plainly that a missing script means a stale checkout, and how to fix it.",
+    "details": [
+      "scripts/checkDocumentedScripts.js verifies README/doc commands and script targets",
+      "runs first in npm test and in the new .github/workflows/ci.yml",
+      "CI runs dependency check, server tests, security tests, client tests and a build",
+      "npm run check:deps:fix installs and re-verifies automatically",
+      "scripts/checkDependencies.test.js pins the version-comparison logic",
+      "README explains that 'Missing script' means a stale checkout"
+    ]
+  },
+  {
     "id": "import-classification-and-dev-preflight",
     "title": "Import classification fixes, sales pipeline import, and a dependency preflight",
     "kind": "Fix",
