@@ -37,6 +37,31 @@ Run it before merging any change that touches layout, table columns, tab strips 
 
 `scripts/checkDependencies.js` runs before `npm run dev`, `npm run client` and `npm run build`, compares the installed versions of the build toolchain against `package.json`, and exits with the exact command to run. `postcss.config.js` (both copies) additionally names the missing package and the fix instead of throwing a bare `ERR_MODULE_NOT_FOUND`.
 
+## Documented commands are checked
+
+A `README` line can be added in the same commit as the npm script it tells you to run, so `main` and the docs agree — but a checkout that predates that commit answers with:
+
+```
+npm error Missing script: "check:deps"
+```
+
+That happened, and it reads like a broken project when the real answer is "pull". Two guards now exist:
+
+- `npm run check:scripts` (`scripts/checkDocumentedScripts.js`) parses every `npm run …` in `README.md` and the docs, and every `node <path>` target inside `package.json`, then fails if any of them is missing. It runs first in `npm test` and in CI, so a documented-but-absent command cannot reach `main`.
+- CI (`.github/workflows/ci.yml`) runs it, plus `check:deps`, `node --test`, the spreadsheet-security tests, the client tests and a production build on every pull request. The browser suite stays out of CI because it needs a Chromium download.
+
+When adding a script, add it to `package.json` in the same commit as the documentation that mentions it; the check enforces the rest.
+
+## Dependency preflight
+
+`node_modules` is not committed, so a pull that bumps Vite or Tailwind needs an install. Skipping it fails with a message that accuses the project source:
+
+```
+Cannot find package '@tailwindcss/postcss' imported from client/postcss.config.js
+```
+
+`scripts/checkDependencies.js` runs before `dev`, `client` and `build`, compares the installed version of each build tool against `package.json`, and prints the exact command. `npm run check:deps:fix` installs and re-verifies in one step. Its version logic is unit-tested (`scripts/checkDependencies.test.js`), including the case that started this: an install one major version behind.
+
 ## Invoice settlement
 
 An invoice used to be issuable and voidable but never payable — there was no way to record money received against one. That is now the `invoice_payments` table plus `GET/POST /api/accounting/invoices/:id/payments` and `DELETE .../payments/:paymentId`.

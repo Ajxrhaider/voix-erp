@@ -11,10 +11,29 @@ Voix ERP brings customer accounts, subscriptions, service queries, deployments, 
 ## Local development
 
 ```bash
+git switch main && git pull   # see "Stale checkout" below
 npm ci
 cp .env.example .env
 npm run dev
+npm run check:deps            # optional: verify the installed toolchain
 ```
+
+### Stale checkout: `npm error Missing script: "..."`
+
+If npm reports that a script from this README does not exist, your working copy predates the commit that added it — the repository is fine, the checkout is behind. Pull first, then reinstall if the versions changed:
+
+```bash
+git switch main && git pull
+npm install
+```
+
+`node_modules` is not committed, so pulling a commit that bumps Vite or Tailwind also needs an install. The symptom of skipping that step is confusing because it accuses the project source rather than the install:
+
+```
+Cannot find package '@tailwindcss/postcss' imported from client/postcss.config.js
+```
+
+`npm run dev`, `npm run client` and `npm run build` now run a preflight first, which compares the installed toolchain against `package.json` and prints the exact command. `npm run check:deps:fix` performs the install automatically and re-verifies.
 
 The client runs on `http://localhost:5173`; Vite proxies `/api`, `/health`, and Socket.IO to the local API on port `5000`. The Vite build is produced in the repository `dist/` folder:
 
@@ -24,7 +43,7 @@ npm run preview
 npm test
 ```
 
-`npm test` runs server/utility, spreadsheet-security, jsdom UI, and Chromium browser regression tests. The browser suite is also available as `npm run test:e2e`; it starts a local API/client against a disposable temporary SQLite database and exercises synthetic CRM, legacy CSV import/archive download/re-import and Network → Line location-group assignment, invoice/payment/receipt, Customer Service query resolution and a group-scoped full-outage review with audited due-date credit, verified in CRM outage history, NOC dispatch, Work Orders, Inventory/Requisitions, Fiber reporting, Sales-to-provisioning, and HR staff/role-management flows. It checks that re-import merges instead of duplicating the customer, the imported customer is assigned to the synthetic hierarchy, and the archived CSV downloads unchanged. Email reminders, NIMC/eNVS and other live integrations remain disabled, and the test does not touch the configured or production database.
+`npm test` runs server/utility, spreadsheet-security, jsdom UI, and Chromium browser regression tests, and first verifies that every command documented here exists in `package.json` (`npm run check:scripts`) — a documented-but-missing script is exactly how a reader ends up staring at `Missing script`. The browser suite is also available as `npm run test:e2e`; it starts a local API/client against a disposable temporary SQLite database and exercises synthetic CRM, legacy CSV import/archive download/re-import and Network → Line location-group assignment, invoice/payment/receipt, Customer Service query resolution and a group-scoped full-outage review with audited due-date credit, verified in CRM outage history, NOC dispatch, Work Orders, Inventory/Requisitions, Fiber reporting, Sales-to-provisioning, and HR staff/role-management flows. It checks that re-import merges instead of duplicating the customer, the imported customer is assigned to the synthetic hierarchy, and the archived CSV downloads unchanged. Email reminders, NIMC/eNVS and other live integrations remain disabled, and the test does not touch the configured or production database.
 
 The bundled Chromium binary targets Linux. On macOS or Windows, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a local Chromium/Chrome executable to run the browser suite; otherwise the browser test reports a skip.
 
