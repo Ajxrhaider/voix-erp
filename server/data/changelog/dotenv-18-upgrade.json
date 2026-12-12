@@ -1,0 +1,8 @@
+{
+  "id": "dotenv-18-upgrade",
+  "title": "Upgrade dotenv configuration library",
+  "kind": "Upgrade",
+  "mergedAt": null,
+  "summary": "Upgrades dotenv to 18.0.10; deployment environment values and secrets remain externally configured.",
+  "sequence": 8
+}

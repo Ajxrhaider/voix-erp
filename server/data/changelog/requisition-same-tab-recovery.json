@@ -1,0 +1,8 @@
+{
+  "id": "requisition-same-tab-recovery",
+  "title": "Restore uncertain requisition status checks after reload",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "Keeps only the creator-scoped request key in same-tab session storage and blocks a new request until the prior outcome is reviewed; storage and server history can be unavailable.",
+  "sequence": 9
+}

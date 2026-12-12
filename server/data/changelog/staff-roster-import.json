@@ -1,0 +1,18 @@
+{
+  "id": "staff-roster-import",
+  "title": "Staff rosters now import as real accounts instead of being refused",
+  "kind": "Feature",
+  "mergedAt": "2026-12-12T17:33:48Z",
+  "summary": "Employees were the one thing the importer refused: a roster was archived, no account was created, and the report said to use the HR staff importer, which has no upload on it. Rosters now import as real accounts. Passwords are generated, not taken from the file, and shown once for hand-over; they are never stored in the archive or audit log. Re-importing updates people instead of duplicating them, and a stale sheet cannot reactivate a disabled account. An uploaded file cannot confer privilege: Management, Admin, Dev and GM are stripped and reported for deliberate grant. Rows that cannot be vouched for are listed with their spreadsheet row number and the reason. Two bugs were caught before shipping — the default department 'General' mapped to GM, and 'HOD Fiber' lost its role half. Verified with the reporter's own file: 8 accounts, and a generated login works.",
+  "details": [
+    "server/services/staffImport.js: candidate building, role mapping, password generation",
+    "detectKind returns 'staff' and the report type is 'Staff accounts'",
+    "generated passwords returned once and never persisted in clear text",
+    "re-import updates existing staff; no duplicates, no silent reactivation",
+    "privileged roles stripped from files and reported for deliberate grant",
+    "rejected rows listed with row number and reason",
+    "importLegacyFiles is now async and awaits the staff pass",
+    "e2e verifies the created row, its roles and its bcrypt hash"
+  ],
+  "pullRequest": 116
+}

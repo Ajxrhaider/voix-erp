@@ -1,0 +1,17 @@
+{
+  "id": "import-classification-and-dev-preflight",
+  "title": "Import classification fixes, sales pipeline import, and a dependency preflight",
+  "kind": "Fix",
+  "mergedAt": "2026-12-12T16:57:08Z",
+  "summary": "Two import bugs and a setup trap. A staff roster that also listed each technician's assigned customer accounts fell through to the customer importer and would have created fake subscribers from employee rows; any explicit staff column now wins and the file is refused with a pointer to the HR staff importer. Sales pipeline exports matched no record type and were reported as 'Not recognized'; they are now recognised, imported as leads, and re-importing the same export updates them instead of duplicating. 'Not recognized' also now lists the columns it saw and the record types it can read, so it is actionable. The local dev-server crash was a stale node_modules: a preflight check now compares the installed toolchain against package.json before dev and build, and the PostCSS config names the missing package and the fix instead of a bare module-not-found. The API status badge also stops calling a single dropped poll 'API unreachable'.",
+  "details": [
+    "staff columns now always win over customer columns in detectKind",
+    "sales pipeline exports recognised and imported; re-import updates",
+    "'Not recognized' reports observed headers and supported types",
+    "scripts/checkDependencies.js runs before dev/build",
+    "postcss.config.js explains a missing plugin instead of ERR_MODULE_NOT_FOUND",
+    "@tailwindcss/postcss and autoprefixer moved to devDependencies",
+    "API status badge retries once before reporting unreachable"
+  ],
+  "pullRequest": 112
+}

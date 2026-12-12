@@ -1,12 +1,12 @@
 # Developer changelog maintenance
 
-The IT Admin Center displays `server/data/developerChangelog.json` through the authenticated, no-store `/api/admin/developer-changelog` endpoint. Access follows the IT Admin role allowlist: Admin, Dev, Management and GM. Records are shipped with the server build, survive the test-data wipe, and do not query GitHub or git at runtime. The UI is read-only.
+The IT Admin Center displays the entries in `server/data/changelog/` through the authenticated, no-store `/api/admin/developer-changelog` endpoint. Access follows the IT Admin role allowlist: Admin, Dev, Management and GM. Records are shipped with the server build, survive the test-data wipe, and do not query GitHub or git at runtime. The UI is read-only.
 
 The initial history contains titles and merge timestamps for the 84 pull requests merged into `main` that were available when this feature was created, plus a record for the changelog feature itself. A pull-request title is an index, not an exhaustive list of every change inside it; follow the PR link for available details. Earlier work outside those PRs, unmerged work, private operational events, and later releases are not automatically discovered. Records do not prove which code is currently deployed. Do not use this as an audit log.
 
 ## For every change
 
-In the same PR as a feature, fix, upgrade, or improvement, add a concise entry to the top of `server/data/developerChangelog.json`. Use a unique lowercase hyphenated `id`, `title`, `kind` (`Feature`, `Improvement`, `Fix`, or `Upgrade`), a short factual `summary`, and `mergedAt: null` until the merge date is known. If a verified PR number and UTC merge time become available, add `pullRequest` as a positive integer and set `mergedAt` to the ISO UTC timestamp; links are built only from the fixed repository URL. Do not invent PR numbers or merge dates. For PRs containing multiple changes, add separate entries where useful; record limitations and follow-up work, not just marketing summaries.
+In the same PR as a feature, fix, upgrade, or improvement, add **one file** `server/data/changelog/<id>.json` containing a single concise entry. Use a unique lowercase hyphenated `id`, `title`, `kind` (`Feature`, `Improvement`, `Fix`, or `Upgrade`), a short factual `summary`, and `mergedAt: null` until the merge date is known. If a verified PR number and UTC merge time become available, add `pullRequest` as a positive integer and set `mergedAt` to the ISO UTC timestamp; links are built only from the fixed repository URL. Do not invent PR numbers or merge dates. For PRs containing multiple changes, add separate entries where useful; record limitations and follow-up work, not just marketing summaries.
 
 Review entries for customer data, credentials, private security findings and other sensitive information before committing. The route is role-restricted, but the records are part of the source repository. Run `node --test server/data/developerChangelog.test.js` and the relevant UI/API tests. The schema test catches malformed or duplicate records, but cannot ensure that every change has been documented; reviewers must check completeness. Deploy both the API and client to expose the new records.
 
@@ -103,3 +103,27 @@ Render every amount through `client/src/utils/money.js` (`formatMoney`, `formatK
 - `Intl` throws a `RangeError` when a caller passes `maximumFractionDigits: 0` and leaves the default two-digit minimum — the helper clamps it;
 - the naira glyph is absent from several installed fonts, so the ISO code `NGN` is used everywhere, including PDFs;
 - PDF documents format money through `server/services/invoicePdf.js` (`formatNairaFromKobo`), which the statement and receipt documents also use, so paper and screen agree.
+
+## Why one file per entry
+
+The changelog used to be a single `server/data/developerChangelog.json` holding an array, newest first. Every PR added its entry at the top of that array, so **every PR rewrote line 1 of the same file**. Two things went wrong with that:
+
+1. **`git pull` failed for anyone with a local edit.** A leftover change from a previous merge, or an editor that reformats JSON on save, conflicts with the current line 1 on every single pull — permanently, until the file is reset. This was reported as "the .json file I have here locally is not allowing me to pull the latest version of the repo".
+2. **Unrelated PRs conflicted with each other** even when they had nothing in common, which cost a manual resolution on almost every merge.
+
+`server/data/changelog/<id>.json` removes the shared line entirely. Two PRs add two different files and git merges additions cleanly. `server/data/changelogIndex.js` reads the directory at startup.
+
+Ordering is explicit rather than incidental:
+
+- entries with a `mergedAt` sort by that timestamp, newest first;
+- the 48 entries that predate `mergedAt` carry a `sequence` number, highest first, because inventing timestamps for history would be dishonest;
+- `server/data/developerChangelog.test.js` fails if the single-array file ever comes back.
+
+If your working copy already has an edit to the old file, it is safe to throw it away — the content is now the per-entry files:
+
+```bash
+git checkout -- server/data/developerChangelog.json
+git pull
+```
+
+Because the old path is deleted, git reports the removal as a clean delete rather than a conflict, so the pull proceeds.

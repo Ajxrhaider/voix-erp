@@ -1,0 +1,8 @@
+{
+  "id": "dependency-modernisation-2026-12",
+  "title": "Upgrade React 19 and better-sqlite3 13",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "React and React DOM move to 19.3 with matching type packages, and better-sqlite3 moves from 11 to 13 with its bundled SQLite build. The full server, spreadsheet-security, jsdom UI and Chromium browser suites pass on the new versions; Express, Tailwind and Vite majors are intentionally deferred because they require a migration pass of their own.",
+  "sequence": 26
+}

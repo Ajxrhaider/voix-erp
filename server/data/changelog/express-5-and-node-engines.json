@@ -1,0 +1,8 @@
+{
+  "id": "express-5-and-node-engines",
+  "title": "Express 5 and a truthful Node engine range",
+  "kind": "Upgrade",
+  "mergedAt": null,
+  "summary": "Moves the API to Express 5.3 (no breaking route patterns were in use; the full node and UI suites pass unchanged) and corrects `engines.node`, which claimed 24.x while the app and CI run on 22.x. jsdom, lucide-react and playwright-core are refreshed to their current releases.",
+  "sequence": 37
+}

@@ -1,0 +1,8 @@
+{
+  "id": "fiber-kpi-search",
+  "title": "Find a technician scorecard from global search",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "Global search now includes daily KPI scorecards for roles that can open the module, matching technician name, ID, work date or performance band and showing the band with the score and available points.",
+  "sequence": 34
+}

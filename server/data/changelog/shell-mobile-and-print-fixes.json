@@ -1,0 +1,8 @@
+{
+  "id": "shell-mobile-and-print-fixes",
+  "title": "Phone header, page guide and printable-sheet polish",
+  "kind": "Fix",
+  "mergedAt": null,
+  "summary": "Three shell problems found while testing the new field sheets on a 390px viewport and in print preview. The header rendered the global-search button twice (an icon-only copy at every width), the two status pills crowded the page title on a phone, and the page guide always started expanded so the actual page sat below the fold — the guide now starts collapsed under 768px and the pills move into the desktop group. The page header card, tab strip, KPI cards and filter bars are now marked no-print, so printing a field form produces the sheet rather than the module chrome, and only the plan or work-order sheet currently open is printed.",
+  "sequence": 41
+}

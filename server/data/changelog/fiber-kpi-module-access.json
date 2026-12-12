@@ -1,0 +1,8 @@
+{
+  "id": "fiber-kpi-module-access",
+  "title": "Route, navigation and role workspaces for the new modules",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "Technician KPI is a routed module with its own role list (HR, HOD Fiber, Fiber, NOC, HOD NOC, Management, GM, Dev) and a sidebar entry, and the HR, Head of Fiber and Fiber role workspaces list it among their tools so the workspace overview stays accurate.",
+  "sequence": 35
+}

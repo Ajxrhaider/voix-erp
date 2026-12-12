@@ -1,0 +1,8 @@
+{
+  "id": "requisition-conflict-recovery",
+  "title": "Preserve requisition recovery on request-key conflicts",
+  "kind": "Fix",
+  "mergedAt": null,
+  "summary": "Distinguishes missing inventory from request-key conflicts and preserves uncertain keys for status review, including against older servers.",
+  "sequence": 13
+}

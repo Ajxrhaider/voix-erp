@@ -1,0 +1,8 @@
+{
+  "id": "invoice-register-overdue",
+  "title": "Flag overdue invoices and export the invoice register",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "GET /api/accounting/invoices now returns days_overdue (0 for void invoices and for issued invoices within terms, computed against the business date). The Invoice Generator shows an Overdue count with past-due value, marks overdue rows with a day count, filters to overdue, and exports the filtered register to CSV including status and days overdue.",
+  "sequence": 25
+}

@@ -1,0 +1,8 @@
+{
+  "id": "fiber-report-audit-trail",
+  "title": "Record every filed fiber report in the audit trail",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "Filing a restoration report now writes a metadata-only audit event (report date, work order, ticket, distance and closure) tied to the report ID, alongside the existing ticket and work-order events. Previously a report filed without a work order left no audit record.",
+  "sequence": 29
+}

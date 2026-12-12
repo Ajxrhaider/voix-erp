@@ -1,0 +1,8 @@
+{
+  "id": "tailwind-v4-upgrade",
+  "title": "Tailwind CSS 4 and the CSS regression it would have caused",
+  "kind": "Upgrade",
+  "mergedAt": null,
+  "summary": "Upgrades Tailwind CSS from 3.4 to 4.3 with the separate @tailwindcss/postcss plugin, the CSS-first @import/@config entry point and explicit @source globs for the repository-root client. v4 changes two defaults this app depends on, so the stylesheet restores a default border colour (otherwise ~950 `border` utilities render near-black) and keeps `outline-none` as a real no-outline alias. It also adds the missing `no-print` rule: the class was used across the shell and the printable sheets but had no CSS behind it, so printing produced the whole navigation chrome instead of the sheet.",
+  "sequence": 38
+}

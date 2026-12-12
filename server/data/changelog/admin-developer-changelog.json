@@ -1,0 +1,9 @@
+{
+  "id": "admin-developer-changelog",
+  "title": "Developer changelog in IT Admin",
+  "kind": "Feature",
+  "mergedAt": null,
+  "pullRequest": 85,
+  "summary": "Adds a searchable, role-restricted record of selected project changes and links to historical pull requests. Future entries require developer maintenance.",
+  "sequence": 1
+}

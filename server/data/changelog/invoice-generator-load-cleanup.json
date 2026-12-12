@@ -1,0 +1,8 @@
+{
+  "id": "invoice-generator-load-cleanup",
+  "title": "Make the invoice register abortable and retryable",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "The invoice/customer load now shares one AbortController and ignores responses after unmount, and a load failure offers an in-place Try again instead of requiring a page reload.",
+  "sequence": 23
+}

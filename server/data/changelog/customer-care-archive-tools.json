@@ -1,0 +1,8 @@
+{
+  "id": "customer-care-archive-tools",
+  "title": "Filter, total and export the Customer Care report archive",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "Report Archives can now be searched by representative, highlight or action item and narrowed to a date range, with a KPI strip for logged interactions, open follow-ups, payments documented and tickets resolved. The archive exports to CSV using the same filters, and each card shows its interaction count, open follow-ups and documented value.",
+  "sequence": 28
+}

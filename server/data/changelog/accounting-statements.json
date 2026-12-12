@@ -1,0 +1,8 @@
+{
+  "id": "accounting-statements",
+  "title": "Trial balance, profit & loss and balance sheet from the live ledger",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "The Accounting module gains a Financial Statements tab that replaces the reference accounting workbook’s Daily Record consolidation and trial-balance tabs. A chart of accounts (1010–6770, grouped by statement and section) maps every day-book category to an account code, income and expenses are posted against Cash & Bank with VAT split to 2050/2060, and the three statements are derived from the same ledger rows so they cannot disagree. Unmapped categories are reported as suspense with their totals, abnormal balances are flagged in words, and any imbalance is called out rather than rounded away. Each statement exports to CSV and the tab is readable on phones as stacked cards.",
+  "sequence": 32
+}

@@ -1,0 +1,8 @@
+{
+  "id": "fiber-report-quality-gate",
+  "title": "Reject vague fiber restoration reports and score the archive",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "The Field Operations report form now accepts the OTDR distance the way teams type it (1452, 1,452m, 1.45km) and stores metres, guides the operator to a real closure identifier instead of a neighbourhood name, and rejects filler work notes such as \"fixed cable\". The Fiber Reports archive gains a quality KPI strip, a needs-review filter and per-report issue chips, and the CSV export adds a metric distance column plus the quality issues found.",
+  "sequence": 30
+}

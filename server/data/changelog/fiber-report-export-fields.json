@@ -1,0 +1,8 @@
+{
+  "id": "fiber-report-export-fields",
+  "title": "Export team lead, arrival time and route segment with fiber reports",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "The Fiber Reports CSV now includes the team lead's name (resolved from staff, so internal staff IDs stay out of the file), time arrived and route segment, and its filename carries the report date.",
+  "sequence": 20
+}

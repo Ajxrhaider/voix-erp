@@ -1,0 +1,8 @@
+{
+  "id": "verified-requisition-inventory",
+  "title": "Verify inventory identities on material requests",
+  "kind": "Fix",
+  "mergedAt": null,
+  "summary": "New materials requests reject removed item IDs and use inventory-provided names rather than client labels; existing requests are not retroactively changed.",
+  "sequence": 11
+}

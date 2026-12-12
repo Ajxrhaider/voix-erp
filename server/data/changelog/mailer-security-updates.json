@@ -1,0 +1,8 @@
+{
+  "id": "mailer-security-updates",
+  "title": "Update mail and CORS dependencies",
+  "kind": "Upgrade",
+  "mergedAt": null,
+  "summary": "Updates nodemailer and cors within their existing major versions.",
+  "sequence": 12
+}

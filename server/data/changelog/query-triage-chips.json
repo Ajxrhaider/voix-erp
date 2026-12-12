@@ -1,0 +1,8 @@
+{
+  "id": "query-triage-chips",
+  "title": "Add one-click triage filters to the query board",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "Customer Service queries gain quick filters for SLA at risk (open past its due date or unreplied for two days), unassigned work and full outages, each with a live count. The filter row also reports how many visible queries are still open, and Clear filters resets the chips too.",
+  "sequence": 27
+}

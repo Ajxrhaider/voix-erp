@@ -1,0 +1,8 @@
+{
+  "id": "concurrently-dev-tool-upgrade",
+  "title": "Upgrade concurrently development runner",
+  "kind": "Upgrade",
+  "mergedAt": null,
+  "summary": "Updates the development process runner to concurrently 10.1.0; the production application server is unaffected.",
+  "sequence": 6
+}

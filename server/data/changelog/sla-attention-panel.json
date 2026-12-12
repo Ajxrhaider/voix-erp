@@ -1,0 +1,8 @@
+{
+  "id": "sla-attention-panel",
+  "title": "A \"needs attention\" strip puts the SLA clock on the dashboard",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "The Service Levels report is only useful if people open it. The dashboard and the executive summary now carry a compact strip that runs the same shared SLA engine over the tickets already loaded for the page (no extra request) and shows the three worst offenders — breaches first, then at-risk work — with a link straight into the full report. When everything is inside its window the panel says so in one green line rather than rendering an empty table, and it is hidden entirely from roles that cannot open the report, so nobody is sent to a dead end. The strip is unit tested for ordering, the preview limit, the held-back count and the all-clear state.",
+  "sequence": 44
+}

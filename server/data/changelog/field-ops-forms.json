@@ -1,0 +1,8 @@
+{
+  "id": "field-ops-forms",
+  "title": "Forms A, B and D: work plan, work-order sheet and daily activity return",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "Adds the Field Operations module (/field-ops) that replaces the three paper forms in the reference set. Form A builds the morning plan line by line (ticket, team, tools/materials, nature of job, labour) and stores it as a printable sheet with month-to-date counts. Form B renders the maintenance work-order sheet from the work order that already exists - ticket IDs, location, issued materials with requested/received/returned/consumed quantities and signature blocks - so nothing is stored twice. Form D records one daily return per technician per day (tickets, teammates, the cable/router/patch cord/pigtail/connector/FAT/closure table, completion and pending work, project and network notes, blockers, closing time) and rolls materials up for the month. Validation is shared with the browser, only HOD Fiber, Management, GM and Dev can sign a return off, and every write is audited.",
+  "sequence": 40
+}

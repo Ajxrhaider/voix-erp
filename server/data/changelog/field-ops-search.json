@@ -1,0 +1,8 @@
+{
+  "id": "field-ops-search",
+  "title": "Find a work plan or daily return from global search",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "Global search now covers Form A work plans (title, preparer, date and any line text including the ticket number) and Form D daily returns (technician, ticket, date, blockers) for roles that can open Field Operations, and both link straight to the module.",
+  "sequence": 39
+}
