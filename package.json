@@ -7,21 +7,21 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "server": "nodemon --watch server --ext js,json --exec node server/server.js",
-    "client": "cd client && vite --host 0.0.0.0",
-    "build": "vite build",
-    "test": "node --test && node node_modules/xlsx/test/security.test.js && npm run test:ui && npm run test:e2e",
-    "test:ui": "vitest run --config vitest.config.js",
-    "test:e2e": "node scripts/e2e-browser-smoke.js",
-    "start": "node server/server.js",
     "backup:decrypt": "node server/scripts/decryptDatabaseBackup.js",
-    "dev": "concurrently -k -p \"[{name}]\" -c \"orange.bold,blue.bold\" \"npm run server\" \"npm run client\"",
+    "build": "node scripts/checkDependencies.js && vite build",
+    "check:deps": "node scripts/checkDependencies.js",
+    "client": "node scripts/checkDependencies.js && cd client && vite --host 0.0.0.0",
+    "dev": "node scripts/checkDependencies.js && concurrently -k -p \"[{name}]\" -c \"orange.bold,blue.bold\" \"npm run server\" \"npm run client\"",
     "preview": "vite preview --host 0.0.0.0",
+    "server": "nodemon --watch server --ext js,json --exec node server/server.js",
+    "start": "node server/server.js",
+    "test": "node --test && node node_modules/xlsx/test/security.test.js && npm run test:ui && npm run test:e2e",
+    "test:all": "npm test && npm run test:layout",
+    "test:e2e": "node scripts/e2e-browser-smoke.js",
     "test:layout": "node scripts/mobile-overflow-audit.js",
-    "test:all": "npm test && npm run test:layout"
+    "test:ui": "vitest run --config vitest.config.js"
   },
   "dependencies": {
-    "@tailwindcss/postcss": "^4.3.5",
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^13.2.0",
     "cors": "^2.8.6",
@@ -50,6 +50,7 @@
   },
   "devDependencies": {
     "@sparticuz/chromium": "^158.0.1",
+    "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",

@@ -20,6 +20,23 @@ The compatible updates bundled with the requisition-outcome change keep the exis
 
 Run it before merging any change that touches layout, table columns, tab strips or the module hero. It is not part of `npm test` (it needs a browser and takes about a minute); `npm run test:all` runs both. `MOBILE_AUDIT_SHOT_DIR=/tmp/audit` saves a screenshot of each route at each viewport, which is the quickest way to review a layout change visually.
 
+## Legacy import classification
+
+`server/utils/dataMigration.js` decides what an uploaded spreadsheet is by looking at its headers (`detectKind`). Two rules matter and are easy to get wrong:
+
+- **A staff roster always loses.** The guard used to fire only when the file had *no* customer column, so a roster listing each technician's assigned accounts fell through to the customer importer and created fake subscribers from staff rows. Importing staff as customers is the expensive mistake, so any explicit staff column (`employee id`, `staff id`, `department`, …) now wins over customer columns and the file is refused with `staff_unsupported`.
+- **`stage` means sales.** Sales pipeline exports used to match nothing and were reported as "Not recognized". They are now recognised (`kind: 'sales'`) and imported into `sales_pipeline`, matched on the normalised company name so re-importing an export updates leads instead of duplicating them. An unknown stage falls back to `Lead` rather than violating the column's CHECK constraint and aborting the file. A lead never creates a deployment — that stays a deliberate act in the Sales screen.
+
+`importOrder` runs `sales` first, because a lead is the earliest record of a prospective customer.
+
+"Not recognized" now reports the columns it actually saw (`observedHeaders`) and lists the recognised record types, so an unmapped file is something an operator can act on rather than a dead end. When adding a new import kind, add it to `detectKind`, the row filter in `buildSheetRows`, the dispatch in `importLegacyFiles`, `importOrder`, and the footer text in `client/src/pages/Customers.jsx`.
+
+## Local setup
+
+`node_modules` is gitignored, so pulling a commit that bumps Vite or Tailwind leaves an older tree on disk. The symptom is misleading — the dev server reports the *old* version and then fails on a package the new commit added (`Cannot find package '@tailwindcss/postcss' imported from client/postcss.config.js`), which reads like a project bug rather than a missing install.
+
+`scripts/checkDependencies.js` runs before `npm run dev`, `npm run client` and `npm run build`, compares the installed versions of the build toolchain against `package.json`, and exits with the exact command to run. `postcss.config.js` (both copies) additionally names the missing package and the fix instead of throwing a bare `ERR_MODULE_NOT_FOUND`.
+
 ## Invoice settlement
 
 An invoice used to be issuable and voidable but never payable — there was no way to record money received against one. That is now the `invoice_payments` table plus `GET/POST /api/accounting/invoices/:id/payments` and `DELETE .../payments/:paymentId`.

@@ -694,9 +694,19 @@ export default function Customers() {
                   {summary.type === 'CSV error review' && `${summary.errorCells} spreadsheet error cells · CSV not imported`}
                   {summary.queriesCreated !== undefined && `${summary.queriesCreated} queries created · ${summary.queriesUpdated || 0} updated`}
                   {summary.deploymentsCreated !== undefined && `${summary.deploymentsCreated} deployments created · ${summary.deploymentsUpdated || 0} updated`}
+                  {summary.salesCreated !== undefined && `${summary.salesCreated} leads created · ${summary.salesUpdated || 0} updated`}
+                  {summary.unknownStages > 0 && ` · ${summary.unknownStages} rows had an unknown stage and were imported as Lead`}
                   {summary.ledgerEntriesImported !== undefined && `${summary.ledgerEntriesImported} ledger rows imported`}
-                  {summary.rowsSkipped > 0 && ` · ${summary.rowsSkipped} empty, invalid, or ambiguous rows skipped`}
+                  {summary.rowsSkipped > 0 && summary.type === 'Staff import unavailable'
+                    ? ` · ${summary.rowsSkipped} staff rows left untouched`
+                    : summary.rowsSkipped > 0 && ` · ${summary.rowsSkipped} empty, invalid, or ambiguous rows skipped`}
                 </p>
+                {summary.type === 'Not recognized' && summary.observedHeaders?.length > 0 && (
+                  <p className="mt-2 break-words text-xs text-rose-800">
+                    <span className="font-bold">Columns found:</span> {summary.observedHeaders.slice(0, 15).join(', ')}
+                    {summary.observedHeaders.length > 15 ? `, and ${summary.observedHeaders.length - 15} more` : ''}
+                  </p>
+                )}
                 {summary.type === 'Formula review' && summary.formulaLocations?.length > 0 && <p className="mt-2 break-words text-xs text-rose-800">Cells to check (up to 20): {summary.formulaLocations.map((item) => `${item.sheet}!${item.cell}`).join(', ')}</p>}
                 {summary.type === 'CSV error review' && summary.errorLocations?.length > 0 && <p className="mt-2 break-words text-xs text-rose-800">Cells to check (up to 20): {summary.errorLocations.map((item) => `${item.sheet}!${item.cell}`).join(', ')}</p>}
                 {summary.type === 'Original file archived' && (
@@ -708,7 +718,7 @@ export default function Customers() {
               </div>
             ))}
           </div>
-          <p className="mt-3 text-xs text-blue-800">Successfully archived XLSX, XLS, CSV and HTML uploads are retained unchanged; the report notes any indexing errors. Employee lists do not create staff accounts here; use the HR staff importer. Mapped imports include the customer profile workbook’s individual payments and support logs, client and enterprise lists, query logs, deployments, day books and the HTML income records. Unmapped cells remain in the downloadable original.</p>
+          <p className="mt-3 text-xs text-blue-800">Successfully archived XLSX, XLS, CSV and HTML uploads are retained unchanged; the report notes any indexing errors. Employee lists do not create staff accounts here; use the HR staff importer. Mapped imports include the customer profile workbook’s individual payments and support logs, client and enterprise lists, query logs, deployments, day books, sales pipeline exports and the HTML income records. Unmapped cells remain in the downloadable original.</p>
         </section>
       )}
 

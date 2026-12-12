@@ -44,9 +44,16 @@ describe('API readiness indicator', () => {
     expect(await screen.findByRole('status', { name: 'API status: API degraded' })).toBeTruthy();
 
     cleanup();
+    // A transport failure is confirmed by a second failed check before the badge
+    // claims the API is unreachable; one dropped poll is usually a wake-from-sleep
+    // or a dev-server restart and a flickering red badge trains people to ignore it.
+    vi.useFakeTimers();
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network unavailable'); }));
     render(<ServiceStatus />);
-    expect(await screen.findByRole('status', { name: 'API status: API unreachable' })).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'API status: Checking API' })).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    expect(screen.getByRole('status', { name: 'API status: API unreachable' })).toBeTruthy();
+    vi.useRealTimers();
   });
 
   it('times out a stalled readiness check and aborts the request', async () => {
@@ -62,12 +69,11 @@ describe('API readiness indicator', () => {
     const { unmount } = render(<ServiceStatus />);
 
     expect(fetchMock).toHaveBeenCalledOnce();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(8_000);
-    });
-
-    expect(screen.getByRole('status', { name: 'API status: API unreachable' })).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
+    // First timeout only holds at "checking"; the retry confirms it.
     expect(requestSignal.aborted).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(9_500); });
+    expect(screen.getByRole('status', { name: 'API status: API unreachable' })).toBeTruthy();
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -79,11 +85,14 @@ describe('API readiness indicator', () => {
       .mockResolvedValueOnce(healthResponse());
     vi.stubGlobal('fetch', fetchMock);
     render(<ServiceStatus />);
-    await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
-    expect(screen.getByRole('status', { name: 'API status: API unreachable' })).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry API readiness check' })); });
+    // The first stalled body holds at "checking" and schedules one retry; that
+    // retry succeeds, so the badge never wrongly reports the API as down.
+    await act(async () => { await vi.advanceTimersByTimeAsync(9_500); });
     expect(screen.getByRole('status', { name: 'API status: API ready' })).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    // The manual retry control only exists while the badge is unhappy, so it is
+    // asserted here as absent rather than clicked.
+    expect(screen.queryByRole('button', { name: 'Retry API readiness check' })).toBeNull();
   });
 
   it('recovers on reconnect even when the previous fetch ignores abort', async () => {

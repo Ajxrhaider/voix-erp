@@ -143,6 +143,74 @@ test('staff rosters are not mistaken for customer profiles or provisioned as acc
   assert.equal(db.prepare("SELECT count(*) AS n FROM users WHERE id = 'EMP-SYNTH-EXAMPLE'").get().n, 0);
 });
 
+test('a staff roster that also carries customer columns is still refused, not imported as customers', () => {
+  // Regression: the roster guard only fired when *no* customer column was
+  // present, so a roster listing each technician's assigned accounts fell
+  // through to the customer importer and created fake subscribers from staff
+  // rows — the most expensive mistake this importer can make.
+  const file = csvFile('roster-with-accounts.csv', [
+    ['Employee ID', 'Full Name', 'Department', 'Customer Name', 'Voix Number'],
+    ['EMP-SYNTH-9001', 'Synthetic Technician', 'Fiber Operations', 'Synthetic Subscriber Ltd', 'VN-SYNTH-0001']
+  ]);
+  assert.equal(readMigrationFile(file)[0].kind, 'staff_unsupported');
+  const result = importLegacyFiles([file]);
+  assert.ok(result.summaries.some((summary) => summary.type === 'Staff import unavailable'));
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customers WHERE name = 'Synthetic Subscriber Ltd'").get().n, 0);
+});
+
+test('a sales pipeline export is recognized, imported once, and updated on re-import', () => {
+  const file = csvFile('sales-pipeline.csv', [
+    ['Demo Lead ID (reference only)', 'Customer / Company Name', 'Customer Type', 'Contact Email', 'Contact Phone', 'Location', 'Survey Details', 'Proposed Plan', 'Expected Value NGN', 'Stage', 'Notes'],
+    ['SALE-SYNTH-001', 'Synthetic Orchid Apartments', 'FTTH', 'orchid@example.test', '08000000001', 'Synthetic Estate', 'Survey pending', 'FTTH 30 Mbps', '32500', 'Lead', 'Synthetic'],
+    ['SALE-SYNTH-002', 'Synthetic Cedar Park', 'Enterprise', 'cedar@example.test', '08000000002', 'Synthetic Park', 'Fiber check requested', 'Dedicated 50 Mbps', '80000', 'closing/won', 'Synthetic']
+  ]);
+  assert.equal(readMigrationFile(file)[0]?.kind, 'sales', 'recognizes a sales pipeline export by its Stage column');
+
+  const first = importLegacyFiles([file]);
+  const summary = first.summaries.find((entry) => entry.type === 'Sales pipeline');
+  assert.ok(summary, JSON.stringify(first.summaries));
+  assert.equal(summary.salesCreated, 2);
+  assert.equal(summary.rowsSkipped, 0);
+
+  // Stage vocabulary is normalised: the sheet said "closing/won".
+  const won = db.prepare("SELECT stage, amount, proposed_plan FROM sales_pipeline WHERE customer_name = 'Synthetic Cedar Park'").get();
+  assert.equal(won.stage, 'Closing/Won');
+  assert.equal(won.amount, 80000);
+
+  // Re-importing the same export updates rather than duplicating: a pipeline
+  // with the same lead twice cannot be worked.
+  const second = importLegacyFiles([file]);
+  const secondSummary = second.summaries.find((entry) => entry.type === 'Sales pipeline');
+  assert.equal(secondSummary.salesCreated, 0);
+  assert.equal(secondSummary.salesUpdated, 2);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM sales_pipeline WHERE customer_name LIKE 'Synthetic %Park' OR customer_name LIKE 'Synthetic Orchid%'").get().n, 2);
+});
+
+test('a recognized file never produces a "Not recognized" row, and an unknown one explains itself', () => {
+  const known = csvFile('income-ok.csv', [
+    ['Date', 'Invoice Number', 'Customer Name', 'Customer Type', 'Category', 'Gross Amount'],
+    ['2026-01-15', 'INV-SYNTH-NOTREC-1', 'Synthetic NotRec Customer', 'FTTH', 'Imported Income', '2500']
+  ]);
+  // Parse only: this test is about classification, and importing here would
+  // create a customer that the exact-count tests later in this file assert on.
+  const knownSheets = readMigrationFile(known);
+  assert.equal(knownSheets[0]?.kind, 'income', 'an income export is mapped');
+
+  // An unmapped file must say what was seen, so the operator can act on it.
+  // The header is deliberately unrelated to every mapped type *and* to the
+  // fixtures the later tests in this file count, so this test cannot change
+  // their totals.
+  const unknown = csvFile('mystery.csv', [['Widget Code', 'Gizmo Serial', 'Colour Shade'], ['W-1', 'S-1', 'Blue']]);
+  const unknownReport = importLegacyFiles([unknown]);
+  const note = unknownReport.summaries.find((summary) => summary.type === 'Not recognized');
+  assert.ok(note, 'an unmapped file is reported');
+  assert.ok(note.observedHeaders.includes('Widget Code'), `expected observed headers, got ${JSON.stringify(note.observedHeaders)}`);
+  // The unmapped file is archived (so it is never lost) but creates no records.
+  const archived = db.prepare('SELECT count(*) AS count FROM import_archives WHERE original_name = ?').get('mystery.csv');
+  assert.equal(archived.count, 1, 'an unrecognised file is still archived');
+  assert.match(note.message, /Recognised files are/);
+});
+
 test('imports the supported legacy account, payment, income, expense, query and deployment formats repeatably', () => {
   const files = legacyFiles();
 
