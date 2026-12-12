@@ -19,7 +19,7 @@ import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import * as XLSX from 'xlsx';
 import { Download, LoaderCircle, RefreshCw } from 'lucide-react';
 import { addMonthsClamped, getBusinessIsoDate } from '../utils/billingDates.js';
-import { formatMoney, toAmount } from '../utils/money.js';
+import { formatKoboAmount, formatMoney, toAmount } from '../utils/money.js';
 
 const INCOME_CATEGORIES = [
   "Monthly Bandwidth Subscription",
@@ -382,7 +382,9 @@ export default function Accounting() {
           { label: 'Next due date', key: 'next_due_date' },
           { label: 'Aging bucket', value: (customer) => RECEIVABLE_BUCKET_LABELS[customer.aging_bucket] || 'Current' },
           { label: 'Days overdue', key: 'days_overdue' },
-          { label: 'Outstanding balance (NGN)', key: 'outstanding_balance' }
+          // The API reports kobo; the CSV must read as naira, so divide rather
+          // than printing the raw integer.
+          { label: 'Outstanding balance (NGN)', value: (customer) => (Number(customer.outstanding_balance || 0) / 100).toFixed(2) }
         ]
       };
     }
@@ -628,7 +630,7 @@ export default function Accounting() {
                 ].map(([label, key]) => (
                   <div key={key} className={`rounded-xl border p-3 ${key === 'total' ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-white'}`}>
                     <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
-                    <p className={`mt-1 text-sm font-black ${key === 'total' ? 'text-rose-800' : 'text-slate-900'}`}>{formatMoney(agingReport.summary?.[key])}</p>
+                    <p className={`mt-1 text-sm font-black ${key === 'total' ? 'text-rose-800' : 'text-slate-900'}`}>{formatKoboAmount(agingReport.summary?.[key])}</p>
                   </div>
                 ))}
               </div>
@@ -654,7 +656,12 @@ export default function Accounting() {
                         <td className="p-3 font-mono">{customer.next_due_date || '—'}</td>
                         <td className="p-3"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${customer.aging_bucket === 'current' ? 'bg-emerald-100 text-emerald-800' : customer.aging_bucket === '90_plus' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'}`}>{RECEIVABLE_BUCKET_LABELS[customer.aging_bucket] || 'Current'}</span></td>
                         <td className="p-3 text-right">{Number(customer.days_overdue || 0) || '—'}</td>
-                        <td className="p-3 text-right font-mono font-bold text-slate-900">{formatMoney(customer.outstanding_balance)}</td>
+                        <td className="p-3 text-right font-mono font-bold text-slate-900">
+                          {formatKoboAmount(customer.outstanding_balance)}
+                          {Number(customer.open_invoice_count || 0) > 0 && (
+                            <p className="mt-0.5 text-[10px] font-normal text-slate-500">{customer.open_invoice_count} open invoice{Number(customer.open_invoice_count) === 1 ? '' : 's'}</p>
+                          )}
+                        </td>
                         <td className="p-3 text-right">
                           <button
                             type="button"

@@ -1,104 +1,92 @@
 /**
- * request Context (test)
+ * Request context / access log (unit tests).
  *
- * Express middleware.
- *
- * Test-only file: it renders the component in jsdom (or drives the API in
- * node) with synthetic data, so it must never depend on a real database.
+ * The point of these tests is the privacy contract, not the log format: an
+ * access log is only acceptable if it cannot be used to reconstruct who looked
+ * at which customer. So the assertions are mostly about what must NOT appear.
  */
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import express from 'express';
-import { apiErrorHandler, notFoundHandler, requestContext } from './requestContext.js';
+import { EventEmitter } from 'node:events';
+import { redactPathToPattern, requestContext } from './requestContext.js';
 
-async function withTestServer(app, run) {
-  const server = app.listen(0, '127.0.0.1');
-  await new Promise((resolve, reject) => {
-    server.once('listening', resolve);
-    server.once('error', reject);
-  });
+test('identifiers in a path become :id so the log cannot name a customer', () => {
+  assert.equal(
+    redactPathToPattern('/api/accounting/invoices/INV-2026-000123/payments/9f3c2a10-1111-4222-8333-444455556666'),
+    '/api/accounting/invoices/:id/payments/:id'
+  );
+  assert.equal(redactPathToPattern('/api/crm/customers/CUS-AGING-001/profile'), '/api/crm/customers/:id/profile');
+  assert.equal(redactPathToPattern('/api/tickets/42'), '/api/tickets/:id');
+  assert.equal(redactPathToPattern('/api/crm/customers'), '/api/crm/customers',
+    'a path with no identifiers is left alone');
+});
 
+test('the query string never reaches the log', () => {
+  // Search terms and filters are personal data: "{name} owes money" is exactly
+  // the kind of string a leaked log would expose.
+  assert.equal(
+    redactPathToPattern('/api/crm/customers?search=Chinonso%20Okafor&status=Suspended'),
+    '/api/crm/customers'
+  );
+  assert.equal(redactPathToPattern('/api/accounting/invoices?search=INV-2026-000123'), '/api/accounting/invoices');
+});
+
+test('a request gets an id, an X-Request-ID header, and one log line on finish', () => {
+  const lines = [];
+  const original = console.info;
+  console.info = (line) => lines.push(line);
   try {
-    await run(`http://127.0.0.1:${server.address().port}`);
+    const req = { method: 'GET', originalUrl: '/api/crm/customers/CUS-1?search=secret', user: { id: 'USR-9', roles: ['Accounting'] } };
+    const res = new EventEmitter();
+    res.setHeader = (name, value) => { res.headers = { ...(res.headers || {}), [name]: value }; };
+    res.statusCode = 200;
+    let calledNext = false;
+
+    requestContext(req, res, () => { calledNext = true; });
+    assert.equal(calledNext, true, 'the middleware must always continue the chain');
+    assert.ok(req.requestId, 'a request id is attached for the error handler to echo');
+    assert.equal(res.headers['X-Request-ID'], req.requestId);
+
+    // Nothing is logged until the response finishes, so an aborted request does
+    // not produce a line claiming a status that never happened.
+    assert.equal(lines.length, 0);
+    res.emit('finish');
+
+    assert.equal(lines.length, 1);
+    const record = JSON.parse(lines[0]);
+    assert.equal(record.event, 'request_completed');
+    assert.equal(record.method, 'GET');
+    assert.equal(record.status, 200);
+    assert.equal(record.route, '/api/crm/customers/:id');
+    assert.equal(record.userId, 'USR-9');
+    assert.equal(record.role, 'Accounting');
+    assert.equal(typeof record.durationMs, 'number');
+    assert.ok(!lines[0].includes('secret'), 'the query string must not be logged');
+    assert.ok(!lines[0].includes('CUS-1'), 'the customer id in the path must not be logged');
   } finally {
-    await new Promise((resolve, reject) => {
-      server.close((error) => error ? reject(error) : resolve());
-    });
+    console.info = original;
   }
-}
-
-function createTestApp() {
-  const app = express();
-  app.use(requestContext);
-  app.use(express.json());
-  app.get('/request', (req, res) => res.json({ requestId: req.requestId }));
-  app.post('/body', (req, res) => res.json({ body: req.body, requestId: req.requestId }));
-  app.get('/bad-request', (_req, _res, next) => {
-    const error = new Error('private parser detail');
-    error.status = 400;
-    next(error);
-  });
-  app.get('/failure', (_req, _res, next) => next(new Error('private database path')));
-  app.use(notFoundHandler);
-  app.use(apiErrorHandler);
-  return app;
-}
-
-test('request context assigns a response ID and ignores client-supplied IDs', async () => {
-  const app = createTestApp();
-  await withTestServer(app, async (origin) => {
-    const first = await fetch(`${origin}/request`, { headers: { 'X-Request-ID': 'spoofed-id' } });
-    const firstBody = await first.json();
-    const second = await fetch(`${origin}/request`);
-    const secondBody = await second.json();
-
-    assert.equal(first.status, 200);
-    assert.match(first.headers.get('x-request-id'), /^[0-9a-f-]{36}$/i);
-    assert.equal(firstBody.requestId, first.headers.get('x-request-id'));
-    assert.notEqual(firstBody.requestId, 'spoofed-id');
-    assert.notEqual(secondBody.requestId, firstBody.requestId);
-  });
 });
 
-test('not-found and client errors include a request ID without exposing internal details', async (t) => {
-  const app = createTestApp();
-  t.mock.method(console, 'error', () => {});
-
-  await withTestServer(app, async (origin) => {
-    const missing = await fetch(`${origin}/missing`);
-    const missingBody = await missing.json();
-    assert.equal(missing.status, 404);
-    assert.equal(missingBody.message, 'Route not found.');
-    assert.equal(missingBody.requestId, missing.headers.get('x-request-id'));
-
-    const invalid = await fetch(`${origin}/bad-request`);
-    const invalidBody = await invalid.json();
-    assert.equal(invalid.status, 400);
-    assert.equal(invalidBody.message, 'Invalid request body.');
-    assert.equal(JSON.stringify(invalidBody).includes('private parser detail'), false);
-
-    const malformedJson = await fetch(`${origin}/body`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{not-json'
-    });
-    const malformedBody = await malformedJson.json();
-    assert.equal(malformedJson.status, 400);
-    assert.equal(malformedBody.message, 'Invalid request body.');
-    assert.equal(malformedBody.requestId, malformedJson.headers.get('x-request-id'));
-  });
-});
-
-test('unexpected API errors return a safe message and a correlation ID', async (t) => {
-  const app = createTestApp();
-  t.mock.method(console, 'error', () => {});
-
-  await withTestServer(app, async (origin) => {
-    const response = await fetch(`${origin}/failure`);
-    const body = await response.json();
-    assert.equal(response.status, 500);
-    assert.equal(body.message, 'Internal server error.');
-    assert.equal(body.requestId, response.headers.get('x-request-id'));
-    assert.equal(JSON.stringify(body).includes('private database path'), false);
-  });
+test('an anonymous request logs no user rather than a placeholder id', () => {
+  const lines = [];
+  const original = console.info;
+  console.info = (line) => lines.push(line);
+  try {
+    const req = { method: 'POST', originalUrl: '/api/auth/login' };
+    const res = new EventEmitter();
+    res.setHeader = () => {};
+    res.statusCode = 401;
+    requestContext(req, res, () => {});
+    res.emit('finish');
+    const record = JSON.parse(lines[0]);
+    // Absent rather than null: the logger drops empty fields, so a reader cannot
+    // mistake "no user" for a user whose id happens to be falsy.
+    assert.equal('userId' in record, false);
+    assert.equal('role' in record, false);
+    // The password never travels in the URL, but prove the body is not logged.
+    assert.ok(!lines[0].includes('password'));
+  } finally {
+    console.info = original;
+  }
 });

@@ -1,5 +1,20 @@
 [
   {
+    "id": "invoice-settlement-and-access-log",
+    "title": "Invoices can be paid: settlement tracking, honest aging, and a privacy-safe access log",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "An invoice could be issued and voided but never paid. That gap is closed: money is now recorded against a specific invoice, and the register shows invoiced, paid and balance per line, with unpaid / part paid / paid derived from the money rather than stored as a status. Recording a payment also reduces the customer's account balance, so a customer who has paid stops being chased; reversing a payment, which requires a reason, puts the debt back. Overpayment is refused with an explanation instead of being silently trimmed. Aging now ages only the unpaid part of each invoice and is built from the invoices themselves, so a partly paid invoice no longer ages its full value, and the register and the report are asserted to agree. Customer statements show invoiced, paid and balance per line. Every request now writes one access-log line (route pattern, status, duration, user, role) with identifiers redacted and no query strings, so 'who downloaded this statement' finally has an answer.",
+    "details": [
+      "invoice_payments table + GET/POST/DELETE /api/accounting/invoices/:id/payments",
+      "shared/invoiceSettlement.js derives unpaid/part_paid/paid from kobo amounts",
+      "payments reduce the CRM balance; reversals restore it; both audited",
+      "aged receivables ages outstanding money per invoice, in kobo",
+      "statement PDF prints invoiced / paid / balance per line",
+      "requestContext writes one redacted access-log line per request"
+    ]
+  },
+  {
     "id": "one-money-format-and-customer-statements",
     "title": "One money format everywhere, customer statements, and a layout audit that catches clipped tabs",
     "kind": "Feature",

@@ -7,7 +7,7 @@
  * describes how the client, server and shared modules fit together.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Ban, Download, FilePlus2, FileText, LoaderCircle, Plus, Trash2, X } from 'lucide-react';
+import { Ban, Download, FilePlus2, FileText, LoaderCircle, Plus, Trash2, Undo2, Wallet, X } from 'lucide-react';
 import { getBusinessIsoDate } from '../../utils/billingDates.js';
 import CsvExportButton from '../CsvExportButton.jsx';
 import { formatKoboAmount } from '../../utils/money.js';
@@ -88,6 +88,19 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
   const [voidTarget, setVoidTarget] = useState(null);
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
+  /**
+   * Settlement state.
+   *
+   * `paymentTarget` is the invoice the operator is recording money against;
+   * `paymentTargetPayments` caches what has already been received so the dialog
+   * can show the running balance and offer a reversal without a second fetch.
+   */
+  const [paymentTarget, setPaymentTarget] = useState(null);
+  const [paymentTargetPayments, setPaymentTargetPayments] = useState([]);
+  const [paymentForm, setPaymentForm] = useState({ amount: '', paid_on: '', method: 'Transfer', reference: '', note: '' });
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [paymentError, setPaymentError] = useState('');
+  const [reversingId, setReversingId] = useState('');
 
   // Both requests share one signal so closing the tab or unmounting the panel
   // cannot leave a state update behind; a failure is retryable in place.
@@ -132,9 +145,15 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
       const matchesSearch = !normalizedSearch
         || String(invoice.invoice_number || '').toLowerCase().includes(normalizedSearch)
         || String(invoice.customer_name || '').toLowerCase().includes(normalizedSearch);
+      // Settlement states (unpaid / part paid / paid) are derived from the
+      // money, not stored, so they are matched against the derived value rather
+      // than `invoice.status`, which only ever says issued or void.
+      const settlement = invoice.settlement_status
+        || (Number(invoice.amount_paid_kobo || 0) <= 0
+          ? 'unpaid'
+          : Number(invoice.amount_paid_kobo || 0) >= Number(invoice.total_kobo || 0) ? 'paid' : 'part_paid');
       const matchesStatus = statusFilter === 'all'
-        || invoice.status === statusFilter
-        || (statusFilter === 'overdue' && isOverdue(invoice, today));
+        || (statusFilter === 'overdue' ? isOverdue(invoice, today) : settlement === statusFilter || invoice.status === statusFilter);
       return matchesSearch && matchesStatus;
     });
   }, [invoices, search, statusFilter, today]);
@@ -275,9 +294,117 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
     }
   };
 
+  /**
+   * Open the record-payment dialog for one invoice.
+   *
+   * The dialog pre-fills the full outstanding amount because that is what
+   * happens most of the time — an operator recording a bank transfer that
+   * settles the invoice should not have to retype the figure and risk a typo.
+   */
+  const openPaymentDialog = async (invoice) => {
+    setActionError('');
+    setPaymentError('');
+    setPaymentTarget(invoice);
+    setPaymentTargetPayments([]);
+    setPaymentForm({
+      amount: (outstandingOf(invoice) / 100).toFixed(2),
+      paid_on: today,
+      method: 'Transfer',
+      reference: '',
+      note: ''
+    });
+    try {
+      const response = await authFetch(`/api/accounting/invoices/${encodeURIComponent(invoice.id)}/payments`);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) return;
+      setPaymentTargetPayments(Array.isArray(data.payments) ? data.payments : []);
+    } catch {
+      // The list is a convenience; recording a payment must still work offline
+      // of it, so a failed lookup is silent here.
+    }
+  };
+
+  const recordPayment = async (event) => {
+    event.preventDefault();
+    if (!paymentTarget) return;
+    setPaymentError('');
+    setPaymentSaving(true);
+    try {
+      const response = await authFetch(`/api/accounting/invoices/${encodeURIComponent(paymentTarget.id)}/payments`, {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: paymentForm.amount,
+          paid_on: paymentForm.paid_on || today,
+          method: paymentForm.method,
+          reference: paymentForm.reference,
+          note: paymentForm.note
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'The payment could not be recorded.');
+      setNotice(data.message || 'Payment recorded.');
+      setPaymentTarget(null);
+      setPaymentTargetPayments([]);
+      await loadData();
+    } catch (error) {
+      setPaymentError(error.message || 'The payment could not be recorded.');
+    } finally {
+      setPaymentSaving(false);
+    }
+  };
+
+  /**
+   * Reverse a payment. A reversal always needs a reason: it is the only record
+   * of why money disappeared from an invoice, and a silent delete destroys the
+   * audit trail that makes the ledger defensible.
+   */
+  const reversePayment = async (payment) => {
+    if (!paymentTarget) return;
+    const reason = window.prompt('Why is this payment being reversed? (3–500 characters)');
+    if (reason === null) return;
+    if (reason.trim().length < 3) {
+      setPaymentError('Enter at least 3 characters explaining the reversal.');
+      return;
+    }
+    setPaymentError('');
+    setReversingId(payment.id);
+    try {
+      const response = await authFetch(
+        `/api/accounting/invoices/${encodeURIComponent(paymentTarget.id)}/payments/${encodeURIComponent(payment.id)}`,
+        { method: 'DELETE', body: JSON.stringify({ reason: reason.trim() }) }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'The payment could not be reversed.');
+      setNotice('The payment was reversed.');
+      setPaymentTargetPayments((current) => current.filter((entry) => entry.id !== payment.id));
+      await loadData();
+      // Refresh the dialog's own invoice copy so the pre-filled amount matches
+      // the new balance instead of the one the operator already settled.
+      setPaymentTarget((current) => (current
+        ? { ...current, amount_paid_kobo: data.amount_paid_kobo, outstanding_kobo: Math.max(0, Number(current.total_kobo || 0) - Number(data.amount_paid_kobo || 0)) }
+        : current));
+      setPaymentForm((current) => ({ ...current, amount: (Math.max(0, Number(paymentTarget.total_kobo || 0) - Number(data.amount_paid_kobo || 0)) / 100).toFixed(2) }));
+    } catch (error) {
+      setPaymentError(error.message || 'The payment could not be reversed.');
+    } finally {
+      setReversingId('');
+    }
+  };
+
   const issuedCount = invoices.filter((invoice) => invoice.status === 'issued').length;
   const voidCount = invoices.filter((invoice) => invoice.status === 'void').length;
   const overdueInvoices = invoices.filter((invoice) => isOverdue(invoice, today));
+  // Money still owed across issued invoices. The API sends `outstanding_kobo`;
+  // older payloads only carry `total_kobo`, and a payment already recorded by
+  // hand must not be counted twice, so fall back to total minus paid.
+  const outstandingOf = (invoice) => (invoice.outstanding_kobo !== undefined
+    ? Number(invoice.outstanding_kobo || 0)
+    : Math.max(0, Number(invoice.total_kobo || 0) - Number(invoice.amount_paid_kobo || 0)));
+  const openInvoices = invoices.filter((invoice) => invoice.status === 'issued' && outstandingOf(invoice) > 0);
+  const outstandingTotalKobo = openInvoices.reduce((total, invoice) => total + outstandingOf(invoice), 0);
+  const paidTotalKobo = invoices
+    .filter((invoice) => invoice.status === 'issued')
+    .reduce((total, invoice) => total + Number(invoice.amount_paid_kobo || 0), 0);
 
   return (
     <section className="space-y-5" aria-labelledby="invoice-generator-title">
@@ -285,7 +412,7 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
         <div>
           <p className="text-xs font-bold uppercase tracking-wide text-voix-700">Standalone billing</p>
           <h2 id="invoice-generator-title" className="mt-1 text-xl font-black text-slate-950">Invoice generator</h2>
-          <p className="mt-1 max-w-2xl text-sm text-slate-600">Issue and download itemized invoices. An invoice does not post a payment, change a customer balance, or create a receipt.</p>
+          <p className="mt-1 max-w-2xl text-sm text-slate-600">Issue and download itemized invoices, then record the money received against them. A recorded payment reduces the customer's account balance and the invoice's outstanding amount, and every payment and reversal is written to the audit trail.</p>
         </div>
         {canManage && (
           <button type="button" onClick={() => { setActionError(''); setForm(blankInvoiceForm()); setFormOpen(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-voix-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-voix-800">
@@ -303,7 +430,14 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
       {actionError && !formOpen && !voidTarget && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{actionError}</p>}
       {notice && !formOpen && !voidTarget && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">{notice}</p>}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className={`col-span-2 rounded-xl border p-4 sm:col-span-1 ${outstandingTotalKobo > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white'}`}>
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Outstanding</p>
+          <p className={`mt-1 text-xl font-black sm:text-2xl ${outstandingTotalKobo > 0 ? 'text-amber-900' : 'text-slate-950'}`}>{moneyFromKobo(outstandingTotalKobo)}</p>
+          <p className="mt-0.5 text-[11px] font-semibold text-slate-600">
+            {paidTotalKobo > 0 ? `${moneyFromKobo(paidTotalKobo)} received so far` : 'No payments received yet'}
+          </p>
+        </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Issued</p>
           <p className="mt-1 text-2xl font-black text-slate-950">{issuedCount}</p>
@@ -325,11 +459,14 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
 
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <input aria-label="Search invoices" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search invoice or customer" className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm text-slate-900 placeholder:text-slate-500" />
+          <input aria-label="Search invoices" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search invoice or customer" className="min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900 placeholder:text-slate-500 sm:w-72" />
           <select aria-label="Filter invoices by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900">
             <option value="all">All statuses</option>
             <option value="issued">Issued</option>
             <option value="overdue">Overdue</option>
+            <option value="unpaid">Unpaid</option>
+            <option value="part_paid">Part paid</option>
+            <option value="paid">Paid</option>
             <option value="void">Void</option>
           </select>
         </div>
@@ -347,6 +484,9 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
               { label: 'Subtotal (NGN)', value: (invoice) => (Number(invoice.subtotal_kobo || 0) / 100).toFixed(2) },
               { label: 'VAT (NGN)', value: (invoice) => (Number(invoice.vat_kobo || 0) / 100).toFixed(2) },
               { label: 'Total (NGN)', value: (invoice) => (Number(invoice.total_kobo || 0) / 100).toFixed(2) },
+              { label: 'Paid (NGN)', value: (invoice) => (Number(invoice.amount_paid_kobo || 0) / 100).toFixed(2) },
+              { label: 'Outstanding (NGN)', value: (invoice) => (outstandingOf(invoice) / 100).toFixed(2) },
+              { label: 'Settlement', value: (invoice) => invoice.settlement_status || (outstandingOf(invoice) > 0 ? 'unpaid' : 'paid') },
               { label: 'Status', key: 'status' },
               { label: 'Overdue', value: (invoice) => (isOverdue(invoice, today) ? 'Yes' : 'No') },
               { label: 'Days overdue', value: (invoice) => overdueDays(invoice, today) }
@@ -366,7 +506,7 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="erp-readable-table w-full min-w-[980px] text-left text-sm">
+            <table className="erp-readable-table w-full min-w-[1040px] text-left text-sm">
               <thead className="bg-slate-900 text-white">
                 <tr>
                   <th className="p-3 font-bold">Invoice</th>
@@ -376,6 +516,7 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
                   <th className="p-3 text-right font-bold">Subtotal</th>
                   <th className="p-3 text-right font-bold">VAT</th>
                   <th className="p-3 text-right font-bold">Total</th>
+                  <th className="p-3 text-right font-bold">Balance</th>
                   <th className="p-3 font-bold">Status</th>
                   <th className="p-3 text-right font-bold">Actions</th>
                 </tr>
@@ -390,12 +531,32 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
                     <td className="p-3 text-right font-mono">{moneyFromKobo(invoice.subtotal_kobo)}</td>
                     <td className="p-3 text-right font-mono">{moneyFromKobo(invoice.vat_kobo)}</td>
                     <td className="p-3 text-right font-mono font-bold text-slate-950">{moneyFromKobo(invoice.total_kobo)}</td>
+                    <td className="p-3 text-right font-mono">
+                      {invoice.status === 'void'
+                        ? <span className="text-slate-400">—</span>
+                        : (
+                          <>
+                            <span className={outstandingOf(invoice) > 0 ? 'font-bold text-amber-900' : 'font-bold text-emerald-800'}>
+                              {moneyFromKobo(outstandingOf(invoice))}
+                            </span>
+                            {Number(invoice.amount_paid_kobo || 0) > 0 && (
+                              <p className="mt-0.5 text-[10px] font-normal text-slate-500">{moneyFromKobo(invoice.amount_paid_kobo)} paid</p>
+                            )}
+                          </>
+                        )}
+                    </td>
                     <td className="p-3">
                       {/* Overdue is a derived state, not a stored status: the
                           invoice is still issued, the due date has just passed.
                           Both chips stay on one line so the row height is stable. */}
                       <div className="flex flex-wrap items-center gap-1 whitespace-nowrap">
                         <span className={`rounded-full px-2 py-1 text-xs font-bold ${invoice.status === 'void' ? 'bg-slate-200 text-slate-700' : 'bg-emerald-100 text-emerald-900'}`}>{invoice.status}</span>
+                        {invoice.status === 'issued' && outstandingOf(invoice) <= 0 && (
+                          <span className="rounded-full bg-emerald-600 px-2 py-1 text-xs font-bold text-white">paid</span>
+                        )}
+                        {invoice.status === 'issued' && outstandingOf(invoice) > 0 && Number(invoice.amount_paid_kobo || 0) > 0 && (
+                          <span className="rounded-full bg-sky-100 px-2 py-1 text-xs font-bold text-sky-900">part paid</span>
+                        )}
                         {isOverdue(invoice, today) && (
                           <span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-bold text-rose-900">
                             overdue {overdueDays(invoice, today)}d
@@ -409,6 +570,16 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
                           {downloadingId === invoice.id ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
                           PDF
                         </button>
+                        {canManage && invoice.status === 'issued' && outstandingOf(invoice) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => void openPaymentDialog(invoice)}
+                            title="Record money received against this invoice"
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100"
+                          >
+                            <Wallet className="h-3.5 w-3.5" /> Payment
+                          </button>
+                        )}
                         {canManage && invoice.status === 'issued' && <button type="button" onClick={() => { setVoidTarget(invoice); setVoidReason(''); setActionError(''); }} className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-2.5 text-xs font-bold text-rose-800 hover:bg-rose-100"><Ban className="h-3.5 w-3.5" /> Void</button>}
                       </div>
                     </td>
@@ -550,6 +721,134 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
                 <button type="submit" disabled={saving || customers.length === 0 || !canManage} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-voix-700 px-4 text-sm font-bold text-white hover:bg-voix-800 disabled:cursor-not-allowed disabled:opacity-50">
                   {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FilePlus2 className="h-4 w-4" />}
                   {saving ? 'Issuing invoice…' : 'Issue & download PDF'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {paymentTarget && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/70 p-4" role="presentation">
+          <section role="dialog" aria-modal="true" aria-labelledby="record-payment-title" className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-emerald-200 bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="record-payment-title" className="text-lg font-black text-slate-950">Record payment</h3>
+                <p className="mt-1 text-sm text-slate-600">
+                  {paymentTarget.invoice_number} · {paymentTarget.customer_name}
+                </p>
+              </div>
+              <button type="button" onClick={() => setPaymentTarget(null)} disabled={paymentSaving} aria-label="Close record payment dialog" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"><X className="h-5 w-5" /></button>
+            </div>
+
+            {/* The three figures an operator needs before typing: what was
+                billed, what has arrived, and what is still owed. */}
+            <dl className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Invoiced</dt>
+                <dd className="mt-0.5 font-mono text-sm font-bold text-slate-900">{moneyFromKobo(paymentTarget.total_kobo)}</dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Received</dt>
+                <dd className="mt-0.5 font-mono text-sm font-bold text-emerald-800">{moneyFromKobo(paymentTarget.amount_paid_kobo)}</dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Outstanding</dt>
+                <dd className="mt-0.5 font-mono text-sm font-black text-amber-900">{moneyFromKobo(outstandingOf(paymentTarget))}</dd>
+              </div>
+            </dl>
+
+            {paymentError && <p role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{paymentError}</p>}
+
+            <form onSubmit={recordPayment} className="mt-4 space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block text-sm font-semibold text-slate-800">
+                  Amount received (NGN)
+                  <input
+                    required
+                    inputMode="decimal"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={paymentForm.amount}
+                    onChange={(event) => setPaymentForm((current) => ({ ...current, amount: event.target.value }))}
+                    className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-950"
+                  />
+                </label>
+                <label className="block text-sm font-semibold text-slate-800">
+                  Date received
+                  <input
+                    required
+                    type="date"
+                    value={paymentForm.paid_on}
+                    onChange={(event) => setPaymentForm((current) => ({ ...current, paid_on: event.target.value }))}
+                    className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-950"
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block text-sm font-semibold text-slate-800">
+                  Method
+                  <select
+                    value={paymentForm.method}
+                    onChange={(event) => setPaymentForm((current) => ({ ...current, method: event.target.value }))}
+                    className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-950"
+                  >
+                    {['Transfer', 'Cash', 'Cheque', 'POS', 'USSD', 'Other'].map((method) => <option key={method} value={method}>{method}</option>)}
+                  </select>
+                </label>
+                <label className="block text-sm font-semibold text-slate-800">
+                  Reference / teller number
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={paymentForm.reference}
+                    onChange={(event) => setPaymentForm((current) => ({ ...current, reference: event.target.value }))}
+                    placeholder="Optional"
+                    className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-950"
+                  />
+                </label>
+              </div>
+              <label className="block text-sm font-semibold text-slate-800">
+                Note
+                <input
+                  type="text"
+                  maxLength={500}
+                  value={paymentForm.note}
+                  onChange={(event) => setPaymentForm((current) => ({ ...current, note: event.target.value }))}
+                  placeholder="Optional"
+                  className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-950"
+                />
+              </label>
+
+              {paymentTargetPayments.length > 0 && (
+                <div className="rounded-lg border border-slate-200">
+                  <p className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-600">Already received</p>
+                  <ul className="divide-y divide-slate-100">
+                    {paymentTargetPayments.map((payment) => (
+                      <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                        <span className="font-mono font-bold text-slate-900">{moneyFromKobo(payment.amount_kobo)}</span>
+                        <span className="text-slate-600">{payment.paid_on}{payment.method ? ` · ${payment.method}` : ''}{payment.reference ? ` · ${payment.reference}` : ''}</span>
+                        <button
+                          type="button"
+                          onClick={() => void reversePayment(payment)}
+                          disabled={reversingId === payment.id}
+                          aria-label={`Reverse the ${moneyFromKobo(payment.amount_kobo)} payment dated ${payment.paid_on}`}
+                          className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-1 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          {reversingId === payment.id ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Undo2 className="h-3 w-3" />} Reverse
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setPaymentTarget(null)} disabled={paymentSaving} className="min-h-10 rounded-lg border border-slate-300 px-4 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">Cancel</button>
+                <button type="submit" disabled={paymentSaving || !paymentForm.amount} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50">
+                  {paymentSaving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Wallet className="h-4 w-4" />}
+                  {paymentSaving ? 'Recording…' : 'Record payment'}
                 </button>
               </div>
             </form>

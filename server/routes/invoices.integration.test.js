@@ -129,10 +129,18 @@ test('standalone invoice issuance persists annual numbering and VAT without post
   assert.equal(listed.length, 1);
   assert.equal(listed[0].invoice_number, 'INV-2026-000001');
   assert.equal(listed[0].status, 'issued');
+  // The list projection is deliberately closed: it names every field that may
+  // leave the server. Settlement fields are additive and must be here, so a new
+  // column cannot silently start leaking customer data without this failing.
   assert.deepEqual(Object.keys(listed[0]).sort(), [
     'id', 'invoice_number', 'customer_name', 'invoice_date', 'due_date',
-    'subtotal_kobo', 'vat_kobo', 'total_kobo', 'status', 'days_overdue'
+    'subtotal_kobo', 'vat_kobo', 'total_kobo', 'status', 'days_overdue',
+    'amount_paid_kobo', 'outstanding_kobo', 'settlement_status'
   ].sort());
+  // A freshly issued invoice is unpaid and owes its full total.
+  assert.equal(listed[0].settlement_status, 'unpaid');
+  assert.equal(listed[0].amount_paid_kobo, 0);
+  assert.equal(listed[0].outstanding_kobo, 474747);
   // The fixture's due date is in the past, so the list marks it overdue.
   assert.ok(listed[0].days_overdue > 0, 'past-due issued invoice reports days overdue');
   for (const privateField of ['customer_id', 'customer_email', 'created_by_label', 'created_at']) {
