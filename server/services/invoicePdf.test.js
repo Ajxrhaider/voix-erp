@@ -103,6 +103,9 @@ test('money, VAT and totals survive the round trip', async () => {
   assert.match(text, /NGN 2,250\.00/);
   assert.match(text, /TOTAL DUE/);
   assert.match(text, /NGN 32,250\.00/);
+  // The total is also written in words: if the figures are altered after
+  // printing, the words no longer agree and the invoice is void on its face.
+  assert.match(text, /Thirty-Two Thousand, Two Hundred Fifty Naira Only/);
   assert.match(text, /11 Dec 2026/);
   assert.match(text, /11 Jan 2027/);
 });

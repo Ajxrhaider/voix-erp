@@ -17,6 +17,13 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Clock } from 'lucide-react';
 import { evaluateTicketSla, formatSlaDuration } from '../../../../shared/sla.js';
 
 const OPEN_STATUSES = new Set(['open', 'escalated', 'on hold', 'in progress']);
+// A ticket that a technician has already picked up (in progress / escalated /
+// on hold) has had its first response. The shared response clock only knows
+// statuses that record an answer, so it counted a live, worked ticket as "no
+// first response" and pushed it into this panel on the strength of a response
+// that had in fact happened. Response-clock breaches are therefore evaluated
+// against open tickets only.
+const AWAITING_FIRST_RESPONSE = new Set(['open']);
 const PREVIEW_LIMIT = 3;
 
 /**
@@ -33,7 +40,8 @@ export function selectTicketsNeedingAttention(tickets = [], { now = Date.now(), 
     if (!OPEN_STATUSES.has(status)) continue;
     const sla = evaluateTicketSla(ticket, { now });
     if (!sla) continue;
-    const urgent = sla.state === 'breached' || sla.state === 'at_risk' || sla.response_state === 'breached';
+    const responseBreached = AWAITING_FIRST_RESPONSE.has(status) && sla.response_state === 'breached';
+    const urgent = sla.state === 'breached' || sla.state === 'at_risk' || responseBreached;
     if (!urgent) continue;
     rows.push({ ticket, sla });
   }
@@ -99,7 +107,7 @@ export default function AttentionPanel({ tickets = [], className = '' }) {
                 <Clock aria-hidden="true" className="h-3 w-3" />
                 {breached
                   ? `${formatSlaDuration(Math.abs(sla.remaining_minutes))} over`
-                  : sla.response_state === 'breached'
+                  : AWAITING_FIRST_RESPONSE.has(String(ticket?.status || '').trim().toLowerCase()) && sla.response_state === 'breached'
                     ? 'No first response'
                     : `${formatSlaDuration(sla.remaining_minutes)} left`}
               </span>

@@ -41,7 +41,7 @@ describe('executive dashboard aggregate values', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText('₦12,345')).toBeTruthy();
+    expect(screen.getByText('NGN 12,345')).toBeTruthy();
     expect(screen.getByText('42')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Executive snapshot' })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Open Human Resources role overview/ }).getAttribute('href')).toBe('/roles/human-resources');
@@ -79,7 +79,7 @@ describe('executive dashboard aggregate values', () => {
 
     expect(screen.queryByText(/NaN/)).toBeNull();
     // Gross revenue and sales pipeline both fall back to zero.
-    expect(screen.getAllByText('₦0').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('NGN 0').length).toBeGreaterThanOrEqual(2);
   });
 
   it('sums only finite ledger amounts when no revenue summary is available', () => {
@@ -113,7 +113,7 @@ describe('executive dashboard aggregate values', () => {
     );
 
     // Only the valid income row counts; expenses and junk are excluded.
-    expect(screen.getByText('₦2,500')).toBeTruthy();
+    expect(screen.getByText('NGN 2,500')).toBeTruthy();
     expect(screen.queryByText(/NaN/)).toBeNull();
   });
 });

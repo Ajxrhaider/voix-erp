@@ -70,7 +70,7 @@ describe('sales pipeline filters and metrics', () => {
     renderSales(sales);
 
     expect(screen.getByRole('status').textContent).toContain('Showing 3 of 3 deals');
-    expect(screen.getByText('₦77,500')).toBeTruthy();
+    expect(screen.getByText('NGN 77,500.00')).toBeTruthy();
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search sales pipeline' }), {
       target: { value: 'Business Park' }
@@ -151,7 +151,7 @@ describe('sales pipeline confirmation and lead entry flows', () => {
     fireEvent.change(screen.getByLabelText('Contact Phone'), { target: { value: '+2348000000009' } });
     fireEvent.change(screen.getByLabelText('Exact Location / Address'), { target: { value: 'TEST-ONLY Demo Zone' } });
     fireEvent.change(screen.getByLabelText('Proposed Plan'), { target: { value: 'Synthetic 25 Mbps' } });
-    fireEvent.change(screen.getByLabelText('Deployment Amount / Initial Payment (₦)'), { target: { value: '50000' } });
+    fireEvent.change(screen.getByLabelText('Deployment amount / initial payment (NGN)'), { target: { value: '50000' } });
     fireEvent.submit(dialog.querySelector('form'));
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Register Sales Lead' })).toBeNull());
@@ -159,6 +159,6 @@ describe('sales pipeline confirmation and lead entry flows', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Log New Deal' }));
     expect(screen.getByLabelText('Customer / Enterprise Name').value).toBe('');
     expect(screen.getByLabelText('Contact Phone').value).toBe('');
-    expect(screen.getByLabelText('Deployment Amount / Initial Payment (₦)').value).toBe('');
+    expect(screen.getByLabelText('Deployment amount / initial payment (NGN)').value).toBe('');
   });
 });

@@ -21,6 +21,7 @@ import { AppContext } from '../context/AppContext';
 import RoleWorkspaceBar from '../components/RoleWorkspaceBar.jsx';
 import AttentionPanel from '../components/ServiceLevels/AttentionPanel.jsx';
 import { MODULE_NAV_ITEMS, hasModuleAccess } from '../utils/moduleAccess.js';
+import { formatMoney } from '../utils/money.js';
 
 const isActiveTicket = (ticket) => !['closed', 'resolved', 'converted to work order'].includes(String(ticket.status || '').trim().toLowerCase());
 const isActiveWorkOrder = (workOrder) => !['fulfilled', 'closed', 'cancelled', 'canceled'].includes(String(workOrder.status || '').trim().toLowerCase());
@@ -175,7 +176,7 @@ export default function Dashboard() {
           <div className="erp-readable-list app-stagger grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard
               title="Gross revenue"
-              value={`₦${kpis.grossIncome.toLocaleString('en-NG')}`}
+              value={formatMoney(kpis.grossIncome, { maximumFractionDigits: 0 })}
               detail="Recorded income"
               icon={Banknote}
               tone="bg-emerald-50 text-emerald-700"
@@ -193,7 +194,7 @@ export default function Dashboard() {
             />
             <MetricCard
               title="Sales pipeline"
-              value={`₦${kpis.pipelineValue.toLocaleString('en-NG')}`}
+              value={formatMoney(kpis.pipelineValue, { maximumFractionDigits: 0 })}
               detail="Open deal value"
               icon={TrendingUp}
               tone="bg-amber-50 text-amber-700"

@@ -40,8 +40,8 @@ describe('finance trend chart', () => {
 
     expect(await screen.findByText('Income vs expense trend')).toBeTruthy();
     expect(authFetch).toHaveBeenCalledWith('/api/accounting/trends?months=6', expect.objectContaining({ signal: expect.any(AbortSignal) }));
-    expect(screen.getByText('₦350,000')).toBeTruthy();
-    expect(screen.getByText('₦130,000')).toBeTruthy();
+    expect(screen.getByText('NGN 350,000')).toBeTruthy();
+    expect(screen.getByText('NGN 130,000')).toBeTruthy();
     expect(screen.getByText(/Strongest month: Mar 26/)).toBeTruthy();
     // Every month in the window is labelled, including the empty one. A window
     // inside one calendar year drops the redundant year from the bar captions.
@@ -49,9 +49,9 @@ describe('finance trend chart', () => {
     expect(screen.getByText('Feb')).toBeTruthy();
     expect(screen.getByText('Mar')).toBeTruthy();
     // Values are printed under each bar so touch users are not left with tooltips.
-    expect(screen.getByText('₦100k')).toBeTruthy();
-    expect(screen.getByText('₦250k')).toBeTruthy();
-    expect(screen.getByText('₦0')).toBeTruthy();
+    expect(screen.getByText('NGN 100k')).toBeTruthy();
+    expect(screen.getByText('NGN 250k')).toBeTruthy();
+    expect(screen.getByText('NGN 0')).toBeTruthy();
     expect(screen.getByRole('img', { name: /Income and expense by month from Jan 26 to Mar 26/ })).toBeTruthy();
   });
 
@@ -72,9 +72,9 @@ describe('finance trend chart', () => {
     expect(screen.getByText('Dec 25')).toBeTruthy();
     expect(screen.getByText('Jan 26')).toBeTruthy();
     // Millions keep one decimal below ten million and drop it above.
-    expect(screen.getByText('₦1.2m')).toBeTruthy();
-    expect(screen.getByText('₦1.5m')).toBeTruthy();
-    expect(screen.getByText('₦900k')).toBeTruthy();
+    expect(screen.getByText('NGN 1.2m')).toBeTruthy();
+    expect(screen.getByText('NGN 1.5m')).toBeTruthy();
+    expect(screen.getByText('NGN 900k')).toBeTruthy();
   });
 
   it('re-requests the trend when a different window is selected', async () => {
@@ -96,7 +96,7 @@ describe('finance trend chart', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    expect(await screen.findByText('₦350,000')).toBeTruthy();
+    expect(await screen.findByText('NGN 350,000')).toBeTruthy();
     expect(authFetch).toHaveBeenCalledTimes(2);
   });
 });

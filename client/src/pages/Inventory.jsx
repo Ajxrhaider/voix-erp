@@ -12,6 +12,7 @@ import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { PackageSearch, Plus, ArrowRightSquare, Search, X, ClipboardCheck, LoaderCircle } from 'lucide-react';
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
+import { formatMoney } from '../utils/money.js';
 
 const blankInventoryForm = () => ({ item_name: '', category: 'Active Equipment', qty: '', unit_cost: '', min_alert_qty: 5 });
 
@@ -302,7 +303,7 @@ export default function Inventory() {
                 {canViewFinancialInventory && <td className="p-3 text-xs text-slate-700">{item.category}</td>}
                 <td className="p-3 text-right font-mono font-bold text-lg text-slate-900">{item.qty}</td>
                 {canViewFinancialInventory && <>
-                  <td className="p-3 text-right font-mono text-slate-700 whitespace-nowrap">₦{Number(item.unit_cost || 0).toLocaleString()}</td>
+                  <td className="p-3 text-right font-mono text-slate-700 whitespace-nowrap">{formatMoney(item.unit_cost)}</td>
                   <td className="p-3 text-center whitespace-nowrap">
                     {isLowStock(item) ? <span className="px-2 py-1 bg-red-100 text-red-900 rounded text-[10px] font-bold">LOW STOCK</span> : <span className="px-2 py-1 bg-emerald-100 text-emerald-900 rounded text-[10px] font-bold">HEALTHY</span>}
                   </td>
@@ -352,12 +353,12 @@ export default function Inventory() {
               <div><label htmlFor="inventory-new-item-category" className="text-[10px] font-bold text-slate-900 block mb-1">Category</label><select id="inventory-new-item-category" value={formData.category} disabled={isAddingItem || procurementUnknown} onChange={e => setFormData((current) => ({ ...current, category: e.target.value }))} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold disabled:opacity-60"><option>Active Equipment</option><option>Passive Fiber</option><option>Drop Cable</option><option>Accessories</option></select></div>
               <div className="grid grid-cols-2 gap-3">
                 <div><label htmlFor="inventory-new-item-quantity" className="text-[10px] font-bold text-slate-900 block mb-1">Quantity</label><input id="inventory-new-item-quantity" type="number" min="1" step="1" required placeholder="Qty" value={formData.qty} disabled={isAddingItem || procurementUnknown} onChange={e => setFormData((current) => ({ ...current, qty: e.target.value }))} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono font-bold disabled:opacity-60" /></div>
-                <div><label htmlFor="inventory-new-item-unit-cost" className="text-[10px] font-bold text-slate-900 block mb-1">Cost/Unit (₦)</label><input id="inventory-new-item-unit-cost" type="number" min="0.01" step="0.01" required placeholder="Cost/Unit (₦)" value={formData.unit_cost} disabled={isAddingItem || procurementUnknown} onChange={e => setFormData((current) => ({ ...current, unit_cost: e.target.value }))} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono font-bold disabled:opacity-60" /></div>
+                <div><label htmlFor="inventory-new-item-unit-cost" className="text-[10px] font-bold text-slate-900 block mb-1">Cost per unit (NGN)</label><input id="inventory-new-item-unit-cost" type="number" min="0.01" step="0.01" required placeholder="Cost per unit (NGN)" value={formData.unit_cost} disabled={isAddingItem || procurementUnknown} onChange={e => setFormData((current) => ({ ...current, unit_cost: e.target.value }))} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono font-bold disabled:opacity-60" /></div>
               </div>
               <p role="status" aria-live="polite" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900">
                 {estimatedProcurementTotal === null
                   ? 'Enter a supported whole quantity and unit cost (up to two decimal places) to preview the total.'
-                  : `Total expense to post: ₦${estimatedProcurementTotal.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                  : `Total expense to post: ${formatMoney(estimatedProcurementTotal)}`}
               </p>
               {procurementUnknown && <button type="button" onClick={() => { procurementUnknownRef.current = false; setProcurementUnknown(false); setFormData(blankInventoryForm()); setErrorMessage(''); setIsModalOpen(false); }} className="min-h-11 w-full rounded-lg border border-amber-700 px-4 py-2 text-sm font-bold text-amber-900">I checked inventory and the expense ledger; close</button>}
               <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">

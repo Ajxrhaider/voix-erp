@@ -9,22 +9,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, LoaderCircle, RefreshCw } from 'lucide-react';
 import CsvExportButton from '../CsvExportButton.jsx';
+import { formatMoney } from '../../utils/money.js';
 
 // Income and expense are drawn side by side for each month. The bars are plain
 // elements rather than a charting dependency so the panel stays light and every
 // value remains available to screen readers and CSV exports.
 const WINDOW_OPTIONS = [3, 6, 12, 24];
 
-const naira = (value) => `₦${Number(value || 0).toLocaleString('en-NG', { maximumFractionDigits: 0 })}`;
+const naira = (value) => formatMoney(value, { maximumFractionDigits: 0 });
 
-// Compact form for the bar caption: ₦3.6m / ₦702k. The exact amount stays in
+// Compact form for the bar caption: NGN 3.6m / NGN 702k. The exact amount stays in
 // the tooltip and in the screen-reader line under each bar.
 const shortNaira = (value) => {
   const amount = Number(value || 0);
-  if (!amount) return '₦0';
-  if (Math.abs(amount) >= 1000000) return `₦${(amount / 1000000).toFixed(Math.abs(amount) >= 10000000 ? 0 : 1)}m`;
-  if (Math.abs(amount) >= 1000) return `₦${Math.round(amount / 1000)}k`;
-  return `₦${amount}`;
+  if (!amount) return 'NGN 0';
+  if (Math.abs(amount) >= 1000000) return `NGN ${(amount / 1000000).toFixed(Math.abs(amount) >= 10000000 ? 0 : 1)}m`;
+  if (Math.abs(amount) >= 1000) return `NGN ${Math.round(amount / 1000)}k`;
+  return formatMoney(amount, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 };
 
 // Bar captions drop the year when the whole window sits inside one calendar

@@ -135,7 +135,7 @@ describe('standalone invoice generator controls', () => {
     await user.type(screen.getByRole('spinbutton', { name: 'Line item unit price in naira' }), '100');
     await user.type(screen.getByRole('textbox', { name: 'Notes / payment terms' }), 'Synthetic UI test only');
 
-    expect(screen.getByText('₦215.00')).toBeTruthy();
+    expect(screen.getByText('NGN 215.00')).toBeTruthy();
     const invoiceDate = screen.getByLabelText('Invoice date').value;
     const dueDate = screen.getByLabelText('Due date').value;
     await user.click(screen.getByRole('button', { name: 'Issue & download PDF' }));
@@ -210,7 +210,7 @@ describe('standalone invoice generator controls', () => {
 
     // The summary card carries the same count the filter uses.
     expect(screen.getAllByText('Overdue').length).toBeGreaterThan(0);
-    // 21500 kobo = ₦215.00, rendered with the panel's naira formatter.
+    // 21500 kobo = NGN 215.00, rendered with the panel's naira formatter.
     expect(screen.getByText(/215\.00 past due/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Filter invoices by status'), { target: { value: 'overdue' } });

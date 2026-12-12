@@ -19,6 +19,7 @@ import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import * as XLSX from 'xlsx';
 import { Download, LoaderCircle, RefreshCw } from 'lucide-react';
 import { addMonthsClamped, getBusinessIsoDate } from '../utils/billingDates.js';
+import { formatMoney, toAmount } from '../utils/money.js';
 
 const INCOME_CATEGORIES = [
   "Monthly Bandwidth Subscription",
@@ -43,7 +44,6 @@ export default function Accounting() {
   const { notify } = useFeedback();
 
   const [activeTab, setActiveTab] = useState('excel-grid');
-  const [currencySymbol] = useState('₦');
   const [searchQuery, setSearchQuery] = useState('');
   const [customerTypeFilter, setCustomerTypeFilter] = useState('ALL');
   const [vatFilter, setVatFilter] = useState('ALL');
@@ -60,6 +60,10 @@ export default function Accounting() {
   const [agingRefreshKey, setAgingRefreshKey] = useState(0);
   const [receiptDownloadingId, setReceiptDownloadingId] = useState(null);
   const [receiptError, setReceiptError] = useState('');
+  // Statement downloads are tracked separately from receipts so two buttons in
+  // the same table cannot share a spinner and lie about what is in flight.
+  const [statementDownloadingId, setStatementDownloadingId] = useState(null);
+  const [statementError, setStatementError] = useState('');
   const canViewFinancialReports = hasRole(['Accounting', 'Management', 'GM', 'Dev']);
   const canExportFinancialRecords = hasRole(['Accounting', 'Management', 'GM', 'Dev']);
   const canDownloadReceipts = hasRole(['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev']);
@@ -294,10 +298,10 @@ export default function Accounting() {
       "Customer Type": r.customer_type,
       "Income Category": r.category,
       "Description": r.description,
-      "Gross Receipts (₦)": r.gross_amount,
+      "Gross receipts (NGN)": r.gross_amount,
       "VAT Status": r.is_vat_exempt ? "Exempted" : "7.5% Taxed",
-      "7.5% Output VAT (₦)": r.vat_amount,
-      "Net Revenue (₦)": r.net_amount,
+      "Output VAT (NGN)": r.vat_amount,
+      "Net revenue (NGN)": r.net_amount,
       "Payment Mode": r.payment_mode,
       "Next Due Date": r.next_due_date,
       "Received By": r.received_by
@@ -305,6 +309,35 @@ export default function Accounting() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detailedRows), "Income Day Book");
     XLSX.writeFile(wb, `Voix_ERP_Income_DayBook_${getBusinessIsoDate()}.xlsx`);
+  };
+
+  /**
+   * Download one customer's statement of account (the document a customer asks
+   * for when they dispute a balance). Read-only on the server: it posts nothing.
+   */
+  const downloadStatement = async (customer) => {
+    setStatementDownloadingId(customer.customer_id);
+    setStatementError('');
+    try {
+      const response = await authFetch(`/api/accounting/receivables/${encodeURIComponent(customer.customer_id)}/statement.pdf`);
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.message || 'Statement could not be generated.');
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = `statement-${String(customer.voix_no || customer.customer_id).replace(/[^A-Za-z0-9-]/g, '')}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (error) {
+      setStatementError(error.message || 'Statement could not be generated.');
+    } finally {
+      setStatementDownloadingId(null);
+    }
   };
 
   const downloadReceipt = async (entry) => {
@@ -417,7 +450,10 @@ export default function Accounting() {
         </div>
       )}
     >
-      <div className="bg-white p-2 rounded-xl border border-slate-200 flex space-x-2 text-xs font-bold overflow-x-auto custom-scrollbar mb-6 w-full">
+      {/* Tabs wrap instead of scrolling: a scrollable strip with no visible
+          scrollbar looks like missing tabs, and the last one here is the Invoice
+          Generator. Role-gated tabs simply are not rendered. */}
+      <div className="bg-white p-2 rounded-xl border border-slate-200 flex flex-wrap gap-2 text-xs font-bold mb-6 w-full">
         <button onClick={() => setActiveTab('requisitions')} aria-label="Requisitions awaiting accounting" className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'requisitions' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>✍️ Requisition Approvals</button>
         <button onClick={() => setActiveTab('excel-grid')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'excel-grid' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📊 Income Day Book</button>
         <button onClick={() => setActiveTab('due-register')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'due-register' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>⏰ Renewal Register</button>
@@ -450,15 +486,15 @@ export default function Accounting() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6 w-full">
         <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
           <p className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider">Gross Revenue Received</p>
-          <p className="text-xl sm:text-2xl font-bold text-slate-900 mt-1">{currencySymbol}{totals.gross.toLocaleString(undefined, {minimumFractionDigits: 2})}</p>
+          <p className="text-xl sm:text-2xl font-bold text-slate-900 mt-1">{formatMoney(totals.gross)}</p>
         </div>
         <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
           <p className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider">7.5% Output VAT Deducted</p>
-          <p className="text-xl sm:text-2xl font-bold text-amber-700 mt-1">{currencySymbol}{totals.vat.toLocaleString(undefined, {minimumFractionDigits: 2})}</p>
+          <p className="text-xl sm:text-2xl font-bold text-amber-700 mt-1">{formatMoney(totals.vat)}</p>
         </div>
         <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
           <p className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider">Net Earned Revenue</p>
-          <p className="text-xl sm:text-2xl font-bold text-emerald-700 mt-1">{currencySymbol}{totals.net.toLocaleString(undefined, {minimumFractionDigits: 2})}</p>
+          <p className="text-xl sm:text-2xl font-bold text-emerald-700 mt-1">{formatMoney(totals.net)}</p>
         </div>
         <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
           <p className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider">Client Ratio</p>
@@ -483,7 +519,7 @@ export default function Accounting() {
             <table className="erp-readable-table w-full text-left text-xs border-collapse font-mono min-w-[1100px]">
               <thead>
                 <tr className="bg-slate-900 text-white font-sans text-[11px]">
-                  <th className="p-2.5 border-r border-slate-800">Date</th><th className="p-2.5 border-r border-slate-800">Invoice #</th><th className="p-2.5 border-r border-slate-800">Customer Name</th><th className="p-2.5 text-center border-r border-slate-800">Type</th><th className="p-2.5 border-r border-slate-800">Category</th><th className="p-2.5 text-right bg-slate-800 border-r border-slate-800">Gross (₦)</th><th className="p-2.5 text-center border-r border-slate-800">VAT Status</th><th className="p-2.5 text-right bg-amber-950/60 border-r border-slate-800">7.5% VAT (₦)</th><th className="p-2.5 text-right bg-emerald-950/60 border-r border-slate-800">Net Revenue (₦)</th><th className="p-2.5 text-center border-r border-slate-800">Next Due</th><th className="p-2.5">Received By</th>{canDownloadReceipts && <th className="p-2.5">Receipt</th>}
+                  <th className="p-2.5 border-r border-slate-800">Date</th><th className="p-2.5 border-r border-slate-800">Invoice #</th><th className="p-2.5 border-r border-slate-800">Customer Name</th><th className="p-2.5 text-center border-r border-slate-800">Type</th><th className="p-2.5 border-r border-slate-800">Category</th><th className="p-2.5 text-right bg-slate-800 border-r border-slate-800">Gross (NGN)</th><th className="p-2.5 text-center border-r border-slate-800">VAT Status</th><th className="p-2.5 text-right bg-amber-950/60 border-r border-slate-800">7.5% VAT (NGN)</th><th className="p-2.5 text-right bg-emerald-950/60 border-r border-slate-800">Net revenue (NGN)</th><th className="p-2.5 text-center border-r border-slate-800">Next Due</th><th className="p-2.5">Received By</th>{canDownloadReceipts && <th className="p-2.5">Receipt</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-[11px]">
@@ -494,10 +530,10 @@ export default function Accounting() {
                     <td className="p-2.5 font-sans font-bold text-slate-900 border-r border-slate-100">{r.customer_name}</td>
                     <td className="p-2.5 text-center font-sans border-r border-slate-100"><span className={`px-2 py-0.5 rounded text-[10px] font-bold ${r.customer_type === 'FTTH' ? 'bg-blue-100 text-blue-900' : 'bg-purple-100 text-purple-900'}`}>{r.customer_type}</span></td>
                     <td className="p-2.5 font-sans text-slate-700 border-r border-slate-100">{r.category}</td>
-                    <td className="p-2.5 text-right font-bold text-slate-900 bg-slate-50 border-r border-slate-100">{currencySymbol}{r.gross_amount.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
+                    <td className="p-2.5 text-right font-bold text-slate-900 bg-slate-50 border-r border-slate-100">{formatMoney(r.gross_amount)}</td>
                     <td className="p-2.5 text-center font-sans font-bold text-slate-700 border-r border-slate-100">{r.is_vat_exempt ? 'EXEMPT' : '7.5% VAT'}</td>
-                    <td className="p-2.5 text-right font-bold text-amber-700 bg-amber-50/50 border-r border-slate-100">{r.vat_amount > 0 ? `${currencySymbol}${r.vat_amount.toLocaleString(undefined, {minimumFractionDigits: 2})}` : '-'}</td>
-                    <td className="p-2.5 text-right font-bold text-emerald-900 bg-emerald-50/50 border-r border-slate-100">{currencySymbol}{r.net_amount.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
+                    <td className="p-2.5 text-right font-bold text-amber-700 bg-amber-50/50 border-r border-slate-100">{toAmount(r.vat_amount) > 0 ? formatMoney(r.vat_amount) : '-'}</td>
+                    <td className="p-2.5 text-right font-bold text-emerald-900 bg-emerald-50/50 border-r border-slate-100">{formatMoney(r.net_amount)}</td>
                     <td className="p-2.5 text-center font-bold text-slate-900 border-r border-slate-100">{r.next_due_date}</td>
                     <td className="p-2.5 font-sans text-slate-600">{r.received_by}</td>
                     {canDownloadReceipts && <td className="p-2.5">
@@ -513,10 +549,10 @@ export default function Accounting() {
               <tfoot>
                 <tr className="bg-slate-900 text-white font-bold text-right text-xs">
                   <td colSpan="5" className="p-3 text-left font-sans uppercase tracking-wider">TOTAL REVENUE & VAT</td>
-                  <td className="p-3 text-white bg-slate-950">{currencySymbol}{totals.gross.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
+                  <td className="p-3 text-white bg-slate-950">{formatMoney(totals.gross)}</td>
                   <td className="border-r border-slate-800"></td>
-                  <td className="p-3 text-amber-400 bg-amber-950">{currencySymbol}{totals.vat.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
-                  <td className="p-3 text-emerald-400 bg-emerald-950">{currencySymbol}{totals.net.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
+                  <td className="p-3 text-amber-400 bg-amber-950">{formatMoney(totals.vat)}</td>
+                  <td className="p-3 text-emerald-400 bg-emerald-950">{formatMoney(totals.net)}</td>
                   <td colSpan={canDownloadReceipts ? 3 : 2} className="text-left font-sans text-slate-400 text-[10px] pl-3">{filteredRecords.length} Receipts</td>
                 </tr>
               </tfoot>
@@ -542,7 +578,7 @@ export default function Accounting() {
                     <td className="p-3 text-xs text-slate-600">{r.description}</td>
                     <td className="p-3 font-mono font-bold text-slate-900 bg-slate-50">{r.next_due_date}</td>
                     <td className="p-3 text-center"><span className={`px-2 py-1 rounded-full text-[10px] font-bold border ${r.badgeClass}`}>{r.status} ({r.diffDays}d)</span></td>
-                    <td className="p-3 text-right font-mono font-bold text-slate-900">₦{r.gross_amount.toLocaleString()}</td>
+                    <td className="p-3 text-right font-mono font-bold text-slate-900">{formatMoney(r.gross_amount)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -592,12 +628,13 @@ export default function Accounting() {
                 ].map(([label, key]) => (
                   <div key={key} className={`rounded-xl border p-3 ${key === 'total' ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-white'}`}>
                     <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
-                    <p className={`mt-1 text-sm font-black ${key === 'total' ? 'text-rose-800' : 'text-slate-900'}`}>{currencySymbol}{Number(agingReport.summary?.[key] || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                    <p className={`mt-1 text-sm font-black ${key === 'total' ? 'text-rose-800' : 'text-slate-900'}`}>{formatMoney(agingReport.summary?.[key])}</p>
                   </div>
                 ))}
               </div>
+              {statementError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-900">{statementError}</p>}
               <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                <table className="erp-readable-table w-full min-w-[850px] text-left text-xs">
+                <table className="erp-readable-table w-full min-w-[950px] text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600">
                     <tr>
                       <th className="p-3 font-bold">Customer / Voix No.</th>
@@ -606,6 +643,7 @@ export default function Accounting() {
                       <th className="p-3 font-bold">Aging bucket</th>
                       <th className="p-3 text-right font-bold">Days overdue</th>
                       <th className="p-3 text-right font-bold">Outstanding</th>
+                      <th className="p-3 text-right font-bold">Statement</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -616,14 +654,29 @@ export default function Accounting() {
                         <td className="p-3 font-mono">{customer.next_due_date || '—'}</td>
                         <td className="p-3"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${customer.aging_bucket === 'current' ? 'bg-emerald-100 text-emerald-800' : customer.aging_bucket === '90_plus' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'}`}>{RECEIVABLE_BUCKET_LABELS[customer.aging_bucket] || 'Current'}</span></td>
                         <td className="p-3 text-right">{Number(customer.days_overdue || 0) || '—'}</td>
-                        <td className="p-3 text-right font-mono font-bold text-slate-900">{currencySymbol}{Number(customer.outstanding_balance || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="p-3 text-right font-mono font-bold text-slate-900">{formatMoney(customer.outstanding_balance)}</td>
+                        <td className="p-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => downloadStatement(customer)}
+                            disabled={statementDownloadingId === customer.customer_id}
+                            aria-label={`Download statement of account for ${customer.name}`}
+                            title="Download the customer's statement of account as a PDF"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-bold text-voix-700 hover:bg-voix-50 disabled:opacity-50"
+                          >
+                            {statementDownloadingId === customer.customer_id
+                              ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                              : <Download className="h-3.5 w-3.5" />}
+                            {statementDownloadingId === customer.customer_id ? 'Preparing…' : 'PDF'}
+                          </button>
+                        </td>
                       </tr>
                     ))}
-                    {(agingReport.customers || []).length === 0 && <tr><td colSpan="6" className="p-8 text-center text-slate-500">No outstanding customer balances.</td></tr>}
+                    {(agingReport.customers || []).length === 0 && <tr><td colSpan="7" className="p-8 text-center text-slate-500">No outstanding customer balances.</td></tr>}
                   </tbody>
                 </table>
               </div>
-              <p className="text-[11px] text-slate-500">Accounts without a valid due date are grouped as current. Confirm balance and due-date data before collections follow-up.</p>
+              <p className="text-[11px] text-slate-500">Accounts without a valid due date are grouped as current. Confirm balance and due-date data before collections follow-up. A statement lists the invoice, due date and days overdue per account, so a customer can reconcile it line by line; it is a statement, not a demand or a receipt.</p>
             </>
           )}
         </section>
@@ -644,7 +697,7 @@ export default function Accounting() {
             <table className="erp-readable-table w-full text-left text-sm border-collapse min-w-[700px]">
               <thead>
                 <tr className="bg-slate-100 text-slate-800 font-bold border-y border-slate-200 text-xs">
-                  <th className="p-3">Stream Category</th><th className="p-3 text-center">Count</th><th className="p-3 text-right">Gross Total (₦)</th><th className="p-3 text-right text-amber-800">7.5% VAT (₦)</th><th className="p-3 text-right font-black">Net Income (₦)</th><th className="p-3 text-right">% Share</th>
+                  <th className="p-3">Stream Category</th><th className="p-3 text-center">Count</th><th className="p-3 text-right">Gross total (NGN)</th><th className="p-3 text-right text-amber-800">7.5% VAT (NGN)</th><th className="p-3 text-right font-black">Net income (NGN)</th><th className="p-3 text-right">% Share</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-slate-900">
@@ -652,9 +705,9 @@ export default function Accounting() {
                   <tr key={item.id} className="hover:bg-slate-50 transition">
                     <td className="p-3 font-bold">{item.category}</td>
                     <td className="p-3 text-center font-mono text-slate-600">{item.count}</td>
-                    <td className="p-3 text-right font-mono font-medium">₦{item.gross.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
-                    <td className="p-3 text-right font-mono font-bold text-amber-700">₦{item.vat.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-800">₦{item.net.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
+                    <td className="p-3 text-right font-mono font-medium">{formatMoney(item.gross)}</td>
+                    <td className="p-3 text-right font-mono font-bold text-amber-700">{formatMoney(item.vat)}</td>
+                    <td className="p-3 text-right font-mono font-bold text-emerald-800">{formatMoney(item.net)}</td>
                     <td className="p-3 text-right font-mono font-bold text-slate-500">{item.percentage}%</td>
                   </tr>
                 ))}
@@ -663,9 +716,9 @@ export default function Accounting() {
                 <tr className="bg-slate-900 text-white font-bold text-sm">
                   <td className="p-3 uppercase text-xs">TOTAL MONTHLY REVENUE</td>
                   <td className="p-3 text-center font-mono">{monthlyRecords.length}</td>
-                  <td className="p-3 text-right font-mono">₦{monthlySummaryData.totalGross.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
-                  <td className="p-3 text-right font-mono text-amber-400">₦{monthlySummaryData.totalVat.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
-                  <td className="p-3 text-right font-mono text-emerald-400">₦{monthlySummaryData.totalNet.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
+                  <td className="p-3 text-right font-mono">{formatMoney(monthlySummaryData.totalGross)}</td>
+                  <td className="p-3 text-right font-mono text-amber-400">{formatMoney(monthlySummaryData.totalVat)}</td>
+                  <td className="p-3 text-right font-mono text-emerald-400">{formatMoney(monthlySummaryData.totalNet)}</td>
                   <td className="p-3 text-right font-mono">100.0%</td>
                 </tr>
               </tfoot>
@@ -716,13 +769,13 @@ export default function Accounting() {
               <div className="bg-amber-50 border border-amber-200 p-3.5 rounded-xl space-y-3">
                 <div className="flex justify-between items-center"><span className="text-xs font-bold text-amber-900">💰 7.5% Auto-VAT Calculation Engine</span><label className="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-slate-800"><input type="checkbox" checked={formData.isVatExempt} onChange={e => setFormData({...formData, isVatExempt: e.target.checked})} className="w-4 h-4 rounded text-emerald-600 border-slate-400" /><span>VAT Exempt</span></label></div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Gross Amount (₦)</label><input type="number" required min="0.01" step="0.01" placeholder="0.00" value={formData.grossAmount} onChange={e => setFormData({...formData, grossAmount: e.target.value})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono font-bold bg-white text-slate-900 placeholder:text-slate-400" /></div>
+                  <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Gross amount (NGN)</label><input type="number" required min="0.01" step="0.01" placeholder="0.00" value={formData.grossAmount} onChange={e => setFormData({...formData, grossAmount: e.target.value})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono font-bold bg-white text-slate-900 placeholder:text-slate-400" /></div>
                   <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Calculation Type</label><select disabled={formData.isVatExempt} value={formData.vatCalculationType} onChange={e => setFormData({...formData, vatCalculationType: e.target.value})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white disabled:bg-slate-100 text-slate-900 font-bold"><option value="INCLUSIVE">Inclusive (7.5% Inside Total)</option><option value="EXCLUSIVE">Exclusive (+7.5% Added)</option></select></div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-amber-200 font-mono text-xs">
-                  <div className="text-slate-900 font-bold">Gross: ₦{calculatedTax.gross.toLocaleString(undefined, {minimumFractionDigits: 2})}</div>
-                  <div className="text-amber-800 font-bold">VAT: ₦{calculatedTax.vat.toLocaleString(undefined, {minimumFractionDigits: 2})}</div>
-                  <div className="text-emerald-800 font-bold">Net: ₦{calculatedTax.net.toLocaleString(undefined, {minimumFractionDigits: 2})}</div>
+                  <div className="text-slate-900 font-bold">Gross: {formatMoney(calculatedTax.gross)}</div>
+                  <div className="text-amber-800 font-bold">VAT: {formatMoney(calculatedTax.vat)}</div>
+                  <div className="text-emerald-800 font-bold">Net: {formatMoney(calculatedTax.net)}</div>
                 </div>
               </div>
 

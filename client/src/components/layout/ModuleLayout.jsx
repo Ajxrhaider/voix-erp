@@ -26,8 +26,13 @@ export default function ModuleLayout({
   // `wide`, which uses the canvas width and only caps at 1800px.
   return (
     <div className={`mx-auto w-full space-y-4 pb-10 sm:space-y-6 ${wide ? 'max-w-[1800px]' : 'max-w-7xl'}`}>
-      <header className="module-hero no-print flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 md:flex-row md:items-center">
-        <div className="module-hero-content flex min-w-0 items-center gap-3 sm:gap-4">
+      {/* The hero must survive *four* action buttons on a 1280px screen: the
+          action row is allowed to shrink, gives the title a floor, and wraps its
+          own buttons before the whole row drops below the heading. Without the
+          `min-w-0` on both sides the CSV export was pushed onto a second line
+          inside the hero while the three buttons above it stayed put. */}
+      <header className="module-hero no-print flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 md:flex-row md:items-start lg:items-center">
+        <div className="module-hero-content flex min-w-0 flex-1 items-center gap-3 sm:gap-4 md:basis-[22rem]">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-voix-50 text-voix-700 ring-1 ring-inset ring-voix-100 shadow-sm sm:h-12 sm:w-12">
             {icon || (
               <svg aria-hidden="true" className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -49,15 +54,22 @@ export default function ModuleLayout({
         </div>
 
         {(headerActions || csvExport) && (
-          <div className="module-hero-content flex w-full flex-wrap items-center gap-2 md:w-auto md:justify-end">
-            {csvExport && <CsvExportButton {...csvExport} />}
+          <div className="module-hero-content flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:max-w-[62%] md:justify-end lg:max-w-none">
             {headerActions}
+            {/* The export is placed after the module's primary actions: on a
+                phone the hero wraps, and a CSV download should never be the
+                first button a thumb lands on. */}
+            {csvExport && <CsvExportButton {...csvExport} />}
           </div>
         )}
       </header>
 
       {tabs && tabs.length > 0 && (
-        <nav aria-label={`${title} sections`} className="no-print flex w-full gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm custom-scrollbar">
+        // Tabs wrap rather than scroll: a horizontally scrolling strip looks
+        // identical to a clipped one (no scrollbar on macOS/mobile), so the last
+        // section — "Financial Statements" on Accounting — simply appeared to be
+        // missing. Wrapping keeps every section reachable at any width.
+        <nav aria-label={`${title} sections`} className="no-print flex w-full flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
           {tabs.map((tab) => (
             <button
               key={tab.id}

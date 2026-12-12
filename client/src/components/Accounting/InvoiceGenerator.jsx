@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ban, Download, FilePlus2, FileText, LoaderCircle, Plus, Trash2, X } from 'lucide-react';
 import { getBusinessIsoDate } from '../../utils/billingDates.js';
 import CsvExportButton from '../CsvExportButton.jsx';
+import { formatKoboAmount } from '../../utils/money.js';
 
 const FINANCE_ROLES = ['Accounting', 'Admin', 'Management', 'GM', 'Dev'];
 
@@ -41,7 +42,7 @@ function addDays(isoDate, days) {
 }
 
 function moneyFromKobo(amountKobo) {
-  return `₦${(Number(amountKobo || 0) / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return formatKoboAmount(amountKobo);
 }
 
 function newLine() {

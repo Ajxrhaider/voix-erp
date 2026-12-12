@@ -70,7 +70,7 @@ describe('financial statements panel', () => {
     await waitFor(() => expect(authFetch).toHaveBeenCalledWith(expect.stringContaining('/api/accounting/trial-balance?month='), expect.anything()));
 
     expect((await screen.findAllByText(/Cash & Bank/)).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('₦147,500.00').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('NGN 147,500.00').length).toBeGreaterThan(0);
     expect(screen.getByText('Categories placed in suspense')).toBeTruthy();
     expect(screen.getByText('Zzz unknown revenue')).toBeTruthy();
     expect(screen.getAllByText('Balanced').length).toBeGreaterThan(0);
@@ -84,8 +84,8 @@ describe('financial statements panel', () => {
     const panel = screen.getByRole('tabpanel');
     expect(within(panel).getByText('Operating Income')).toBeTruthy();
     // The heading uses the period selected on screen, not the payload label.
-    expect(within(panel).getByText(/Surplus for \w+ 2026: ₦60,000.00/)).toBeTruthy();
-    expect(within(panel).getByText(/Income ₦100,000.00 minus expenses ₦40,000.00/)).toBeTruthy();
+    expect(within(panel).getByText(/Surplus for \w+ 2026: NGN 60,000.00/)).toBeTruthy();
+    expect(within(panel).getByText(/Income NGN 100,000.00 minus expenses NGN 40,000.00/)).toBeTruthy();
   });
 
   it('switches to the balance sheet and shows the closing equation', async () => {
@@ -93,7 +93,7 @@ describe('financial statements panel', () => {
     await screen.findAllByText(/Cash & Bank/);
     fireEvent.click(screen.getByRole('tab', { name: 'Balance sheet' }));
     const panel = screen.getByRole('tabpanel');
-    expect(within(panel).getByText(/Assets ₦107,500.00 = Liabilities ₦7,500.00/)).toBeTruthy();
+    expect(within(panel).getByText(/Assets NGN 107,500.00 = Liabilities NGN 7,500.00/)).toBeTruthy();
     expect(within(panel).getByText('The sheet closes within one kobo.')).toBeTruthy();
   });
 
@@ -104,7 +104,7 @@ describe('financial statements panel', () => {
         statements
       }
     });
-    const alert = await screen.findByText(/out of balance by ₦500.00/);
+    const alert = await screen.findByText(/out of balance by NGN 500.00/);
     expect(alert).toBeTruthy();
   });
 

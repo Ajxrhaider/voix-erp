@@ -16,7 +16,9 @@
     "start": "node server/server.js",
     "backup:decrypt": "node server/scripts/decryptDatabaseBackup.js",
     "dev": "concurrently -k -p \"[{name}]\" -c \"orange.bold,blue.bold\" \"npm run server\" \"npm run client\"",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "test:layout": "node scripts/mobile-overflow-audit.js",
+    "test:all": "npm test && npm run test:layout"
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.3.5",

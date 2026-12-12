@@ -12,6 +12,7 @@ import db from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { listAuditEventPage, listAuditLogs, writeAuditLog } from '../services/auditLog.js';
 import { generatePaymentReceiptPdf, paymentReceiptNumber } from '../services/receiptPdf.js';
+import { generateCustomerStatementPdf } from '../services/statementPdf.js';
 import { generateInvoicePdf } from '../services/invoicePdf.js';
 import { getBusinessDateIso } from '../utils/businessDate.js';
 import { buildMonthlyTrend, clampTrendMonthCount, shiftIsoMonth } from '../services/financeTrends.js';
@@ -630,6 +631,78 @@ router.get('/financial-statements', authenticateToken, requireRoles(CAN_VIEW_FIN
   } catch (error) {
     logServerError('financial_statements_could_not_be_built', error, req);
     return res.status(500).json({ message: 'The profit and loss and balance sheet could not be built.' });
+  }
+});
+
+/**
+ * One customer's statement of account, as a PDF.
+ *
+ * Built from exactly the same three facts the Aged Receivables screen uses — the
+ * customer's outstanding balance and their issued, unpaid invoices — so the
+ * document a customer receives cannot disagree with the report finance reads.
+ * Read-only: a statement is not a receipt and this route posts nothing.
+ */
+router.get('/receivables/:id/statement.pdf', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPORTS), async (req, res) => {
+  const customerId = String(req.params.id || '').trim();
+  if (!customerId) return res.status(400).json({ message: 'Select a customer for this statement.' });
+  const customer = db.prepare(`
+    SELECT id, voix_no, name, email, phone, address, next_due_date,
+      CASE WHEN coalesce(outstanding_balance, 0) = 0
+        THEN coalesce(balance, 0) ELSE outstanding_balance END AS outstanding_balance
+    FROM customers WHERE id = ?
+  `).get(customerId);
+  if (!customer) return res.status(404).json({ message: 'Customer not found.' });
+
+  const asOf = getBusinessDateIso();
+  try {
+    const lines = db.prepare(`
+      SELECT invoice_number, invoice_date, due_date, total_kobo,
+        CASE WHEN date(due_date) < date(?) AND due_date IS NOT NULL
+          THEN CAST(julianday(date(?)) - julianday(date(due_date)) AS INTEGER)
+          ELSE 0 END AS days_overdue
+      FROM invoices
+      WHERE customer_id = ? AND status = 'issued' AND coalesce(total_kobo, 0) > 0
+      ORDER BY date(coalesce(due_date, invoice_date)), invoice_number
+    `).all(asOf, asOf, customer.id).map((row) => {
+      const days = Math.max(0, Number(row.days_overdue || 0));
+      const aging_bucket = days === 0 ? 'current' : days <= 30 ? '1_30' : days <= 60 ? '31_60' : days <= 90 ? '61_90' : '90_plus';
+      return { ...row, days_overdue: days, aging_bucket };
+    });
+
+    // The aging split is over the invoices actually listed, so the summary and
+    // the table always add up to the same money.
+    const aging = lines.reduce((totals, line) => {
+      totals[line.aging_bucket] = (totals[line.aging_bucket] || 0) + Number(line.total_kobo || 0);
+      return totals;
+    }, { current: 0, '1_30': 0, '31_60': 0, '61_90': 0, '90_plus': 0 });
+
+    // Prefer the invoice total when there are open invoices (it is the itemised,
+    // defensible figure); otherwise fall back to the CRM account balance.
+    const invoiceTotalKobo = lines.reduce((sum, line) => sum + Number(line.total_kobo || 0), 0);
+    const accountBalanceKobo = Math.round(Number(customer.outstanding_balance || 0) * 100);
+    const totalKobo = invoiceTotalKobo > 0 ? invoiceTotalKobo : accountBalanceKobo;
+
+    const pdf = await generateCustomerStatementPdf({
+      customer,
+      as_of: asOf,
+      total_kobo: totalKobo,
+      lines,
+      aging,
+      bank: {
+        name: process.env.COMPANY_BANK_NAME || '',
+        account_name: process.env.COMPANY_BANK_ACCOUNT_NAME || '',
+        account_number: process.env.COMPANY_BANK_ACCOUNT_NUMBER || ''
+      }
+    });
+
+    const safeReference = String(customer.voix_no || customer.id).replace(/[^A-Za-z0-9-]/g, '');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="statement-${safeReference}-${asOf}.pdf"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.status(200).send(pdf);
+  } catch (error) {
+    logServerError('customer_statement_generation_failed', error, req);
+    return res.status(500).json({ message: 'The customer statement could not be generated.' });
   }
 });
 

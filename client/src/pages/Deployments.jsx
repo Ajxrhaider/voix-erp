@@ -10,6 +10,7 @@ import React, { useState, useContext, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { CheckCircle2, Plus, Search, Server, X } from 'lucide-react';
+import { formatMoney } from '../utils/money.js';
 
 const blankDeployment = () => ({
   customer_id: '', customer_name: '', email: '', date_of_payment: '', amount: '', payment_mode: 'Bank Transfer', phone: '', priority: 'P1',
@@ -195,7 +196,7 @@ export default function Deployments() {
                 <td className="p-3 text-xs text-slate-800">{deployment.plan || 'Plan not recorded'}</td>
                 {canViewFinancialFields && (
                   <td className="p-3 text-right whitespace-nowrap">
-                    <p className="font-mono font-bold text-slate-900">₦{Number(deployment.amount || 0).toLocaleString('en-NG')}</p>
+                    <p className="font-mono font-bold text-slate-900">{formatMoney(deployment.amount, { maximumFractionDigits: 0 })}</p>
                     <p className="mt-0.5 text-[10px] text-slate-500">{deployment.date_of_payment || 'Date not recorded'} · {deployment.payment_mode || 'Bank Transfer'}</p>
                   </td>
                 )}
@@ -241,7 +242,7 @@ export default function Deployments() {
               <label className="md:col-span-2 text-[10px] font-bold text-slate-900">Email Address (optional)<input type="email" value={formData.email} onChange={(event) => setFormData({ ...formData, email: event.target.value })} placeholder="Email Address" className={`${inputClass} mt-1`} /></label>
               <label className="md:col-span-2 text-[10px] font-bold text-slate-900">Exact Address / Location<input type="text" required value={formData.location} onChange={(event) => setFormData({ ...formData, location: event.target.value })} placeholder="Exact Address / Location" className={`${inputClass} mt-1`} /></label>
               <label className="text-[10px] font-bold text-slate-900">Date of Payment<input type="date" required value={formData.date_of_payment} onChange={(event) => setFormData({ ...formData, date_of_payment: event.target.value })} className={`${inputClass} mt-1`} /></label>
-              <label className="text-[10px] font-bold text-slate-900">Amount Paid (₦)<input type="number" min="0.01" step="0.01" required value={formData.amount} onChange={(event) => setFormData({ ...formData, amount: event.target.value })} placeholder="Amount (₦)" className={`${inputClass} mt-1 font-mono font-bold`} /></label>
+              <label className="text-[10px] font-bold text-slate-900">Amount paid (NGN)<input type="number" min="0.01" step="0.01" required value={formData.amount} onChange={(event) => setFormData({ ...formData, amount: event.target.value })} placeholder="Amount (NGN)" className={`${inputClass} mt-1 font-mono font-bold`} /></label>
               <label className="text-[10px] font-bold text-slate-900">Payment Method<select value={formData.payment_mode} onChange={(event) => setFormData({ ...formData, payment_mode: event.target.value })} className={`${inputClass} mt-1 font-bold`}>
                 {['Bank Transfer', 'Cash', 'POS', 'Card', 'Cheque', 'USSD', 'Other'].map((method) => <option key={method}>{method}</option>)}
               </select></label>

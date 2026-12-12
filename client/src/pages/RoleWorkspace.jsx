@@ -12,17 +12,15 @@ import { Link, useParams } from 'react-router-dom';
 import { AppContext } from '../context/AppContext.jsx';
 import { hasModuleAccess, normalizeRoles } from '../utils/moduleAccess.js';
 import { getRoleWorkspaceBySlug } from '../../../shared/roleWorkspaces.js';
+import { formatMoney } from '../utils/money.js';
 
 function formatMetric(metric) {
   if (metric.available === false || metric.value === null) return 'Unavailable';
   const value = Number(metric.value || 0);
-  if (metric.format === 'currency') {
-    return new Intl.NumberFormat('en-NG', {
-      style: 'currency',
-      currency: 'NGN',
-      maximumFractionDigits: 0
-    }).format(Number.isFinite(value) ? value : 0);
-  }
+  // Shared formatter: `Intl`'s `style: 'currency'` renders the naira glyph,
+  // which several installed fonts do not have, so the amount printed with no
+  // currency at all. formatMoney uses the ISO code.
+  if (metric.format === 'currency') return formatMoney(value, { maximumFractionDigits: 0 });
   return (Number.isFinite(value) ? value : 0).toLocaleString('en-NG');
 }
 

@@ -50,10 +50,10 @@ describe('executive management summary', () => {
     renderManagement();
 
     // Income 1,000,000 – expenses 100,000.
-    expect(screen.getByText('₦1,000,000')).toBeTruthy();
-    expect(screen.getByText('₦900,000')).toBeTruthy();
+    expect(screen.getByText('NGN 1,000,000')).toBeTruthy();
+    expect(screen.getByText('NGN 900,000')).toBeTruthy();
     // Only deals that are neither won nor lost count toward pipeline value.
-    expect(screen.getByText('₦50,000')).toBeTruthy();
+    expect(screen.getByText('NGN 50,000')).toBeTruthy();
     expect(screen.getByText('Open Deployments')).toBeTruthy();
     expect(screen.getByText('1')).toBeTruthy();
   });
@@ -66,7 +66,7 @@ describe('executive management summary', () => {
       ]
     });
 
-    expect(screen.getByText('-₦250,000')).toBeTruthy();
+    expect(screen.getByText('-NGN 250,000')).toBeTruthy();
   });
 
   it('exports the same figures shown on the dashboard', () => {

@@ -12,4 +12,19 @@ Review entries for customer data, credentials, private security findings and oth
 
 ## Dependency review note
 
-The compatible updates bundled with the requisition-outcome change keep the existing major versions of React, Express, Vite, Tailwind, and SQLite bindings. Major-version migrations need a separate compatibility and deployment review. `nodemon` remains pinned to 3.1.11: the registry audit at review time reported moderate `minimatch` advisories for the newer 3.1.14 dependency tree. Recheck this decision as upstream versions and advisories change; an audit result is not proof of security.
+The compatible updates bundled with the requisition-outcome change keep the existing major versions of React, Express, Vite, Tailwind, and SQLite bindings. Major-version migrations need a separate compatibility and deployment review. `nodemon` is on 3.1.14 and the `minimatch` advisory is closed by a root `overrides` entry (`minimatch: ^11.0.12`), so `npm audit` reports zero advisories. Keep rechecking as upstream versions and advisories change; an audit result is not proof of security.
+
+## Layout audit
+
+`npm run test:layout` (`scripts/mobile-overflow-audit.js`) starts a disposable API and Vite pair, signs in as the synthetic administrator and walks every routed module — 19 of them — at 390px and 1365px. It reports any element whose box leaves the viewport **and** has no scrolling ancestor, i.e. content a user genuinely cannot reach. The navigation drawer, `.sr-only` text and elements inside an `overflow-x: auto|scroll` container are excluded on purpose: a wide data table on a phone is expected to scroll.
+
+Run it before merging any change that touches layout, table columns, tab strips or the module hero. It is not part of `npm test` (it needs a browser and takes about a minute); `npm run test:all` runs both. `MOBILE_AUDIT_SHOT_DIR=/tmp/audit` saves a screenshot of each route at each viewport, which is the quickest way to review a layout change visually.
+
+## Money formatting
+
+Render every amount through `client/src/utils/money.js` (`formatMoney`, `formatKoboAmount`, `formatAmount`). Do not concatenate `₦` or call `toLocaleString` directly on an API value:
+
+- API amounts can be `null` on legacy/imported rows, and `.toLocaleString()` on `null` reads as `0` while on `undefined` it throws inside render;
+- `Intl` throws a `RangeError` when a caller passes `maximumFractionDigits: 0` and leaves the default two-digit minimum — the helper clamps it;
+- the naira glyph is absent from several installed fonts, so the ISO code `NGN` is used everywhere, including PDFs;
+- PDF documents format money through `server/services/invoicePdf.js` (`formatNairaFromKobo`), which the statement and receipt documents also use, so paper and screen agree.

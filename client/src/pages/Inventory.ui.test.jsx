@@ -154,7 +154,7 @@ describe('inventory field projection rendering', () => {
     expect(screen.getByText('12')).toBeTruthy();
     expect(screen.queryByText('Unit Cost')).toBeNull();
     expect(screen.queryByText('Category')).toBeNull();
-    expect(screen.queryByText(/₦/)).toBeNull();
+    expect(screen.queryByText(/NGN /)).toBeNull();
   });
 
   it('does not show the procurement action to stock controllers who cannot post expenses', () => {
@@ -171,7 +171,7 @@ describe('inventory field projection rendering', () => {
     fireEvent.click(screen.getByRole('button', { name: /Add Stock/ }));
 
     const quantityInput = screen.getByLabelText('Quantity');
-    const unitCostInput = screen.getByLabelText('Cost/Unit (₦)');
+    const unitCostInput = screen.getByLabelText('Cost per unit (NGN)');
     expect(quantityInput.min).toBe('1');
     expect(quantityInput.step).toBe('1');
     expect(unitCostInput.min).toBe('0.01');
@@ -179,7 +179,7 @@ describe('inventory field projection rendering', () => {
 
     fireEvent.change(quantityInput, { target: { value: '3' } });
     fireEvent.change(unitCostInput, { target: { value: '12.34' } });
-    expect(screen.getByText('Total expense to post: ₦37.02')).toBeTruthy();
+    expect(screen.getByText('Total expense to post: NGN 37.02')).toBeTruthy();
   });
 
   it('prevents duplicate procurement posts and distinguishes a saved item from refresh failures', async () => {
@@ -193,7 +193,7 @@ describe('inventory field projection rendering', () => {
     const dialog = screen.getByRole('dialog', { name: 'Procure New Stock' });
     fireEvent.change(screen.getByLabelText('Item Name'), { target: { value: 'Synthetic Pending Procurement' } });
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
-    fireEvent.change(screen.getByLabelText('Cost/Unit (₦)'), { target: { value: '10.99' } });
+    fireEvent.change(screen.getByLabelText('Cost per unit (NGN)'), { target: { value: '10.99' } });
     const form = screen.getByRole('button', { name: 'Add & Post Expense' }).closest('form');
     fireEvent.submit(form);
 
@@ -220,7 +220,7 @@ describe('inventory field projection rendering', () => {
     fireEvent.click(screen.getByRole('button', { name: /Add Stock/ }));
     fireEvent.change(screen.getByLabelText('Item Name'), { target: { value: 'Synthetic Uncertain Stock' } });
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
-    fireEvent.change(screen.getByLabelText('Cost/Unit (₦)'), { target: { value: '10.99' } });
+    fireEvent.change(screen.getByLabelText('Cost per unit (NGN)'), { target: { value: '10.99' } });
     const form = screen.getByRole('button', { name: 'Add & Post Expense' }).closest('form');
     fireEvent.submit(form);
     expect(await screen.findByText(/Procurement status is unknown/)).toBeTruthy();
@@ -258,13 +258,13 @@ describe('inventory field projection rendering', () => {
     renderInventory(['Accounting'], item);
     fireEvent.click(screen.getByRole('button', { name: /Add Stock/ }));
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '4' } });
-    fireEvent.change(screen.getByLabelText('Cost/Unit (₦)'), { target: { value: '3.20' } });
-    expect(screen.getByText('Total expense to post: ₦12.80')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Cost per unit (NGN)'), { target: { value: '3.20' } });
+    expect(screen.getByText('Total expense to post: NGN 12.80')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(screen.getByRole('button', { name: /Add Stock/ }));
     expect(screen.getByLabelText('Quantity').value).toBe('');
-    expect(screen.getByLabelText('Cost/Unit (₦)').value).toBe('');
+    expect(screen.getByLabelText('Cost per unit (NGN)').value).toBe('');
     expect(screen.getByText(/Enter a supported whole quantity and unit cost/)).toBeTruthy();
   });
 
@@ -280,7 +280,7 @@ describe('inventory field projection rendering', () => {
 
     expect(screen.getByText('Unit Cost')).toBeTruthy();
     expect(screen.getByText('Passive Fiber')).toBeTruthy();
-    expect(screen.getByText('₦5,400')).toBeTruthy();
+    expect(screen.getByText('NGN 5,400.00')).toBeTruthy();
     expect(screen.getByText('HEALTHY')).toBeTruthy();
   });
 
