@@ -1,0 +1,8 @@
+{
+  "id": "technician-day-sheet",
+  "title": "Form D now prints: one page per technician for the month, gaps included",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "The daily returns existed only as a list on screen, so a review meeting meant somebody reading a screen aloud. Form D now prints a day sheet per technician: every calendar day of the month, tickets, times, completion note, blockers, material movement, month summary and signature lines for the team lead and HR. A working day with no return prints as \"No return filed\" — the gap is the finding — but only for days that have already passed, so a sheet printed on the 3rd does not accuse anyone of missing the 28th. The sheet is built from the returns already loaded, so screen and paper cannot disagree, and it filters to one technician or the whole team. Fixing it surfaced three print defects that affected every sheet: toasts printed over the page, placeholders printed as answers, and native date widgets printed as empty boxes. All three are fixed in shared print CSS, with footers from a shared printDocument helper.",
+  "sequence": 47
+}

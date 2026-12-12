@@ -1,0 +1,8 @@
+{
+  "id": "grouping-assistant-malformed-json",
+  "title": "Treat malformed local-model output as a clean assistant error",
+  "kind": "Fix",
+  "mergedAt": null,
+  "summary": "A local grouping model that returns invalid JSON previously threw a SyntaxError and surfaced as a generic 500. It now raises the same handled error as other invalid responses, so the route answers 503 with the retry guidance.",
+  "sequence": 19
+}

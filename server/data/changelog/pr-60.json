@@ -1,0 +1,7 @@
+{
+  "id": "pr-60",
+  "title": "Preserve concurrent login limits and improve ticket detection",
+  "kind": "Pull request",
+  "mergedAt": "2026-12-05T13:24:45Z",
+  "pullRequest": 60
+}

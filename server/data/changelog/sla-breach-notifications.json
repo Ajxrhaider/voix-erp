@@ -1,0 +1,8 @@
+{
+  "id": "sla-breach-notifications",
+  "title": "SLA breaches now ring the bell instead of waiting to be found",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "A service-level breach only helps if somebody hears about it while the customer is still on the line. The new slaNotifications service sweeps the tickets opened in the last 60 days on every notification-feed read and writes one alert per ticket and state for the desk, field leads, management and IT. It is idempotent — the dedupe key includes the ticket and the state, so a refresh cannot duplicate an alert — and it is self-cleaning: resolving the ticket withdraws its unread alert, while alerts already read stay in history. A blown first-response promise raises its own at-risk alert even when the restoration window is still open, which is the case the old due-date field could never express. The bell and the notification page colour breaches red and at-risk amber, and a failed sweep is logged and swallowed so it can never break a login.",
+  "sequence": 43
+}

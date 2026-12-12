@@ -1,0 +1,8 @@
+{
+  "id": "requisition-request-idempotency",
+  "title": "Add requisition submission identity and status checks",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "Optional creator-scoped request keys prevent duplicate keyed submissions; the requisition form can check a saved request after a lost response. Older clients and lost draft keys remain unprotected.",
+  "sequence": 5
+}

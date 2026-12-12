@@ -1,0 +1,8 @@
+{
+  "id": "noc-queue-csv-export",
+  "title": "Export the NOC dispatch queue",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "The NOC dispatch queue can now be exported to CSV using the same formula-safe serializer as other modules; only rows matching the active search and filters are exported.",
+  "sequence": 17
+}

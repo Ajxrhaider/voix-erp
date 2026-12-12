@@ -1,0 +1,8 @@
+{
+  "id": "ageing-and-trend-polish",
+  "title": "Make aged receivables retryable and the growth-trend chart readable on phones",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "The aged-receivables fetch aborts when the tab is left, now offers Refresh and an in-place Try again, and no longer shows a stale report after a failure. Growth-trend bars print a compact value under each month (tooltips are unreachable on touch), keep year labels only when a window crosses a year, and fit six months on a 390px screen without clipping.",
+  "sequence": 21
+}

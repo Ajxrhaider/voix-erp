@@ -1,0 +1,8 @@
+{
+  "id": "dashboard-numeric-guards",
+  "title": "Stop NaN reaching the executive dashboard",
+  "kind": "Fix",
+  "mergedAt": null,
+  "summary": "Malformed or missing amounts from summary endpoints and ledger rows previously formatted as NaN in the dashboard KPI cards. Non-finite values now count as zero, and only finite ledger amounts are summed.",
+  "sequence": 24
+}

@@ -1,0 +1,8 @@
+{
+  "id": "fiber-technician-kpi",
+  "title": "Score fibre technicians against the KPI workbook",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "Adds a Technician KPI module backed by the shared scoring engine taken from the Voix Networks Fibre Technician KPI workbook: attendance and punctuality, field readiness, work-order completion, time management, technical competence and customer experience, weighted 10/10/25/15/25/15. One row per technician per workday is upserted (editing a day keeps a single record), the server recomputes every score and audits each write, and the monthly summary reports the average, days scored and the workbook performance band. HR and management can score a day, the team sees the summary, and a partly assessed day is banded on the share of weight it could actually score rather than being marked Poor.",
+  "sequence": 31
+}

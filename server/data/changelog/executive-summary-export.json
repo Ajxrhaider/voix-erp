@@ -1,0 +1,8 @@
+{
+  "id": "executive-summary-export",
+  "title": "Add net position, open deployments and a summary export to Management",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "Executive Management now shows Net Position (signed, so a loss reads as a loss) and Open Deployments alongside the existing KPIs, and can export the whole one-page summary as CSV. KPIs and the export share one calculation so the file cannot disagree with the screen.",
+  "sequence": 22
+}

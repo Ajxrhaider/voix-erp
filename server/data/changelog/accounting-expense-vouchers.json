@@ -1,0 +1,8 @@
+{
+  "id": "accounting-expense-vouchers",
+  "title": "Post expense vouchers instead of squeezing costs into the income form",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "Accounting now has a dedicated expense voucher form: payee, voucher number, expense category with workbook suggestions, description, payment mode and a live inclusive/exclusive VAT split. Posting writes the same ledger row shape as income so expenses flow into the trial balance and profit & loss immediately. The form validates client-side (amount, payee, description), keeps the dialog open with the server message when posting fails, and is reachable from any non-invoice accounting tab.",
+  "sequence": 33
+}

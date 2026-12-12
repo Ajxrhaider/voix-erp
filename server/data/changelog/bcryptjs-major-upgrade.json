@@ -1,0 +1,8 @@
+{
+  "id": "bcryptjs-major-upgrade",
+  "title": "Upgrade bcryptjs while retaining legacy hash compatibility",
+  "kind": "Upgrade",
+  "mergedAt": null,
+  "summary": "Upgrades bcryptjs to 3.0.3 and tests verification of a bcryptjs 2.4.3 hash; Node 24 verification remains required.",
+  "sequence": 4
+}

@@ -1,0 +1,8 @@
+{
+  "id": "requisition-outcome-safety",
+  "title": "Protect requisition creation outcomes",
+  "kind": "Fix",
+  "mergedAt": null,
+  "summary": "Distinguishes saved requests from live-update and refresh failures, and prompts for review after an uncertain response; the prompt is not server-side idempotency.",
+  "sequence": 3
+}

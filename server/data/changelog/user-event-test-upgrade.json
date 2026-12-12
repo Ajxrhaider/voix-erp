@@ -1,0 +1,8 @@
+{
+  "id": "user-event-test-upgrade",
+  "title": "Update user-event test library",
+  "kind": "Upgrade",
+  "mergedAt": null,
+  "summary": "Updates the testing-library user-event package within its current major version.",
+  "sequence": 14
+}

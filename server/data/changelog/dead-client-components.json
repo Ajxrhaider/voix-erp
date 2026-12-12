@@ -1,0 +1,8 @@
+{
+  "id": "dead-client-components",
+  "title": "Remove 21 unused client components",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "Deletes the early-prototype component files that no route, page or test imported (module dashboards, the old generic Layout, the JSON-based DataImporter, the stub field portal and similar). They still shipped in the Vite module graph checks and confused navigation work; the live implementations live in pages/ and components/layout/.",
+  "sequence": 36
+}

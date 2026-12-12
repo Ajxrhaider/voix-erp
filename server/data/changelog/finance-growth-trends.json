@@ -1,0 +1,8 @@
+{
+  "id": "finance-growth-trends",
+  "title": "Add income and expense growth trends",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "New Accounting Growth Trends tab charts monthly gross income against expenses for 3–24 month windows, with CSV export; GET /api/accounting/trends is restricted to financial-report roles, returns empty months explicitly, and rejects invalid windows.",
+  "sequence": 18
+}
