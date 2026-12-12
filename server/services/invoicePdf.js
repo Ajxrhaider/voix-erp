@@ -7,8 +7,17 @@
  * describes how the client, server and shared modules fit together.
  */
 import PDFDocument from 'pdfkit';
+import { buildInvoiceLetterhead, letterheadSummaryLine, sanitizePdfText } from '../../shared/invoiceLetterhead.js';
 
-const safeText = (value, fallback = '—') => String(value ?? '').trim() || fallback;
+/**
+ * Text that is safe for the built-in Helvetica encoding.
+ *
+ * A dash is used as the on-page placeholder for a genuinely empty *line item*
+ * (a blank description is a data problem worth seeing); letterhead fields go
+ * through `buildInvoiceLetterhead` instead, where an empty field simply does
+ * not print.
+ */
+const safeText = (value, fallback = '—') => sanitizePdfText(value, { maxLength: 400 }) || fallback;
 
 export function formatNairaFromKobo(amountKobo) {
   return `NGN ${(Number(amountKobo || 0) / 100).toLocaleString('en-NG', {
@@ -39,7 +48,11 @@ export function generateInvoicePdf(invoice, items) {
   }
 
   return new Promise((resolve, reject) => {
-    const companyName = safeText(invoice.company_name, 'Voix Networks');
+    // Company details come from environment variables, which in practice are
+    // pasted out of spreadsheets and signatures. Normalise them once so the
+    // letterhead can never print an error token, an emoji glyph or a bare dash.
+    const letterhead = buildInvoiceLetterhead(invoice);
+    const companyName = letterhead.name;
     const document = new PDFDocument({
       size: 'A4',
       margin: 50,
@@ -57,10 +70,14 @@ export function generateInvoicePdf(invoice, items) {
 
     document.rect(0, 0, document.page.width, 142).fill('#062c43');
     document.fillColor('#a8f0d1').font('Helvetica-Bold').fontSize(10)
-      .text(companyName.toUpperCase(), left, 33, { characterSpacing: 1.2 });
-    const companyDetails = [invoice.company_address, invoice.company_email, invoice.company_tax_id ? `Tax ID: ${invoice.company_tax_id}` : '']
-      .filter(Boolean)
-      .join('  |  ');
+      .text(companyName.toUpperCase(), left, 33, { width: width * 0.8, characterSpacing: 1.2 });
+    // Only the street line and the contacts under the brand; the rest of the
+    // address belongs with the invoice metadata, not in the 8pt band.
+    const companyDetails = letterheadSummaryLine({
+      addressLines: letterhead.addressLines.slice(0, 2),
+      email: letterhead.email,
+      taxId: letterhead.taxId
+    });
     if (companyDetails) {
       document.fillColor('#d5e7ef').font('Helvetica').fontSize(8).text(companyDetails, left, 50, { width: width * 0.65 });
     }
@@ -77,7 +94,24 @@ export function generateInvoicePdf(invoice, items) {
       .text(safeText(invoice.customer_name, 'Customer'), left, y + 17, { width: width * 0.55 });
     document.fillColor('#475569').font('Helvetica').fontSize(9);
     let customerY = y + 36;
-    for (const detail of [invoice.customer_address, invoice.customer_email, invoice.customer_phone]) {
+    // The customer's own ID/Voix number is what the customer quotes back on the
+    // phone, so it belongs on the invoice — the blank "CUSTOMER ID : -" field on
+    // the paper template is exactly the gap this closes.
+    const customerReference = sanitizePdfText(
+      invoice.customer_voix_no || invoice.customer_id || invoice.customer_external_ref || '',
+      { maxLength: 60 }
+    );
+    if (customerReference) {
+      document.fillColor('#475569').font('Helvetica-Bold').fontSize(9)
+        .text(`CUSTOMER ID  ${customerReference}`, left, customerY, { width: width * 0.53 });
+      customerY += 14;
+    }
+    document.fillColor('#475569').font('Helvetica').fontSize(9);
+    for (const detail of [
+      sanitizePdfText(invoice.customer_address, { maxLength: 300 }),
+      sanitizePdfText(invoice.customer_email, { maxLength: 160 }),
+      sanitizePdfText(invoice.customer_phone, { maxLength: 80 })
+    ]) {
       if (!detail) continue;
       const detailHeight = document.heightOfString(String(detail), { width: width * 0.53, fontSize: 9 });
       document.text(String(detail), left, customerY, { width: width * 0.53, fontSize: 9 });
@@ -170,7 +204,9 @@ export function generateInvoicePdf(invoice, items) {
       y += document.heightOfString(`VAT exemption reason: ${invoice.vat_exempt_reason}`, { width, fontSize: 8 }) + 10;
     }
     if (invoice.notes) {
-      const noteText = `Notes / terms: ${invoice.notes}`;
+      // The heading already says "NOTES / TERMS"; the body should not repeat it.
+      const noteBody = sanitizePdfText(String(invoice.notes).replace(/^notes\s*\/\s*terms\s*:\s*/i, ''), { maxLength: 1000 });
+      const noteText = noteBody || sanitizePdfText(invoice.notes, { maxLength: 1000 });
       const noteHeight = document.heightOfString(noteText, { width, fontSize: 9 });
       if (y + noteHeight + 35 > document.page.height - document.page.margins.bottom) {
         document.addPage();
@@ -191,6 +227,17 @@ export function generateInvoicePdf(invoice, items) {
       .text(companyName, left, y + 13, { width });
     document.fillColor('#64748b').font('Helvetica').fontSize(8)
       .text('This invoice requests payment; it is not proof of payment.', left, y + 27, { width });
+    // Pay-to details, when configured. Never invented: an unset bank account is
+    // simply not printed, because a wrong account number is worse than none.
+    const payableTo = [
+      sanitizePdfText(process.env.COMPANY_BANK_NAME, { maxLength: 120 }) ? `Bank: ${sanitizePdfText(process.env.COMPANY_BANK_NAME, { maxLength: 120 })}` : '',
+      sanitizePdfText(process.env.COMPANY_BANK_ACCOUNT_NAME, { maxLength: 160 }) ? `Account name: ${sanitizePdfText(process.env.COMPANY_BANK_ACCOUNT_NAME, { maxLength: 160 })}` : '',
+      sanitizePdfText(process.env.COMPANY_BANK_ACCOUNT_NUMBER, { maxLength: 40 }) ? `Account number: ${sanitizePdfText(process.env.COMPANY_BANK_ACCOUNT_NUMBER, { maxLength: 40 })}` : ''
+    ].filter(Boolean);
+    if (payableTo.length > 0) {
+      document.fillColor('#0f172a').font('Helvetica-Bold').fontSize(8).text('PAY TO', left, y + 44);
+      document.fillColor('#475569').font('Helvetica').fontSize(8).text(payableTo.join('   '), left, y + 55, { width });
+    }
     document.end();
   });
 }
