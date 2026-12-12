@@ -51,7 +51,7 @@ describe('module page guide', () => {
     expect(screen.getByText(/Qualify and progress opportunities/)).toBeTruthy();
     expect(screen.getByText('Open opportunities')).toBeTruthy();
     expect(screen.getByText('1')).toBeTruthy();
-    expect(screen.getByText('₦12,000')).toBeTruthy();
+    expect(screen.getByText('NGN 12,000')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Deployments/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Requisitions/ })).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Accounting/ })).toBeNull();

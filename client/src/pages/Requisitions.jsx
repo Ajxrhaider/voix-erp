@@ -14,19 +14,13 @@ import { FileSignature, Plus, CheckCircle, Clock, PackagePlus, Trash2, XCircle, 
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
 import RequisitionRecovery, { isDefiniteRequisitionRejection, useRequisitionRecovery } from '../components/RequisitionRecovery.jsx';
 import { canApproveRequisitionStage, describeRequisitionAction } from '../../../shared/requisitionPolicy.js';
+import { formatMoney } from '../utils/money.js';
 
 function parseMoneyMinorUnits(value) {
   const match = String(value ?? '').trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
   if (!match) return null;
   const minorUnits = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
   return Number.isSafeInteger(minorUnits) && minorUnits > 0 ? minorUnits : null;
-}
-
-function formatNairaAmount(value) {
-  const amount = Number(value);
-  return Number.isFinite(amount)
-    ? amount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    : '0.00';
 }
 
 export default function Requisitions() {
@@ -406,7 +400,7 @@ export default function Requisitions() {
                 </p>
                 {req.type === 'Cash' && (
                   <p className="font-mono font-bold text-emerald-800 mt-2 text-lg sm:text-base">
-                    {req.amount === undefined ? 'Amount restricted' : `₦${formatNairaAmount(req.amount)}`}
+                    {req.amount === undefined ? 'Amount restricted' : formatMoney(req.amount, { maximumFractionDigits: 2 })}
                   </p>
                 )}
                 
@@ -458,11 +452,11 @@ export default function Requisitions() {
               {formData.type === 'Cash' ? (
                 <div>
                   <label htmlFor="cash-requisition-amount" className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Amount Requested</label>
-                  <input id="cash-requisition-amount" type="number" min="0.01" step="0.01" required value={formData.amount} placeholder="Amount (₦)" onChange={e => setFormData({...formData, amount: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 placeholder:text-slate-500 font-mono font-bold" />
+                  <input id="cash-requisition-amount" type="number" min="0.01" step="0.01" required value={formData.amount} placeholder="Amount (NGN)" onChange={e => setFormData({...formData, amount: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 placeholder:text-slate-500 font-mono font-bold" />
                   <p role="status" aria-live="polite" className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
                     {cashAmountMinorUnits === null
                       ? 'Enter a positive amount to two decimal places.'
-                      : `Cash request: ₦${formatNairaAmount(cashAmountMinorUnits / 100)}. This amount posts only after the approval workflow is complete.`}
+                      : `Cash request: ${formatMoney(cashAmountMinorUnits / 100)}. This amount posts only after the approval workflow is complete.`}
                   </p>
                 </div>
               ) : (

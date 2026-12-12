@@ -27,10 +27,10 @@ describe('expense entry modal', () => {
     typeInto(dialog, /What was it for/, 'Two drums of 24-core cable');
     typeInto(dialog, /Amount paid/, '1075');
 
-    expect(within(dialog).getByText('₦1,075.00')).toBeTruthy();
+    expect(within(dialog).getByText('NGN 1,075.00')).toBeTruthy();
     // 1,075 inclusive of 7.5% = 1,000 net + 75 VAT.
-    expect(within(dialog).getByText('₦75.00')).toBeTruthy();
-    expect(within(dialog).getByText('₦1,000.00')).toBeTruthy();
+    expect(within(dialog).getByText('NGN 75.00')).toBeTruthy();
+    expect(within(dialog).getByText('NGN 1,000.00')).toBeTruthy();
 
     fireEvent.submit(within(dialog).getByRole('button', { name: 'Post expense' }).closest('form'));
     await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
@@ -61,8 +61,8 @@ describe('expense entry modal', () => {
     typeInto(dialog, /Amount paid/, '1000');
     fireEvent.change(within(dialog).getByLabelText('VAT treatment'), { target: { value: 'exclusive' } });
     expect(within(dialog).getByLabelText(/Net amount/).value).toBe('1000');
-    expect(within(dialog).getByText('₦1,075.00')).toBeTruthy();
-    expect(within(dialog).getByText('₦75.00')).toBeTruthy();
+    expect(within(dialog).getByText('NGN 1,075.00')).toBeTruthy();
+    expect(within(dialog).getByText('NGN 75.00')).toBeTruthy();
   });
 
   it('drops VAT entirely when the cost is exempt', async () => {

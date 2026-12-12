@@ -8,6 +8,7 @@
  */
 import PDFDocument from 'pdfkit';
 import { buildInvoiceLetterhead, letterheadSummaryLine, sanitizePdfText } from '../../shared/invoiceLetterhead.js';
+import { koboToWords } from '../../shared/numberToWords.js';
 
 /**
  * Text that is safe for the built-in Helvetica encoding.
@@ -231,6 +232,14 @@ export function generateInvoicePdf(invoice, items) {
       document.text(formatNairaFromKobo(amount), valueX, y, { width: valueWidth, align: 'right' });
       y += bold ? 26 : 20;
     });
+
+    // The total in words, as it appears on a Nigerian commercial invoice: if the
+    // figures are altered after the fact, the words no longer agree and the
+    // document is void on its face. Shares `koboToWords` with the printable Form
+    // C requisition, so the two can never word an amount differently.
+    document.fillColor('#475569').font('Helvetica-Oblique').fontSize(8.5)
+      .text(koboToWords(invoice.total_kobo, { currency: 'Naira', subunit: 'Kobo' }), left, y - 6, { width: width * 0.5 });
+    y += 12;
 
     if (invoice.vat_exempt_reason) {
       document.fillColor('#64748b').font('Helvetica').fontSize(8)

@@ -17,6 +17,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { LoaderCircle, Receipt, X } from 'lucide-react';
 import { getBusinessIsoDate } from '../../utils/billingDates.js';
+import { formatMoney } from '../../utils/money.js';
 
 /** Headings from the workbook's expense sections, offered as pick suggestions. */
 export const EXPENSE_CATEGORY_SUGGESTIONS = [
@@ -35,7 +36,8 @@ export const EXPENSE_CATEGORY_SUGGESTIONS = [
 
 const PAYMENT_MODES = ['Bank Transfer', 'Cash', 'Cheque', 'Card Payment'];
 
-const money = (value) => Number(value || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Shared formatter: legacy/imported amounts can be null and previously threw.
+const money = (value) => formatMoney(value);
 
 function blankExpense() {
   return {
@@ -208,7 +210,7 @@ export default function ExpenseEntryModal({ authFetch, onClose, onSaved, approve
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label htmlFor="expense-amount" className={labelClass}>{form.vatType === 'exclusive' && !form.vatExempt ? 'Net amount (₦)' : 'Amount paid (₦)'}</label>
+                <label htmlFor="expense-amount" className={labelClass}>{form.vatType === 'exclusive' && !form.vatExempt ? 'Net amount (NGN)' : 'Amount paid (NGN)'}</label>
                 <input
                   id="expense-amount"
                   type="number"
@@ -232,9 +234,9 @@ export default function ExpenseEntryModal({ authFetch, onClose, onSaved, approve
               </div>
             </div>
             <dl className="grid grid-cols-3 gap-2 border-t border-amber-200 pt-2 font-mono text-[11px] sm:text-xs">
-              <div><dt className="text-slate-700">Total paid</dt><dd className="font-bold text-slate-900">₦{money(split.gross)}</dd></div>
-              <div><dt className="text-amber-800">VAT</dt><dd className="font-bold text-amber-900">₦{money(split.vat)}</dd></div>
-              <div><dt className="text-emerald-800">Net cost</dt><dd className="font-bold text-emerald-900">₦{money(split.net)}</dd></div>
+              <div><dt className="text-slate-700">Total paid</dt><dd className="font-bold text-slate-900">{money(split.gross)}</dd></div>
+              <div><dt className="text-amber-800">VAT</dt><dd className="font-bold text-amber-900">{money(split.vat)}</dd></div>
+              <div><dt className="text-emerald-800">Net cost</dt><dd className="font-bold text-emerald-900">{money(split.net)}</dd></div>
             </dl>
           </div>
 

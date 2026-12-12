@@ -11,6 +11,7 @@ import { ArrowRight, BookOpenText, ChevronDown, ChevronUp, CircleHelp, Compass }
 import { Link } from 'react-router-dom';
 import { AppContext } from '../../context/AppContext.jsx';
 import { MODULE_NAV_ITEMS, hasModuleAccess } from '../../utils/moduleAccess.js';
+import { formatKoboAmount, formatMoney } from '../../utils/money.js';
 
 const CLOSED_TICKET_STATUSES = new Set(['closed', 'resolved', 'converted to work order', 'cancelled', 'canceled']);
 const CLOSED_ORDER_STATUSES = new Set(['fulfilled', 'closed', 'cancelled', 'canceled']);
@@ -139,7 +140,7 @@ function getPageSignals(pathname, data) {
     case '/sales':
       return [
         { label: 'Open opportunities', value: data.salesSummary ? 'Pipeline summary' : openSales.length.toLocaleString('en-NG') },
-        { label: 'Open value', value: data.salesSummary ? `₦${toCount(data.salesSummary.pipeline_value).toLocaleString('en-NG')}` : `₦${openSales.reduce((sum, sale) => sum + toCount(sale.amount), 0).toLocaleString('en-NG')}` }
+        { label: 'Open value', value: formatMoney(data.salesSummary ? data.salesSummary.pipeline_value : openSales.reduce((sum, sale) => sum + toCount(sale.amount), 0), { maximumFractionDigits: 0 }) }
       ];
     case '/deployments':
       return [{ label: 'Pending installs', value: data.deploymentSummary ? toCount(data.deploymentSummary.pending_count).toLocaleString('en-NG') : pendingDeployments.toLocaleString('en-NG') }];
@@ -157,7 +158,7 @@ function getPageSignals(pathname, data) {
       return [{ label: 'Pending requests', value: openRequests.toLocaleString('en-NG') }];
     case '/accounting':
       return data.revenueSummary
-        ? [{ label: 'Recorded gross income', value: `₦${(toCount(data.revenueSummary.gross_income_kobo) / 100).toLocaleString('en-NG')}` }, { label: 'Ledger entries in view', value: (data.ledger || []).length.toLocaleString('en-NG') }]
+        ? [{ label: 'Recorded gross income', value: formatKoboAmount(data.revenueSummary.gross_income_kobo, { maximumFractionDigits: 0 }) }, { label: 'Ledger entries in view', value: (data.ledger || []).length.toLocaleString('en-NG') }]
         : [{ label: 'Ledger entries in view', value: (data.ledger || []).length.toLocaleString('en-NG') }];
     case '/hr':
       return [{ label: 'Staff records in view', value: (data.staff || []).length.toLocaleString('en-NG') }];

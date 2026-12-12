@@ -92,7 +92,7 @@ describe('deployment customer linking', () => {
 
     fireEvent.change(screen.getByLabelText('Exact Address / Location'), { target: { value: 'Ikeja, Lagos' } });
     fireEvent.change(screen.getByLabelText('Date of Payment'), { target: { value: '2026-11-13' } });
-    fireEvent.change(screen.getByLabelText('Amount Paid (₦)'), { target: { value: '12000' } });
+    fireEvent.change(screen.getByLabelText('Amount paid (NGN)'), { target: { value: '12000' } });
     fireEvent.change(screen.getByLabelText('Service Plan'), { target: { value: 'Enterprise 50Mbps' } });
     fireEvent.change(screen.getByLabelText('Sales made by'), { target: { value: 'Synthetic Operator' } });
     fireEvent.click(screen.getByRole('button', { name: 'Initialize Deployment' }));
@@ -111,14 +111,14 @@ describe('deployment table field visibility', () => {
 
     expect(screen.getByRole('columnheader', { name: 'Service Plan' })).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Initial Payment' })).toBeNull();
-    expect(screen.queryByText(/₦76,543/)).toBeNull();
+    expect(screen.queryByText(/NGN 76,543/)).toBeNull();
   });
 
   it('keeps initial-payment details visible for Sales users', () => {
     renderDeploymentsForRole('Sales');
 
     expect(screen.getByRole('columnheader', { name: 'Initial Payment' })).toBeTruthy();
-    expect(screen.getByText(/₦76,543/)).toBeTruthy();
+    expect(screen.getByText(/NGN 76,543/)).toBeTruthy();
   });
 
   it('keeps financial fields out of the operational CSV projection', async () => {

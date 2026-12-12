@@ -18,9 +18,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, LoaderCircle, RefreshCw, Scale } from 'lucide-react';
 import CsvExportButton from '../CsvExportButton.jsx';
 import { getBusinessIsoDate } from '../../utils/billingDates.js';
+import { formatMoney } from '../../utils/money.js';
 
-const naira = (value) => `₦${Number(value || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const plain = (value) => Number(value || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const naira = (value) => formatMoney(value);
+const plain = (value) => formatMoney(value, { symbol: false });
 
 /** `YYYY-MM` for the business date, used as the default report month. */
 function currentMonth() {

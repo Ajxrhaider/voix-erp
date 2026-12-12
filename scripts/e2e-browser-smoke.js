@@ -340,6 +340,9 @@ async function main() {
     await createCustomerDialog.getByLabel('Email address').fill(crmCustomerEmail);
     await createCustomerDialog.getByLabel('Phone number').fill('+2348000000001');
     await createCustomerDialog.getByLabel('Service plan / bandwidth').fill('Synthetic 25 Mbps');
+    // Give the account a real outstanding balance so it appears in Aged
+    // Receivables, which is where the statement download lives.
+    await createCustomerDialog.getByLabel('Outstanding balance (NGN)').fill('45000');
     await createCustomerDialog.getByRole('button', { name: 'Create profile', exact: true }).click();
     await createCustomerDialog.waitFor({ state: 'hidden' });
 
@@ -541,7 +544,7 @@ async function main() {
     }
 
     // An expense voucher posts to the same ledger as income, so it must appear on
-    // the statements below. ₦125,000 with no VAT is the synthetic test cost.
+    // the statements below. NGN 125,000 with no VAT is the synthetic test cost.
     // The day-book tab owns the ledger actions; the invoice tab does not show them.
     await page.getByRole('button', { name: /Income Day Book/ }).click();
     await page.getByRole('button', { name: '− Post Expense' }).click();
@@ -549,7 +552,7 @@ async function main() {
     await expenseDialog.getByLabel('Paid to (payee / supplier)').fill('Synthetic Cable Vendor');
     await expenseDialog.getByLabel('What was it for?').fill('Browser smoke synthetic field materials');
     await expenseDialog.getByLabel('Expense category').fill('Field Materials & Consumables');
-    await expenseDialog.getByLabel('Amount paid (₦)').fill(String(expenseAmount));
+    await expenseDialog.getByLabel('Amount paid (NGN)').fill(String(expenseAmount));
     await expenseDialog.getByRole('button', { name: 'Post expense', exact: true }).click();
     await expenseDialog.waitFor({ state: 'hidden', timeout: 20000 });
 
@@ -592,7 +595,7 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     await customerProfileDialog.getByRole('button', { name: 'Record payment' }).click();
     const paymentDialog = page.getByRole('dialog', { name: 'Record subscription payment' });
-    await paymentDialog.getByLabel('Amount received (₦)').fill('2000');
+    await paymentDialog.getByLabel('Amount received (NGN)').fill('2000');
     await paymentDialog.getByLabel('Payment reference (optional)').fill(paymentReference);
     const outagePaymentDate = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     await paymentDialog.getByLabel('Payment date').fill(outagePaymentDate);
@@ -613,7 +616,32 @@ async function main() {
     const receiptPath = path.join(testRoot, receiptFilename);
     await receiptDownload.saveAs(receiptPath);
     assert.equal(readFileSync(receiptPath).subarray(0, 5).toString(), '%PDF-');
+    // "Can you send me a statement?" is answered from the profile header now.
+    const profileStatementDownloadPromise = page.waitForEvent('download', { timeout: 45000 });
+    await customerProfileDialog.getByRole('button', { name: 'Statement', exact: true }).click();
+    const profileStatementDownload = await profileStatementDownloadPromise;
+    assert.match(profileStatementDownload.suggestedFilename(), /^statement-.+\.pdf$/);
+    const profileStatementPath = path.join(testRoot, profileStatementDownload.suggestedFilename());
+    await profileStatementDownload.saveAs(profileStatementPath);
+    assert.equal(readFileSync(profileStatementPath).subarray(0, 5).toString(), '%PDF-');
+
     await customerProfileDialog.getByRole('button', { name: 'Close customer profile' }).click();
+
+    // Aged receivables -> a per-customer statement PDF. The customer paid above,
+    // but the account carries a balance, so it stays in the aging list; the
+    // assertion is that the document is a real PDF downloaded from the row.
+    await primaryNavigation.getByRole('link', { name: 'Accounting', exact: true }).click();
+    await page.getByRole('button', { name: 'Aged Receivables' }).click();
+    await page.getByRole('heading', { name: 'Aged receivables' }).waitFor({ timeout: 30000 });
+    const statementRowButton = page.getByRole('button', { name: new RegExp(`Download statement of account for ${crmCustomerName}`) });
+    await statementRowButton.first().waitFor({ timeout: 30000 });
+    const accountStatementDownloadPromise = page.waitForEvent('download', { timeout: 45000 });
+    await statementRowButton.first().click();
+    const accountStatementDownload = await accountStatementDownloadPromise;
+    assert.match(accountStatementDownload.suggestedFilename(), /^statement-.+\.pdf$/);
+    const accountStatementPath = path.join(testRoot, accountStatementDownload.suggestedFilename());
+    await accountStatementDownload.saveAs(accountStatementPath);
+    assert.equal(readFileSync(accountStatementPath).subarray(0, 5).toString(), '%PDF-');
 
     await primaryNavigation.getByRole('link', { name: 'Customer Service', exact: true }).click();
     await page.getByRole('heading', { name: 'Customer Service & Queries' }).waitFor();
@@ -750,8 +778,8 @@ async function main() {
     await page.getByRole('button', { name: 'Add Stock (Auto-Expense)', exact: true }).click();
     const mobileStockDialog = page.getByRole('dialog', { name: 'Procure New Stock' });
     await mobileStockDialog.getByLabel('Quantity').fill('3');
-    await mobileStockDialog.getByLabel('Cost/Unit (₦)').fill('12.34');
-    await mobileStockDialog.getByText('Total expense to post: ₦37.02').waitFor();
+    await mobileStockDialog.getByLabel('Cost per unit (NGN)').fill('12.34');
+    await mobileStockDialog.getByText('Total expense to post: NGN 37.02').waitFor();
     await mobileStockDialog.getByRole('button', { name: 'Cancel' }).click();
     await page.setViewportSize({ width: 1365, height: 900 });
     await page.getByRole('button', { name: 'Add Stock (Auto-Expense)', exact: true }).click();
@@ -759,7 +787,7 @@ async function main() {
     await stockForm.getByPlaceholder('Item Name').fill(fiberInventoryItemName);
     await stockForm.locator('select').selectOption({ label: 'Drop Cable' });
     await stockForm.getByPlaceholder('Qty').fill(String(fiberInventoryInitialQuantity));
-    await stockForm.getByPlaceholder('Cost/Unit (₦)').fill(String(fiberInventoryUnitCost));
+    await stockForm.getByPlaceholder('Cost per unit (NGN)').fill(String(fiberInventoryUnitCost));
     await stockForm.getByRole('button', { name: 'Add & Post Expense', exact: true }).click();
     await stockForm.waitFor({ state: 'hidden' });
     const inventoryRow = page.getByRole('row', { name: new RegExp(fiberInventoryItemName) });
@@ -852,7 +880,7 @@ async function main() {
       await requestDialog.getByText(/Item names are verified against inventory/).waitFor();
       await requestDialog.getByRole('combobox', { name: 'Requisition Type' }).selectOption('Cash');
       await requestDialog.getByLabel('Amount Requested').fill('12.34');
-      await requestDialog.getByText(/Cash request: ₦12.34/).waitFor();
+      await requestDialog.getByText(/Cash request: NGN 12.34/).waitFor();
       const bounds = await requestDialog.evaluate((node) => {
         const rect = node.getBoundingClientRect();
         return { left: rect.left, right: rect.right, width: window.innerWidth };

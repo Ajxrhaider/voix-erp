@@ -14,6 +14,7 @@ import ModuleLayout from '../components/layout/ModuleLayout';
 import CustomerProfileModal from '../components/CRM/CustomerProfileModal';
 import { addMonthsClamped, getBusinessIsoDate } from '../utils/billingDates.js';
 import { EMPTY_CUSTOMER_FILTERS, filterAndSortCustomers } from '../utils/customerFilters.js';
+import { formatMoney } from '../utils/money.js';
 
 const ARCHIVED_SOURCE_URL_RELEASE_DELAY_MS = 1_000;
 const todayIso = getBusinessIsoDate;
@@ -840,7 +841,7 @@ export default function Customers() {
                   </td>
                   <td className="p-3">
                     <p className="truncate font-semibold text-slate-800" title={customer.payment_schedule || '—'}>{customer.payment_schedule || '—'}</p>
-                    <p className="mt-0.5 whitespace-nowrap text-xs text-slate-500">Payable ₦{Number(customer.amount_payable || 0).toLocaleString('en-NG')}</p>
+                    <p className="mt-0.5 whitespace-nowrap text-xs text-slate-500">Payable {formatMoney(customer.amount_payable, { maximumFractionDigits: 0 })}</p>
                   </td>
                   <td className="p-3">
                     <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-bold ${due?.classes || 'bg-slate-100 text-slate-600'}`}>
@@ -848,7 +849,7 @@ export default function Customers() {
                     </span>
                     <p className="mt-1 whitespace-nowrap text-xs text-slate-500">{dateText(customer.next_due_date)}</p>
                   </td>
-                  <td className="whitespace-nowrap p-3 text-right font-mono font-bold text-slate-900">₦{Number(customer.outstanding_balance || 0).toLocaleString('en-NG')}</td>
+                  <td className="whitespace-nowrap p-3 text-right font-mono font-bold text-slate-900">{formatMoney(customer.outstanding_balance, { maximumFractionDigits: 0 })}</td>
                   <td className="p-3 text-right">
                     <button
                       onClick={() => loadProfile(customer)}
@@ -982,7 +983,7 @@ export default function Customers() {
                     </label>
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <Field label="Amount received (₦)">
+                    <Field label="Amount received (NGN)">
                       <input type="number" required min="0.01" step="0.01" placeholder="0.00" value={paymentData.amount} onChange={(event) => updatePaymentField('amount', event.target.value)} className={inputClass} />
                     </Field>
                     <Field label="VAT calculation">
@@ -993,9 +994,9 @@ export default function Customers() {
                     </Field>
                   </div>
                   <div className="grid grid-cols-3 gap-2 border-t border-amber-200 pt-2 text-xs font-bold text-slate-800">
-                    <p>Gross: ₦{calculatedTax.gross.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-                    <p>VAT: ₦{calculatedTax.vat.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-                    <p>Net: ₦{calculatedTax.net.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                    <p>Gross: {formatMoney(calculatedTax.gross)}</p>
+                    <p>VAT: {formatMoney(calculatedTax.vat)}</p>
+                    <p>Net: {formatMoney(calculatedTax.net)}</p>
                   </div>
                 </div>
 
@@ -1052,9 +1053,9 @@ export default function Customers() {
               <Field label="Payment schedule">
                 <select value={customerForm.payment_schedule} onChange={(event) => updateCustomerField('payment_schedule', event.target.value)} className={inputClass}><option>Monthly</option><option>2 Months</option><option>Quarterly</option><option>Biannually</option><option>Annually</option></select>
               </Field>
-              <Field label="Amount payable (₦)"><input type="number" min="0" step="0.01" value={customerForm.amount_payable} onChange={(event) => updateCustomerField('amount_payable', event.target.value)} className={inputClass} /></Field>
-              <Field label="Last payment amount (₦)"><input type="number" min="0" step="0.01" value={customerForm.amount_paid} onChange={(event) => updateCustomerField('amount_paid', event.target.value)} className={inputClass} /></Field>
-              <Field label="Outstanding balance (₦)"><input type="number" min="0" step="0.01" value={customerForm.outstanding_balance} onChange={(event) => updateCustomerField('outstanding_balance', event.target.value)} className={inputClass} /></Field>
+              <Field label="Amount payable (NGN)"><input type="number" min="0" step="0.01" value={customerForm.amount_payable} onChange={(event) => updateCustomerField('amount_payable', event.target.value)} className={inputClass} /></Field>
+              <Field label="Last payment amount (NGN)"><input type="number" min="0" step="0.01" value={customerForm.amount_paid} onChange={(event) => updateCustomerField('amount_paid', event.target.value)} className={inputClass} /></Field>
+              <Field label="Outstanding balance (NGN)"><input type="number" min="0" step="0.01" value={customerForm.outstanding_balance} onChange={(event) => updateCustomerField('outstanding_balance', event.target.value)} className={inputClass} /></Field>
               <Field label="Bank received"><input type="text" value={customerForm.bank_received} onChange={(event) => updateCustomerField('bank_received', event.target.value)} className={inputClass} /></Field>
               <Field label="Last payment date"><input type="date" value={customerForm.last_payment_date} onChange={(event) => updateCustomerField('last_payment_date', event.target.value)} className={inputClass} /></Field>
               <Field label="Next due date"><input type="date" value={customerForm.next_due_date} onChange={(event) => updateCustomerField('next_due_date', event.target.value)} className={inputClass} /></Field>

@@ -13,6 +13,7 @@ import { BarChart3, TrendingUp, Network, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import AttentionPanel from '../components/ServiceLevels/AttentionPanel.jsx';
 import { getBusinessIsoDate } from '../utils/billingDates.js';
+import { formatMoney } from '../utils/money.js';
 
 export default function Management() {
   const { ledger, sales, deployments, customers, tickets } = useContext(AppContext);
@@ -32,11 +33,12 @@ export default function Management() {
     const net = income - expenses;
 
     return [
-      { title: "Gross Revenue", value: `₦${income.toLocaleString(undefined, {maximumFractionDigits: 0})}`, colorClass: "text-emerald-600" },
-      { title: "Total OPEX / Expenses", value: `₦${expenses.toLocaleString(undefined, {maximumFractionDigits: 0})}`, colorClass: "text-red-600" },
-      // A net loss should look like one; the sign carries the meaning.
-      { title: "Net Position", value: `${net < 0 ? '-' : ''}₦${Math.abs(net).toLocaleString(undefined, {maximumFractionDigits: 0})}`, colorClass: net < 0 ? "text-red-600" : "text-slate-900" },
-      { title: "Sales Pipeline Value", value: `₦${pipeline.toLocaleString(undefined, {maximumFractionDigits: 0})}`, colorClass: "text-amber-600" },
+      { title: "Gross Revenue", value: formatMoney(income, { maximumFractionDigits: 0 }), colorClass: "text-emerald-600" },
+      { title: "Total OPEX / Expenses", value: formatMoney(expenses, { maximumFractionDigits: 0 }), colorClass: "text-red-600" },
+      // A net loss should look like one; formatMoney puts the sign outside the
+      // currency code, so "-NGN 250,000" reads correctly.
+      { title: "Net Position", value: formatMoney(net, { maximumFractionDigits: 0 }), colorClass: net < 0 ? "text-red-600" : "text-slate-900" },
+      { title: "Sales Pipeline Value", value: formatMoney(pipeline, { maximumFractionDigits: 0 }), colorClass: "text-amber-600" },
       { title: "Total Subscriber Base", value: customers.length, colorClass: "text-blue-600" },
       { title: "Open Deployments", value: figures.activeDeployments, colorClass: "text-slate-900" }
     ];

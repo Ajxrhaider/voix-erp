@@ -11,6 +11,7 @@ import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { TrendingUp, Plus, MapPin, Search, X, LoaderCircle } from 'lucide-react';
+import { formatMoney } from '../utils/money.js';
 
 const SALES_STAGES = ['Lead', 'Qualification', 'Proposal', 'Negotiation', 'Closing/Won', 'Lost'];
 const TERMINAL_STAGES = new Set(['Closing/Won', 'Lost']);
@@ -20,7 +21,7 @@ const NEW_DEAL_FORM = {
 };
 
 function formatNaira(value) {
-  return `₦${Number(value || 0).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
+  return formatMoney(value, { maximumFractionDigits: 2 });
 }
 
 export default function Sales() {
@@ -195,7 +196,7 @@ export default function Sales() {
                 </td>
                 <td className="p-3 text-xs text-slate-800 flex items-center gap-1 mt-2 sm:mt-0"><MapPin className="w-3 h-3 text-slate-500"/> {sale.location}</td>
                 <td className="p-3">
-                  <p className="font-bold text-emerald-700 whitespace-nowrap">₦{Number(sale.amount || 0).toLocaleString()}</p>
+                  <p className="font-bold text-emerald-700 whitespace-nowrap">{formatMoney(sale.amount, { maximumFractionDigits: 0 })}</p>
                   <p className="text-[10px] sm:text-xs text-slate-700">{sale.customer_type || 'FTTH'} · {sale.proposed_plan}</p>
                 </td>
                 <td className="p-3">
@@ -264,7 +265,7 @@ export default function Sales() {
                 <input id="sales-proposed-plan" type="text" required maxLength={120} value={formData.proposed_plan} placeholder="e.g. 100Mbps Dedicated" onChange={e => setFormData({...formData, proposed_plan: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" />
               </div>
               <div>
-                <label htmlFor="sales-amount" className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Deployment Amount / Initial Payment (₦)</label>
+                <label htmlFor="sales-amount" className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Deployment amount / initial payment (NGN)</label>
                 <input id="sales-amount" type="number" min="0.01" max="1000000000000" step="0.01" required value={formData.amount} placeholder="Initial deployment amount" onChange={e => setFormData({...formData, amount: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono font-bold" />
               </div>
 

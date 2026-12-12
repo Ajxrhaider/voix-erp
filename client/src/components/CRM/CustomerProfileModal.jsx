@@ -8,6 +8,7 @@
  */
 import React, { useCallback, useEffect } from 'react';
 import { formatDowntimeDateTime, formatDowntimeDuration } from '../../utils/downtime.js';
+import { formatMoney as formatMoneyUtil } from '../../utils/money.js';
 import {
   AlertTriangle,
   CalendarClock,
@@ -28,7 +29,7 @@ const RECEIPT_OBJECT_URL_RELEASE_DELAY_MS = 1_000;
 
 const emptyValue = (value) => value === null || value === undefined || String(value).trim() === '' ? '—' : value;
 
-const formatMoney = (value) => `₦${Number(value || 0).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
+const formatMoney = (value) => formatMoneyUtil(value, { maximumFractionDigits: 2 });
 
 function formatDate(value) {
   if (!value) return '—';
@@ -93,6 +94,11 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
   const canManageIdentity = Boolean(hasRole?.(['Customer Service', 'HR', 'Admin', 'Management', 'GM', 'Dev']));
   const canManagePaymentReminders = Boolean(hasRole?.(['Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']));
   const canViewReceipts = Boolean(hasRole?.(['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev']));
+  // The statement endpoint is finance-report scoped, so the button follows the
+  // same gate as the Accounting workspace rather than the (wider) receipt gate.
+  const canDownloadStatement = Boolean(hasRole?.(['Accounting', 'Management', 'GM', 'Dev']));
+  const [statementDownloading, setStatementDownloading] = React.useState(false);
+  const [statementError, setStatementError] = React.useState('');
   const customerId = profile?.id;
 
   const loadIdentity = useCallback(async () => {
@@ -242,6 +248,36 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
     }
   };
 
+  /**
+   * Download this account's statement of account (open invoices, aging, total).
+   * The support conversation "can you send me a statement?" now ends with a
+   * button instead of a screenshot request to finance.
+   */
+  const handleDownloadStatement = async () => {
+    setStatementDownloading(true);
+    setStatementError('');
+    try {
+      const response = await request(`/api/accounting/receivables/${encodeURIComponent(profile.id)}/statement.pdf`);
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.message || 'Statement could not be generated.');
+      }
+      const fileBlob = await response.blob();
+      const objectUrl = URL.createObjectURL(fileBlob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = `statement-${String(profile.voix_no || profile.id).replace(/[^A-Za-z0-9-]/g, '')}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), RECEIPT_OBJECT_URL_RELEASE_DELAY_MS);
+    } catch (error) {
+      setStatementError(error.message || 'Statement could not be generated.');
+    } finally {
+      setStatementDownloading(false);
+    }
+  };
+
   const handleDownloadReceipt = async (payment) => {
     setReceiptDownloadingId(payment.id);
     setReceiptError('');
@@ -315,6 +351,18 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
             <button onClick={() => onRecordPayment(profile)} className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 sm:flex-none sm:px-4 sm:text-sm">
               <CreditCard className="h-4 w-4" /> Record payment
             </button>
+            {canDownloadStatement && (
+              <button
+                type="button"
+                onClick={handleDownloadStatement}
+                disabled={statementDownloading}
+                title="Download this account's statement of account (open invoices, aging and total)"
+                className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 sm:px-4 sm:text-sm"
+              >
+                {statementDownloading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                {statementDownloading ? 'Preparing…' : 'Statement'}
+              </button>
+            )}
             <button onClick={onClose} aria-label="Close customer profile" className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900">
               <X className="h-4 w-4" />
             </button>
@@ -640,6 +688,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
             ) : (
               <>
               {receiptError && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-900">{receiptError}</p>}
+              {statementError && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-900">{statementError}</p>}
               <div className="overflow-x-auto rounded-xl border border-slate-200">
                 <table className="erp-readable-table w-full min-w-[850px] text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600">

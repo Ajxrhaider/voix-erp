@@ -60,13 +60,13 @@ describe('requisition amount projection', () => {
     renderRequisitions(['Sales']);
 
     expect(screen.getByText('Amount restricted')).toBeTruthy();
-    expect(screen.queryByText('₦123,456.75')).toBeNull();
+    expect(screen.queryByText('NGN 123,456.75')).toBeNull();
   });
 
   it('shows the cash amount to an authorized approval role', () => {
     renderRequisitions(['Accounting'], 123456.75);
 
-    expect(screen.getByText('₦123,456.75')).toBeTruthy();
+    expect(screen.getByText('NGN 123,456.75')).toBeTruthy();
     expect(screen.queryByText('Amount restricted')).toBeNull();
   });
 
@@ -190,7 +190,7 @@ describe('requisition amount projection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New Request' }));
     fireEvent.change(screen.getByPlaceholderText('Detailed justification...'), { target: { value: 'Emergency line repair' } });
     fireEvent.change(screen.getByLabelText('Amount Requested'), { target: { value: '1234.50' } });
-    expect(screen.getByText(/Cash request: ₦1,234.50/)).toBeTruthy();
+    expect(screen.getByText(/Cash request: NGN 1,234.50/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Submit Request' }));
     const submittingButton = screen.getByRole('button', { name: 'Submitting…' });

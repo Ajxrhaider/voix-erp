@@ -61,7 +61,7 @@ describe('role workspace page', () => {
     expect(screen.getByRole('heading', { name: 'Role function' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Team function' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Department function' })).toBeTruthy();
-    expect(screen.getByText('₦125,000')).toBeTruthy();
+    expect(screen.getByText('NGN 125,000')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Sales pipeline/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Deployments/ })).toBeTruthy();
     expect(screen.getByText(/Each module and API enforces its own permission checks/)).toBeTruthy();
@@ -92,7 +92,7 @@ describe('role workspace page', () => {
 
     expect(await screen.findByRole('heading', { name: 'Sales', level: 1 })).toBeTruthy();
     expect(screen.getByText('Unavailable')).toBeTruthy();
-    expect(screen.queryByText('₦0')).toBeNull();
+    expect(screen.queryByText('NGN 0')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('heading', { name: 'Suggested workflow' })).toBeTruthy();
   });

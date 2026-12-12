@@ -20,6 +20,7 @@ import { formatDowntimeDuration, getElapsedDowntimeSeconds, localDateTimeToIso, 
 import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard, History, Search, X } from 'lucide-react';
 import { parseJsonObject, parseJsonObjectArray } from '../../../shared/safeJson.js';
 import { evaluateTicketSla, formatSlaDuration } from '../../../shared/sla.js';
+import { formatMoney } from '../utils/money.js';
 
 const CC_REPORT_ACCESS_ROLES = ['Customer Service', 'Management', 'GM', 'Dev'];
 
@@ -676,7 +677,7 @@ export default function CustomerService() {
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
                   <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-800">Payments documented</p>
                   <p className="mt-1 text-lg font-black text-emerald-950">{ccReportTotals.payments}</p>
-                  <p className="text-[11px] text-emerald-800">₦{ccReportTotals.value.toLocaleString('en-NG')}</p>
+                  <p className="text-[11px] text-emerald-800">{formatMoney(ccReportTotals.value, { maximumFractionDigits: 0 })}</p>
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                   <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Tickets resolved</p>
@@ -735,7 +736,7 @@ export default function CustomerService() {
                         <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] font-bold">
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">{interactions.length} interaction{interactions.length === 1 ? '' : 's'}</span>
                           {openFollowUps > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">{openFollowUps} open</span>}
-                          {reportNumber(financial.received) > 0 && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-800">₦{reportNumber(financial.value).toLocaleString('en-NG')} documented</span>}
+                          {reportNumber(financial.received) > 0 && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-800">{formatMoney(financial.value, { maximumFractionDigits: 0 })} documented</span>}
                         </div>
                       </div>
                       <button
@@ -819,13 +820,13 @@ export default function CustomerService() {
               <div className="sm:col-span-2 bg-amber-50 border border-amber-200 p-3.5 rounded-xl space-y-3 mt-2">
                 <div className="flex items-center justify-between"><span className="text-[11px] sm:text-xs font-bold text-amber-900">💰 Amount & Auto-VAT Engine</span><label className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={paymentData.isVatExempt} onChange={e => setPaymentData({...paymentData, isVatExempt: e.target.checked})} className="rounded text-emerald-600 border-slate-400" /><span className="text-[11px] font-bold text-slate-900">VAT Exempt</span></label></div>
                 <div className="grid grid-cols-2 gap-3">
-                  <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Gross Amount (₦)</label><input type="number" required placeholder="0.00" value={paymentData.amount} onChange={e => setPaymentData({...paymentData, amount: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 font-mono font-bold placeholder-slate-400" /></div>
+                  <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Gross amount (NGN)</label><input type="number" required placeholder="0.00" value={paymentData.amount} onChange={e => setPaymentData({...paymentData, amount: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 font-mono font-bold placeholder-slate-400" /></div>
                   <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Calculation Type</label><select disabled={paymentData.isVatExempt} value={paymentData.vatCalculationType} onChange={e => setPaymentData({...paymentData, vatCalculationType: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white disabled:bg-slate-100 text-slate-900 font-bold"><option value="INCLUSIVE">Inclusive (7.5% Inside Total)</option><option value="EXCLUSIVE">Exclusive (+7.5% Added)</option></select></div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-amber-200 font-mono text-[10px] sm:text-xs text-slate-900 whitespace-nowrap">
-                  <div className="font-bold">Gross: ₦{calculatedTax.gross.toLocaleString(undefined, {minimumFractionDigits: 2})}</div>
-                  <div className="text-amber-800 font-bold">VAT: ₦{calculatedTax.vat.toLocaleString(undefined, {minimumFractionDigits: 2})}</div>
-                  <div className="text-emerald-800 font-bold">Net: ₦{calculatedTax.net.toLocaleString(undefined, {minimumFractionDigits: 2})}</div>
+                  <div className="font-bold">Gross: {formatMoney(calculatedTax.gross)}</div>
+                  <div className="text-amber-800 font-bold">VAT: {formatMoney(calculatedTax.vat)}</div>
+                  <div className="text-emerald-800 font-bold">Net: {formatMoney(calculatedTax.net)}</div>
                 </div>
               </div>
 
@@ -958,7 +959,7 @@ export default function CustomerService() {
                 <h4 className="font-bold text-emerald-900 mb-1">4. Financial Transactions</h4>
                 <div className="grid grid-cols-2 gap-3">
                   <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Total Payments</label><input type="number" min="0" value={reportData.financial.received} onChange={e => setReportData({...reportData, financial: {...reportData.financial, received: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
-                  <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Value Documented (₦)</label><input type="number" min="0" value={reportData.financial.value} onChange={e => setReportData({...reportData, financial: {...reportData.financial, value: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
+                  <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Value documented (NGN)</label><input type="number" min="0" value={reportData.financial.value} onChange={e => setReportData({...reportData, financial: {...reportData.financial, value: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
                 </div>
                 <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Payment Methods</label><input type="text" placeholder="e.g. BANK TRANSFER" value={reportData.financial.methods} onChange={e => setReportData({...reportData, financial: {...reportData.financial, methods: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 placeholder-slate-400" /></div>
                 <div><label className="text-[10px] font-bold block mb-1 text-red-900">Discrepancies / Failed Attempts</label><input type="text" placeholder="NONE" value={reportData.financial.discrepancies} onChange={e => setReportData({...reportData, financial: {...reportData.financial, discrepancies: e.target.value}})} className="w-full border border-red-300 p-2.5 rounded-lg bg-red-50 text-slate-900 placeholder-slate-500" /></div>
@@ -1185,7 +1186,7 @@ export default function CustomerService() {
                   <h3 className="font-bold text-lg border-b border-slate-300 pb-1 mb-3">4. Financial Transactions</h3>
                   <ul className="erp-readable-list space-y-1.5 text-sm">
                     <li><span className="font-bold">Total Payments Received:</span> {reportNumber(viewingReportDetails.financial.received)}</li>
-                    <li><span className="font-bold">Total Value Documented:</span> ₦{reportNumber(viewingReportDetails.financial.value).toLocaleString()}</li>
+                    <li><span className="font-bold">Total Value Documented:</span> {formatMoney(viewingReportDetails.financial.value, { maximumFractionDigits: 0 })}</li>
                     <li className="pt-2"><span className="font-bold">Payment Methods Used:</span> <br/><span className="uppercase text-slate-700">{reportText(viewingReportDetails.financial.methods)}</span></li>
                     <li className="pt-2"><span className="font-bold text-red-800">Discrepancies/Failed Attempts:</span> <br/><span className="uppercase text-red-700 font-bold">{reportText(viewingReportDetails.financial.discrepancies, 'NONE')}</span></li>
                   </ul>

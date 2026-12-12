@@ -16,6 +16,35 @@ import { apiErrorHandler } from '../middleware/requestContext.js';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { inflateSync } from 'node:zlib';
+
+/**
+ * Pull the visible text out of a pdfkit document so the assertion is about what
+ * a customer reads on the page, not about which function was called.
+ */
+function extractPdfText(buffer) {
+  const raw = buffer.toString('latin1');
+  let text = '';
+  let cursor = 0;
+  while ((cursor = raw.indexOf('stream', cursor)) !== -1) {
+    let start = cursor + 'stream'.length;
+    while (raw[start] === '\r' || raw[start] === '\n') start += 1;
+    const end = raw.indexOf('endstream', start);
+    if (end < 0) break;
+    try {
+      const content = inflateSync(Buffer.from(raw.slice(start, end), 'latin1')).toString('latin1');
+      for (const match of content.matchAll(/\[(.*?)\]\s*TJ/g)) {
+        text += [...match[1].matchAll(/<([0-9a-fA-F]+)>/g)]
+          .map((hex) => Buffer.from(hex[1], 'hex').toString('latin1'))
+          .join('') + '\n';
+      }
+    } catch {
+      // Fonts and images are not text streams.
+    }
+    cursor = end + 'endstream'.length;
+  }
+  return text;
+}
 
 const tempDirectory = mkdtempSync(path.join(tmpdir(), 'voix-payment-features-'));
 process.env.DB_PATH = path.join(tempDirectory, 'payment-features-test.db');
@@ -573,6 +602,45 @@ test('aged receivables use legacy balance values and expose aging buckets to fin
   assert.equal(agingCustomer.aging_bucket, '90_plus');
   assert.equal(report.summary['90_plus'], 350);
   assert.equal(report.summary.account_count, 2);
+});
+
+test('a customer statement is a real PDF listing open invoices, and only finance roles may pull it', async () => {
+  const denied = await api(`/api/accounting/receivables/${invoiceCustomerId}/statement.pdf`, { authToken: viewerToken });
+  assert.equal(denied.status, 403);
+
+  const missing = await api('/api/accounting/receivables/CUS-DOES-NOT-EXIST/statement.pdf', { authToken: managerToken });
+  assert.equal(missing.status, 404);
+
+  // Two issued invoices against the same account: one past due, one not.
+  const insertInvoice = db.prepare(`
+    INSERT INTO invoices (
+      id, invoice_number, customer_id, customer_name, company_name, invoice_date, due_date,
+      subtotal_kobo, vat_rate_bps, vat_kobo, total_kobo, status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 750, ?, ?, 'issued')
+  `);
+  insertInvoice.run('INV-2026-900001', 'INV-2026-900001', invoiceCustomerId, 'Aged Balance Customer', 'Voix Networks', '2026-01-05', '2026-01-20', 3000000, 225000, 3225000);
+  insertInvoice.run('INV-2026-900002', 'INV-2026-900002', invoiceCustomerId, 'Aged Balance Customer', 'Voix Networks', '2099-01-05', '2099-01-20', 1000000, 75000, 1075000);
+
+  const response = await api(`/api/accounting/receivables/${invoiceCustomerId}/statement.pdf`, { authToken: managerToken });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') || '', /application\/pdf/);
+  assert.match(response.headers.get('content-disposition') || '', /attachment; filename="statement-VN-AGE-001-\d{4}-\d{2}-\d{2}\.pdf"/);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  const pdf = Buffer.from(await response.arrayBuffer());
+  assert.equal(pdf.subarray(0, 5).toString('latin1'), '%PDF-');
+  assert.ok(pdf.length > 1000, 'the statement should be more than an empty page');
+
+  // The statement numbers its open invoices and totals them: the figures on the
+  // document must come from the same rows the aging report reads.
+  const text = extractPdfText(pdf);
+  assert.match(text, /STATEMENT OF ACCOUNT/);
+  assert.match(text, /Aged Balance Customer/);
+  assert.match(text, /INV-2026-900001/);
+  assert.match(text, /INV-2026-900002/);
+  assert.match(text, /TOTAL OUTSTANDING/);
+  assert.match(text, /NGN 43,000\.00/);
+  // A future-dated invoice is listed but never reported as overdue.
+  assert.match(text, /Not due/);
 });
 
 test('customer profile and payment writes return controlled errors for non-object request bodies', async () => {

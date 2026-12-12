@@ -13,7 +13,12 @@ import AttentionPanel, { selectTicketsNeedingAttention } from './AttentionPanel.
 
 afterEach(() => cleanup());
 
-const day = (offset) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
+// Fixture dates are resolved at *business-day* granularity (UTC+1), because the
+// SLA clock treats a date-only value as the start of that business day. Using
+// UTC midnight put the oldest "same day" ticket outside working hours in some
+// runs, so a ticket that should be healthy could register as a breach.
+const WAT_OFFSET_MS = 60 * 60 * 1000;
+const day = (offset) => new Date(Date.now() + WAT_OFFSET_MS - offset * 86400000).toISOString().slice(0, 10);
 
 const ticket = (id, overrides = {}) => ({
   id,
@@ -34,10 +39,10 @@ function renderPanel(tickets) {
 }
 
 describe('selectTicketsNeedingAttention', () => {
-  it('ignores closed tickets and sorted healthy ones', () => {
+  it('ignores closed tickets and worked tickets that are inside their window', () => {
     const selection = selectTicketsNeedingAttention([
       ticket('TKT-CLOSED', { status: 'Closed', date_received: day(10) }),
-      ticket('TKT-FINE', { priority: 'Low', date_received: day(0) })
+      ticket('TKT-FINE', { priority: 'Low', status: 'In Progress', date_received: day(0) })
     ]);
     expect(selection.total).toBe(0);
   });
@@ -88,7 +93,9 @@ describe('AttentionPanel', () => {
   });
 
   it('says everything is inside its window when nothing is late', () => {
-    renderPanel([ticket('TKT-FINE', { priority: 'Low' })]);
+    // "In Progress" is the honest healthy fixture: an untouched Open ticket has
+    // no first response yet, so the panel would (correctly) flag it.
+    renderPanel([ticket('TKT-FINE', { priority: 'Low', status: 'In Progress' })]);
     expect(screen.getByText(/Every open ticket is inside its committed response and restoration window/i)).toBeTruthy();
   });
 });

@@ -10,6 +10,16 @@ import React, { useState } from 'react';
 import { Download } from 'lucide-react';
 import { normalizeCsvFilename, serializeCsv } from '../utils/csvExport.js';
 
+/**
+ * A labelled CSV download for the rows currently on screen.
+ *
+ * Excel does not parse a UTF-8 CSV that begins with a BOM when it is opened by
+ * double-click from the Downloads folder *if* the file is labelled `text/csv`
+ * only: it falls back to the ANSI code page and mangles any non-ASCII name.
+ * `text/csv;charset=utf-8` plus the BOM that `serializeCsv` writes keeps Excel,
+ * Numbers and LibreOffice in agreement, which matters because the export is
+ * routinely the artefact that gets mailed to a customer.
+ */
 export default function CsvExportButton({
   rows = [],
   columns = [],
