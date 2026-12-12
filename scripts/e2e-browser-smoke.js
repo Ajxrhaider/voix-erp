@@ -87,6 +87,16 @@ const salesImportCsv = [
   ''
 ].join(String.fromCharCode(10));
 
+// A staff roster as HR sends it: an employee number, a name, a login, an email,
+// a department and a free-text role cell. No password column — that is the whole
+// point, and it is why the importer generates one.
+const staffImportFileName = 'browser-e2e-staff-roster.csv';
+const staffImportCsv = [
+  'Demo Staff ID (reference only),Full Name,Username,Email,Department,Role,Account Status,Notes',
+  'EMP-E2E-900,Synthetic Browser Roster Person,browser-e2e-roster-person,browser-e2e-roster-person@example.test,Fiber Operations,Fiber,Active,Reference-only roster row created by the browser smoke test.',
+  'EMP-E2E-901,Synthetic Browser Roster Lead,browser-e2e-roster-lead,browser-e2e-roster-lead@example.test,Fiber Operations,HOD Fiber,Active,Reference-only roster row created by the browser smoke test.'
+].join(String.fromCharCode(10));
+
 let apiProcess;
 let clientProcess;
 let browser;
@@ -449,6 +459,47 @@ async function main() {
     await page.getByText('0 created · 1 merged', { exact: false }).waitFor({ timeout: 15000 });
     await page.setViewportSize({ width: 1365, height: 900 });
     await importedCustomerRow.getByText('Synthetic 50 Mbps', { exact: true }).waitFor();
+
+    // ---- A staff roster becomes real accounts -----------------------------
+    // This is the leg that matters most: employees were the one record type the
+    // importer refused, with "not supported" and no way forward.
+    const staffImportPath = path.join(testRoot, staffImportFileName);
+    writeFileSync(staffImportPath, staffImportCsv);
+    await page.locator('input[type=file]').setInputFiles([staffImportPath]);
+    const staffDialog = page.getByRole('dialog', { name: 'Confirm legacy import' });
+    await staffDialog.getByRole('checkbox').check();
+    await staffDialog.getByRole('button', { name: 'Confirm and import' }).click();
+    const staffCard = page.getByText(`Archived original · ${staffImportFileName}`, { exact: false }).locator('xpath=..');
+    await staffCard.waitFor({ timeout: 20000 });
+    // The report states what happened in words, and never says "unavailable".
+    await page.getByText(/2 accounts created/).first().waitFor({ timeout: 20000 });
+    assert.equal(await page.getByText('Staff import unavailable').count(), 0, 'rosters are imported now');
+    // Generated passwords are shown for hand-over.
+    const passwordList = page.getByText(/Temporary passwords/).first();
+    await passwordList.waitFor({ timeout: 15000 });
+
+    // The accounts exist in the database, with the expected roles and a hash
+    // that is not the plain-text password.
+    const rosterDb = new Database(databasePath, { readonly: true });
+    let rosterAccounts;
+    try {
+      rosterAccounts = rosterDb.prepare("SELECT username, fullname, department, roles, is_active, password FROM users WHERE username LIKE 'browser-e2e-roster-%' ORDER BY username").all();
+    } finally {
+      rosterDb.close();
+    }
+    assert.equal(rosterAccounts.length, 2, 'two accounts were created');
+    const lead = rosterAccounts.find((row) => row.username === 'browser-e2e-roster-lead');
+    assert.equal(lead.department, 'Fiber Operations');
+    assert.deepEqual(JSON.parse(lead.roles), ['HOD Fiber']);
+    assert.equal(lead.is_active, 1);
+    // A generated password, never a shared default, and never stored in clear.
+    assert.match(lead.password, /^\$2[aby]\$/, 'the password is hashed');
+    // An uploaded file cannot confer privilege.
+    assert.equal(
+      rosterAccounts.filter((row) => JSON.parse(row.roles).some((role) => ['GM', 'Management', 'Dev', 'Admin'].includes(role))).length,
+      0,
+      'no privileged role was granted from a CSV'
+    );
 
     await page.getByRole('button', { name: 'Location groups', exact: true }).click();
     const locationGroupDialog = page.getByRole('dialog', { name: 'Network location groups' });
@@ -1659,7 +1710,7 @@ async function main() {
 
     await context.close();
     testPassed = true;
-    console.log('Browser smoke passed: notification history navigation, synthetic CRM, legacy CSV import (including a sales-pipeline export) and location-group assignment, accounting, Customer Service resolution and audited group-outage due-date credits with CRM history verification, NOC-to-Fiber operations, field forms A/B/C/D (work plan, printable work-order sheet, printable requisition, daily return and technician day sheet), Sales-to-provisioning activation, and HR staff/role management.');
+    console.log('Browser smoke passed: notification history navigation, synthetic CRM, legacy CSV import (including sales-pipeline and staff-roster exports, verified down to the hashed account row) and location-group assignment, accounting, Customer Service resolution and audited group-outage due-date credits with CRM history verification, NOC-to-Fiber operations, field forms A/B/C/D (work plan, printable work-order sheet, printable requisition, daily return and technician day sheet), Sales-to-provisioning activation, and HR staff/role management.');
   } catch (error) {
     console.error(error);
     if (apiProcess) console.error(`\n${apiProcess.label} logs:\n${apiProcess.logs}`);

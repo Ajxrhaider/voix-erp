@@ -18,6 +18,7 @@ import {
   isMainNetworkLabel,
   linkTicketToScope
 } from '../services/customerGroups.js';
+import { buildStaffCandidates, writeStaffBatch, generateTemporaryPassword, hashImportedPassword } from '../services/staffImport.js';
 
 const monthNames = [
   'january', 'february', 'march', 'april', 'may', 'june',
@@ -158,8 +159,12 @@ function detectKind(headers) {
     'employee name', 'staff name', 'department', 'designation', 'job title'
   );
   const hasExplicitCustomer = hasAny('customer id', 'customer name', 'client name', 'voix number', 'voix no', 'subscriber id');
-  if (hasStaffIdentifier && hasStaffName) return 'staff_unsupported';
-  if (hasRosterMarker && hasStaffName && !hasExplicitCustomer) return 'staff_unsupported';
+  // Rosters used to be refused here with "not supported". They are imported
+  // now: an employee list is exactly what an ERP is for. The guard stays ahead
+  // of the customer checks for the same reason as before — importing staff as
+  // subscribers is the expensive mistake — but the outcome is now an account.
+  if (hasStaffIdentifier && hasStaffName) return 'staff';
+  if (hasRosterMarker && hasStaffName && !hasExplicitCustomer) return 'staff';
   const hasCustomerName = hasAny('customer name', 'customer', 'enterprise name', 'client name', 'customer enterprise', 'name');
   const hasNamedCustomerField = hasAny('customer name', 'enterprise name', 'client name', 'customer enterprise');
   const hasProfileDetails = hasAny(
@@ -297,6 +302,8 @@ function buildSheetRows(matrix, source, sheetName) {
       && !value(row, 'customer company name', 'customer name', 'company name', 'lead name', 'customer')) continue;
     if (detected.kind === 'daybook'
       && !value(row, 'date', 'particulars', 'description', 'total amount', 'amount')) continue;
+    if (detected.kind === 'staff'
+      && !value(row, 'full name', 'fullname', 'name', 'employee name', 'staff name')) continue;
 
     if (detected.kind === 'customers') row.__estateName = sectionName;
     sheet.rows.push(row);
@@ -1589,9 +1596,95 @@ function persistRawSourceRows(archiveId, sheets) {
   return { sourceRowsPreserved, rowsChanged };
 }
 
-export function importLegacyFiles(files) {
+/**
+ * Import one or more staff rosters into real accounts.
+ *
+ * Behaviour that matters to an operator:
+ *  - New people get an account with a generated password, returned once.
+ *  - People already in the directory are updated, never duplicated, and keep
+ *    their existing password. A stale roster cannot reactivate a disabled
+ *    account, because deactivating someone is a deliberate act.
+ *  - Every refused row is listed with its spreadsheet row number and a reason,
+ *    so the report is actionable rather than a count.
+ *  - Privileged roles are stripped from imported role text and reported; an
+ *    uploaded file is not an authorisation.
+ *
+ * `actor` is the signed-in operator, recorded on every audit entry.
+ */
+async function importStaff(sheets, { actor } = {}) {
+  const source = sheets.length === 1 ? sheets[0].source : `${sheets.length} staff rosters`;
+  const rows = sheets.flatMap((sheet) => sheet.rows || []);
+  if (rows.length === 0) {
+    return { source, type: 'Staff accounts', staffCreated: 0, staffUpdated: 0, rowsSkipped: 0 };
+  }
+
+  const { candidates, rejected } = buildStaffCandidates(rows);
+  if (candidates.length === 0) {
+    return {
+      source,
+      type: 'Staff accounts',
+      staffCreated: 0,
+      staffUpdated: 0,
+      staffRejected: rejected.length,
+      rowsSkipped: rejected.length,
+      rejectedRows: rejected.slice(0, 25),
+      message: 'No row could be turned into an account. Every row needs a full name, and a username or email that is not already used by someone else.'
+    };
+  }
+
+  // Hash before the transaction: bcrypt at cost 10 is deliberately slow, and a
+  // synchronous SQLite transaction must not hold a write lock for that long.
+  const prepared = [];
+  for (const candidate of candidates) {
+    if (candidate.isNew) {
+      candidate.password = generateTemporaryPassword();
+      candidate.hash = await hashImportedPassword(candidate.password);
+    }
+    prepared.push(candidate);
+  }
+
+  const { created, updated, conflicts } = writeStaffBatch(prepared, {
+    actor: { id: actor?.id || null, label: actor?.label || 'System' }
+  });
+
+  const demoted = prepared.flatMap((row) => row.demotedRoles?.length
+    ? [{ row: row.row, name: row.fullname, roles: row.demotedRoles }]
+    : []);
+  const unmapped = prepared.flatMap((row) => row.unmappedRoles?.length
+    ? [{ row: row.row, name: row.fullname, roles: row.unmappedRoles }]
+    : []);
+  const inactive = prepared.filter((row) => !row.active).map((row) => row.fullname);
+  const renamed = prepared.filter((row) => row.statusUnrecognised).map((row) => row.fullname);
+
+  return {
+    source,
+    type: 'Staff accounts',
+    staffCreated: created.length,
+    staffUpdated: updated.length,
+    staffRejected: rejected.length,
+    rowsSkipped: rejected.length,
+    ...(rejected.length ? { rejectedRows: rejected.slice(0, 25) } : {}),
+    // Passwords travel back exactly once, in this response only. They are never
+    // stored in the archive, the audit log, or any notification.
+    ...(created.length ? { newAccounts: created.map(({ fullname, username, password, roles }) => ({ fullname, username, password, roles })) } : {}),
+    ...(demoted.length ? { demotedPrivileges: demoted.slice(0, 25) } : {}),
+    ...(unmapped.length ? { unmappedRoles: unmapped.slice(0, 25) } : {}),
+    ...(inactive.length ? { inactiveAccounts: inactive.slice(0, 25) } : {}),
+    ...(renamed.length ? { unrecognisedStatus: renamed.slice(0, 25) } : {}),
+    ...(conflicts.length ? { importConflicts: conflicts.slice(0, 25) } : {}),
+    message: created.length || updated.length
+      ? 'Accounts were created and existing staff were updated. Passwords are shown once — hand them over securely; they are not stored anywhere in the system.'
+      : 'Nothing was imported; see the rejected rows for the reason.'
+  };
+}
+
+export async function importLegacyFiles(files, options = {}) {
   const parsedSheets = [];
   const summaries = [];
+  // Roasters are collected rather than imported inline: bcrypt hashing is async,
+  // and running one transaction for the whole batch is both faster and the only
+  // way to guarantee "nothing was imported" when a row conflicts.
+  const staffSheets = [];
 
   for (const file of files) {
     const originalName = String(file.originalname || 'Uploaded spreadsheet');
@@ -1677,10 +1770,8 @@ export function importLegacyFiles(files) {
     // results are missing or errors. The original and row index remain archived.
     if (unavailableCells) continue;
 
-    for (const sheet of sheets.filter((entry) => entry.kind === 'staff_unsupported')) {
-      summaries.push({ source: sheet.source, type: 'Staff import unavailable', rowsSkipped: sheet.rows.length,
-        message: 'This staff roster was archived but not imported. Employee accounts are not supported by the CRM importer; use the HR staff importer or create staff individually.' });
-    }
+    // Staff rosters are imported in the second pass below, so nothing is
+    // reported here.
     if (!sheets.some((sheet) => sheet.kind !== 'raw')) {
       // "Not recognized" is a dead end unless it says what was seen and what to
       // do next. The column list comes from the archive row index, never from
@@ -1727,7 +1818,8 @@ export function importLegacyFiles(files) {
   sheetsToImport.sort((a, b) => (importOrder[a.kind] ?? 99) - (importOrder[b.kind] ?? 99));
   for (const sheet of sheetsToImport) {
     try {
-      if (sheet.kind === 'sales') summaries.push(importSales(sheet));
+      if (sheet.kind === 'staff') staffSheets.push(sheet);
+      else if (sheet.kind === 'sales') summaries.push(importSales(sheet));
       else if (sheet.kind === 'customers') summaries.push(importCustomers(sheet));
       else if (sheet.kind === 'income') summaries.push(importIncome(sheet));
       else if (sheet.kind === 'deployments') summaries.push(importDeployments(sheet));
@@ -1738,6 +1830,10 @@ export function importLegacyFiles(files) {
       summaries.push({ source: sheet.source, type: 'Import error', message: error.message });
     }
   }
+
+  // Staff accounts last, after every other record type: an account references
+  // nothing, but an operator reading the report wants customer rows first.
+  if (staffSheets.length) summaries.push(await importStaff(staffSheets, options));
 
   const totals = summaries.reduce((result, summary) => {
     for (const [key, amount] of Object.entries(summary)) {

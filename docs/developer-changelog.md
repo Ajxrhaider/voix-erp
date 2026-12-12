@@ -24,12 +24,27 @@ Run it before merging any change that touches layout, table columns, tab strips 
 
 `server/utils/dataMigration.js` decides what an uploaded spreadsheet is by looking at its headers (`detectKind`). Two rules matter and are easy to get wrong:
 
-- **A staff roster always loses.** The guard used to fire only when the file had *no* customer column, so a roster listing each technician's assigned accounts fell through to the customer importer and created fake subscribers from staff rows. Importing staff as customers is the expensive mistake, so any explicit staff column (`employee id`, `staff id`, `department`, …) now wins over customer columns and the file is refused with `staff_unsupported`.
+- **A staff roster always wins.** The guard used to fire only when the file had *no* customer column, so a roster listing each technician's assigned accounts fell through to the customer importer and created fake subscribers from staff rows. Importing staff as customers is the expensive mistake, so any explicit staff column (`employee id`, `staff id`, `department`, …) now wins over customer columns and the file is imported as `staff` — as accounts, not subscribers. See "Staff roster import" below.
 - **`stage` means sales.** Sales pipeline exports used to match nothing and were reported as "Not recognized". They are now recognised (`kind: 'sales'`) and imported into `sales_pipeline`, matched on the normalised company name so re-importing an export updates leads instead of duplicating them. An unknown stage falls back to `Lead` rather than violating the column's CHECK constraint and aborting the file. A lead never creates a deployment — that stays a deliberate act in the Sales screen.
 
 `importOrder` runs `sales` first, because a lead is the earliest record of a prospective customer.
 
 "Not recognized" now reports the columns it actually saw (`observedHeaders`) and lists the recognised record types, so an unmapped file is something an operator can act on rather than a dead end. When adding a new import kind, add it to `detectKind`, the row filter in `buildSheetRows`, the dispatch in `importLegacyFiles`, `importOrder`, and the footer text in `client/src/pages/Customers.jsx`.
+
+## Staff roster import
+
+`server/services/staffImport.js` turns a roster into real accounts. It replaced an outcome of `staff_unsupported`, which archived the file, created nothing, and advised "use the HR staff importer" — a screen with no upload on it.
+
+The rules, all of them deliberate:
+
+- **Passwords are generated, never imported.** A password column in an e-mail attachment is a credential leak, and HR exports rarely have one. Each new account gets 12 characters from an alphabet without look-alikes (`A-HJ-NP-Z2-9`), returned exactly once in the import response. They are never written to the archive, the audit log or a notification. `hashImportedPassword` fails if `bcryptjs` is missing (it imports `bcryptjs`, not `bcrypt`).
+- **Identity needs agreeing evidence.** `byEmail` wins; otherwise username *and* full name must both match; otherwise a full-name match identifies the person. A username that matches someone with a *different* name is a clash, reported per row. The first draft matched on username alone, which let an HR typo rewrite a colleague's name, e-mail and roles — silent corruption that looks like a successful import.
+- **Re-importing updates, never duplicates.** Department, e-mail and roles are refreshed; the password is kept; an account is never reactivated by a stale sheet, because deactivating someone is a deliberate act.
+- **A file cannot confer privilege.** `mapRoles` strips `GM`, `Management`, `Dev` and `Admin` from imported role text and reports who was demoted, so an administrator grants them deliberately. Two bugs shipped in the first draft and are now pinned by tests: `department: 'General'` (the default for every roster without a department column) mapped to **GM**, and `'HOD Fiber'` split into `hod` + `fiber`, matched the `hod` prefix placeholder and lost the role.
+- **Refused rows are named.** Every skip comes back with its spreadsheet row number and a reason, so the report is actionable instead of a count.
+- **All-or-nothing writes.** Validation and bcrypt hashing happen before a single synchronous transaction; the transaction re-checks for conflicts under an immediate lock, so two concurrent imports cannot both create the same person.
+
+`importStaff` runs after every other import kind, and `importLegacyFiles` is now `async` — it awaits the staff pass because bcrypt is asynchronous. Any new caller must `await` it.
 
 ## Local setup
 
