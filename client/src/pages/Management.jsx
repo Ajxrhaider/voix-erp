@@ -11,10 +11,11 @@ import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { BarChart3, TrendingUp, Network, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import AttentionPanel from '../components/ServiceLevels/AttentionPanel.jsx';
 import { getBusinessIsoDate } from '../utils/billingDates.js';
 
 export default function Management() {
-  const { ledger, sales, deployments, customers } = useContext(AppContext);
+  const { ledger, sales, deployments, customers, tickets } = useContext(AppContext);
 
   // The KPIs and the export share one calculation so the CSV can never disagree
   // with what management just read on screen.
@@ -72,6 +73,10 @@ export default function Management() {
         ]
       }}
     >
+      {/* The one operational figure management asks about first: are customers
+          being served inside the promised window? */}
+      <AttentionPanel tickets={tickets || []} className="mb-4" />
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <Link to="/accounting" className="bg-white p-6 rounded-xl border border-slate-200 hover:shadow-md transition group">
           <div className="bg-emerald-100 p-3 rounded-lg w-12 h-12 flex items-center justify-center mb-4 group-hover:bg-emerald-600 group-hover:text-white transition">
