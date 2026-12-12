@@ -18,6 +18,7 @@ import React, { useMemo, useState } from 'react';
 import { Printer, RotateCcw } from 'lucide-react';
 import { formatKobo, koboToWords, parseNairaToKobo } from '../../../../shared/numberToWords.js';
 import { getBusinessIsoDate } from '../../utils/billingDates.js';
+import { buildPrintFooter, footerText } from '../../../../shared/printDocument.js';
 
 const BLANK_LINE_ITEM = () => ({ id: `line-${Math.random().toString(36).slice(2, 9)}`, description: '', amount: '' });
 
@@ -91,6 +92,13 @@ export default function RequisitionFormC({ requester = '' }) {
     const parsed = new Date(`${form.requestDate || ''}T00:00:00Z`);
     if (!form.requestDate || Number.isNaN(parsed.getTime())) return form.requestDate || '—';
     return parsed.toLocaleDateString('en-NG', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  }, [form.requestDate]);
+
+  // "December 2026" for the printed footer, from the request date.
+  const monthForFooter = useMemo(() => {
+    const parsed = new Date(`${form.requestDate || ''}T00:00:00Z`);
+    if (!form.requestDate || Number.isNaN(parsed.getTime())) return '';
+    return parsed.toLocaleDateString('en-NG', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   }, [form.requestDate]);
 
   const update = (field, value) => setForm((current) => ({ ...current, [field]: value }));
@@ -297,6 +305,10 @@ export default function RequisitionFormC({ requester = '' }) {
         <p className="mt-5 border-t border-slate-200 pt-2 text-[10px] text-slate-500">
           The amount in words is generated from the figures above and takes precedence if the two disagree.
           Retain the approved copy with the job file.
+        </p>
+        <p className="mt-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500">
+          {footerText(buildPrintFooter({ kind: 'form-c', reference: form.workOrderRef || '', period: monthForFooter }))}
+          {' · '}printed {getBusinessIsoDate()}
         </p>
       </article>
     </div>

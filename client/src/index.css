@@ -380,6 +380,13 @@ body {
     display: none !important;
   }
 
+  /* Toasts, dialogs and other fixed overlays are screen furniture. A toast that
+     happens to be on screen when somebody prints must not land on the sheet. */
+  [data-feedback-toast-stack],
+  .no-print {
+    display: none !important;
+  }
+
   /* Form fields print as filled-in lines: no focus rings, no rounded boxes. */
   input,
   textarea,

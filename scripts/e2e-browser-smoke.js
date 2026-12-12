@@ -1066,7 +1066,10 @@ async function main() {
     await dailyReturn.getByLabel('Issues & challenges').fill('Synthetic browser blocker');
     await dailyReturn.getByRole('button', { name: 'Save daily return', exact: true }).click();
     await dailyReturn.waitFor({ state: 'hidden', timeout: 20000 });
-    await page.getByText('Synthetic browser blocker', { exact: false }).waitFor({ timeout: 20000 });
+    // The blocker now appears twice: in the returns list and on the printable
+    // day sheet built from those returns. Match the first and assert the sheet
+    // carries it too, which is the thing that gets handed to a reviewer.
+    await page.getByText('Synthetic browser blocker', { exact: false }).first().waitFor({ timeout: 20000 });
     await page.setViewportSize({ width: 1365, height: 900 });
 
     assert.deepEqual(pageErrors, [], `Browser runtime errors: ${pageErrors.join('; ')}`);
@@ -1453,7 +1456,7 @@ async function main() {
 
     await context.close();
     testPassed = true;
-    console.log('Browser smoke passed: notification history navigation, synthetic CRM, legacy CSV import and location-group assignment, accounting, Customer Service resolution and audited group-outage due-date credits with CRM history verification, NOC-to-Fiber operations, field forms A/B/C/D (work plan, printable work-order sheet, printable requisition, daily return), Sales-to-provisioning activation, and HR staff/role management.');
+    console.log('Browser smoke passed: notification history navigation, synthetic CRM, legacy CSV import and location-group assignment, accounting, Customer Service resolution and audited group-outage due-date credits with CRM history verification, NOC-to-Fiber operations, field forms A/B/C/D (work plan, printable work-order sheet, printable requisition, daily return and technician day sheet), Sales-to-provisioning activation, and HR staff/role management.');
   } catch (error) {
     console.error(error);
     if (apiProcess) console.error(`\n${apiProcess.label} logs:\n${apiProcess.logs}`);

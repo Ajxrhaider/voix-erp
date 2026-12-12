@@ -40,6 +40,7 @@ import {
   validateWorkPlan
 } from '../../../shared/fieldOps.js';
 import RequisitionFormC from '../components/FieldOps/RequisitionFormC.jsx';
+import TechnicianDaySheet from '../components/FieldOps/TechnicianDaySheet.jsx';
 
 /** Tab identifiers, in the order the forms are used during a working day. */
 const TABS = [
@@ -145,6 +146,9 @@ export default function FieldOperations() {
 
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState('');
   const requestGeneration = useRef(0);
+
+  /** Which technician the printable day sheet covers; '' = everyone. */
+  const [daySheetTechnician, setDaySheetTechnician] = useState('');
 
   /** Active staff who can own a Form D return. */
   const teamMembers = useMemo(() => (Array.isArray(staff) ? staff : [])
@@ -929,7 +933,9 @@ export default function FieldOperations() {
 
       {activeTab === 'daily' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {/* Screen summary. Printing the tab produces the day sheet, not this
+              dashboard — the sheet already carries the totals that matter. */}
+          <div className="grid grid-cols-2 gap-3 print:hidden lg:grid-cols-4">
             <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Returns this month</p>
               <p className="mt-1 text-2xl font-black text-slate-950">{activityTotals.days}</p>
@@ -948,7 +954,7 @@ export default function FieldOperations() {
             </article>
           </div>
 
-          <section aria-label="Material movement" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section aria-label="Material movement" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
             <h2 className="text-sm font-black text-slate-900">Material movement · {monthLabel}</h2>
             <p className="mt-0.5 text-xs text-slate-600">Totals from the Form D returns, which is what inventory reconciles against.</p>
             <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -963,7 +969,7 @@ export default function FieldOperations() {
             </dl>
           </section>
 
-          <section aria-label="Daily activity returns" className="space-y-3">
+          <section aria-label="Daily activity returns" className="space-y-3 print:hidden">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-black text-slate-900">Daily returns</h2>
               <p role="status" aria-live="polite" className="text-xs font-semibold text-slate-600">Showing {activities.length}</p>
@@ -1027,6 +1033,39 @@ export default function FieldOperations() {
                 ))}
               </ul>
             )}
+          </section>
+
+          {/* The month on paper. Built from the returns above, so the sheet and
+              the screen can never disagree — and a missing day shows as a gap
+              instead of quietly disappearing. */}
+          <section aria-label="Printable day sheet" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm print:break-before-page print:border-0 print:p-0 print:shadow-none">
+            <div className="no-print flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-black text-slate-900">Technician day sheet · {monthLabel}</h2>
+                <p className="mt-0.5 text-xs text-slate-600">One page per technician for review meetings. Unfiled working days are printed as gaps.</p>
+              </div>
+              <label className="text-xs font-bold text-slate-700">
+                <span className="mb-1 block uppercase tracking-wide text-slate-500">Technician</span>
+                <select
+                  value={daySheetTechnician}
+                  onChange={(event) => setDaySheetTechnician(event.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Everyone who filed</option>
+                  {teamMembers.map((person) => (
+                    <option key={person.id} value={person.id}>{person.fullname || person.id}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="mt-3">
+              <TechnicianDaySheet
+                activities={activities}
+                month={month}
+                monthLabel={monthLabel}
+                technicianId={daySheetTechnician || null}
+              />
+            </div>
           </section>
         </div>
       )}
