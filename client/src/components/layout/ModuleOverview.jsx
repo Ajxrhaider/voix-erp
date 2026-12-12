@@ -78,8 +78,8 @@ const PAGE_GUIDES = {
   },
   '/accounting': {
     area: 'Finance · Accounting',
-    purpose: 'Maintain the ledger, invoice trail, receivables, and approved financial-control workflows.',
-    focus: 'Verify supporting records before a change, reconcile customer receipts, and keep each transaction auditable.',
+    purpose: 'Maintain the ledger, invoice trail, receivables, and approved financial-control workflows — including the requisition queue that only accounting can sign off.',
+    focus: 'Clear the requisitions waiting on the accounting signature first, then verify supporting records before a change, reconcile customer receipts, and keep each transaction auditable.',
     tools: ['/customers', '/inventory', '/requisitions']
   },
   '/hr': {

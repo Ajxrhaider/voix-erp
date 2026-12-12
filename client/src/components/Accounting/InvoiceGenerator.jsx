@@ -78,6 +78,8 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  /** Free-text customer finder. 300+ accounts in a <select> is unusable. */
+  const [customerQuery, setCustomerQuery] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState(blankInvoiceForm);
   const [saving, setSaving] = useState(false);
@@ -135,6 +137,26 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
       return matchesSearch && matchesStatus;
     });
   }, [invoices, search, statusFilter, today]);
+
+  // Search customers by the things accounting actually holds: name, Voix
+  // number, email. Enterprise accounts are the long names, so substring search
+  // matters more than a prefix match. Capped, because rendering 300 options in
+  // a list on a phone is slower than typing.
+  const matchedCustomers = useMemo(() => {
+    const needle = customerQuery.trim().toLowerCase();
+    if (!needle) return customers.slice(0, 40);
+    return customers
+      // NOC-scoped accounts only get id/voix_no/name, so a missing field must
+      // not throw a finder that is otherwise perfectly usable.
+      .filter((customer) => [customer.name, customer.voix_no, customer.email, customer.customer_type]
+        .some((field) => String(field || '').toLowerCase().includes(needle)))
+      .slice(0, 40);
+  }, [customers, customerQuery]);
+
+  const selectedCustomer = useMemo(
+    () => customers.find((customer) => customer.id === form.customerId) || null,
+    [customers, form.customerId]
+  );
 
   const preview = useMemo(() => {
     const subtotalKobo = form.items.reduce((total, item) => total + previewLineSubtotal(item), 0);
@@ -217,6 +239,7 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || 'Invoice could not be issued.');
       setFormOpen(false);
+      setCustomerQuery('');
       setForm(blankInvoiceForm());
       setNotice(`${data.invoice.invoice_number} issued. It was not posted as a payment or receipt.`);
       await loadData();
@@ -413,13 +436,63 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
                 <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Create a customer profile before issuing an invoice.</p>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <label className="block text-sm font-semibold text-slate-800 sm:col-span-1">
-                    Customer
-                    <select required value={form.customerId} onChange={(event) => setForm((current) => ({ ...current, customerId: event.target.value }))} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-950">
-                      <option value="">Select customer…</option>
-                      {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}{customer.voix_no ? ` · ${customer.voix_no}` : ''}</option>)}
-                    </select>
-                  </label>
+                  <div className="block text-sm font-semibold text-slate-800 sm:col-span-1">
+                    <label htmlFor="invoice-customer-search">Customer</label>
+                    {selectedCustomer ? (
+                      <div className="mt-1.5 rounded-lg border border-slate-300 bg-slate-50 p-2.5">
+                        <p className="truncate text-sm font-bold text-slate-950" title={selectedCustomer.name}>{selectedCustomer.name}</p>
+                        <p className="mt-0.5 truncate text-xs font-semibold text-slate-600">
+                          {[selectedCustomer.voix_no, selectedCustomer.customer_type, selectedCustomer.service_plan].filter(Boolean).join(' · ') || 'No Voix number recorded'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setForm((current) => ({ ...current, customerId: '' }))}
+                          className="mt-1.5 text-xs font-bold text-voix-700 underline hover:text-voix-800"
+                        >
+                          Change customer
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <input
+                          id="invoice-customer-search"
+                          type="search"
+                          autoComplete="off"
+                          value={customerQuery}
+                          onChange={(event) => setCustomerQuery(event.target.value)}
+                          placeholder="Search name, Voix no. or email"
+                          aria-describedby="invoice-customer-hint"
+                          className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-950 placeholder:text-slate-500"
+                        />
+                        <p id="invoice-customer-hint" className="mt-1 text-xs font-normal text-slate-500">
+                          {customerQuery.trim()
+                            ? `${matchedCustomers.length} of ${customers.length} accounts match`
+                            : `Showing the first ${matchedCustomers.length} of ${customers.length} accounts — type to narrow`}
+                        </p>
+                        <ul aria-label="Matching customers" className="mt-1 max-h-40 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+                          {matchedCustomers.map((customer) => (
+                            <li key={customer.id}>
+                              <button
+                                type="button"
+                                // The hidden input below keeps the form's `required` rule honest.
+                                onClick={() => setForm((current) => ({ ...current, customerId: customer.id }))}
+                                className="flex w-full items-baseline justify-between gap-2 px-2.5 py-2 text-left text-sm font-normal text-slate-900 hover:bg-voix-50 focus:bg-voix-50 focus:outline-none"
+                              >
+                                <span className="truncate font-semibold" title={customer.name}>{customer.name}</span>
+                                <span className="shrink-0 font-mono text-[11px] text-slate-500">{customer.voix_no || '—'}</span>
+                              </button>
+                            </li>
+                          ))}
+                          {matchedCustomers.length === 0 && (
+                            <li className="px-2.5 py-2 text-xs font-normal text-slate-600">
+                              No account matches “{customerQuery.trim()}”. Clear the search or create the customer first.
+                            </li>
+                          )}
+                        </ul>
+                      </>
+                    )}
+                    <input type="hidden" required value={form.customerId} readOnly aria-label="Selected customer" />
+                  </div>
                   <label className="block text-sm font-semibold text-slate-800">
                     Invoice date
                     <input required type="date" value={form.invoiceDate} onChange={(event) => setForm((current) => ({ ...current, invoiceDate: event.target.value, dueDate: current.dueDate < event.target.value ? event.target.value : current.dueDate }))} className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-950" />
@@ -434,7 +507,7 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
               <div className="overflow-x-auto rounded-xl border border-slate-200">
                 <table className="erp-readable-table w-full min-w-[720px] text-left text-sm">
                   <thead className="bg-slate-50 text-slate-700">
-                    <tr><th className="p-3 font-bold">Description</th><th className="p-3 font-bold">Quantity</th><th className="p-3 font-bold">Unit price (₦)</th><th className="p-3 text-right font-bold">Line total</th><th className="p-3 text-right font-bold">Remove</th></tr>
+                    <tr><th className="p-3 font-bold">Description</th><th className="p-3 font-bold">Quantity</th><th className="p-3 font-bold">Unit price (NGN)</th><th className="p-3 text-right font-bold">Line total</th><th className="p-3 text-right font-bold">Remove</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {form.items.map((item) => (

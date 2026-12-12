@@ -23,7 +23,7 @@ function isLowStock(item) {
 }
 
 export default function Inventory() {
-  const { inventory, requisitions, authFetch, refreshSystemData, hasRole } = useContext(AppContext);
+  const { inventory, requisitions, authFetch, refreshSystemData, hasRole, hasAssignedRole } = useContext(AppContext);
   const { notify } = useFeedback();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAddingItem, setIsAddingItem] = useState(false);
@@ -253,7 +253,10 @@ export default function Inventory() {
       }
     >
       {errorMessage && !adjustingItem && !isModalOpen && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{errorMessage}</div>}
-      {pendingIssuances.length > 0 && hasRole(['Inventory', 'Management', 'GM', 'Dev']) && (
+      {/* Issuing materials is the inventory desk's signature, so the panel only
+          appears for it. Management and Dev could previously see the button and
+          then be refused by the API. */}
+      {pendingIssuances.length > 0 && hasAssignedRole(['Inventory']) && (
         <div className="mb-6 bg-blue-50 border border-blue-200 rounded-xl p-4 sm:p-5 w-full">
           <h3 className="font-bold text-blue-900 mb-3 flex items-center gap-2"><ArrowRightSquare className="w-5 h-5"/> Pending Material Issuances</h3>
           <div className="erp-readable-list grid grid-cols-1 md:grid-cols-2 gap-4 w-full">

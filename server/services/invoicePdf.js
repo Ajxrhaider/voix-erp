@@ -56,6 +56,10 @@ export function generateInvoicePdf(invoice, items) {
     const document = new PDFDocument({
       size: 'A4',
       margin: 50,
+      // Pages are buffered so a page footer ("Page 2 of 3") can be stamped after
+      // the last line item is known. An enterprise invoice often runs to several
+      // pages, and an unfastened page is a page that goes missing.
+      bufferPages: true,
       info: { Title: `Invoice ${invoice.invoice_number}`, Author: companyName }
     });
     const chunks = [];
@@ -122,7 +126,11 @@ export function generateInvoicePdf(invoice, items) {
     document.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9).text('INVOICE DATE', metaX, y, { width: width * 0.34 });
     document.fillColor('#334155').font('Helvetica').fontSize(10).text(formatDate(invoice.invoice_date), metaX, y + 15, { width: width * 0.34 });
     document.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9).text('DUE DATE', metaX, y + 43, { width: width * 0.34 });
-    document.fillColor('#334155').font('Helvetica-Bold').fontSize(11).text(formatDate(invoice.due_date), metaX, y + 59, { width: width * 0.34 });
+    // Same day means "due on receipt", which is what the customer's own invoice
+    // template prints — a due date equal to the invoice date is not information.
+    const dueOnReceipt = String(invoice.due_date || '').slice(0, 10) === String(invoice.invoice_date || '').slice(0, 10);
+    document.fillColor('#334155').font('Helvetica-Bold').fontSize(11)
+      .text(dueOnReceipt ? 'On receipt' : formatDate(invoice.due_date), metaX, y + 59, { width: width * 0.34 });
     document.fillColor('#475569').font('Helvetica').fontSize(9).text('Currency: NGN', metaX, y + 82, { width: width * 0.34 });
 
     y = Math.max(customerY + 14, y + 116);
@@ -179,6 +187,32 @@ export function generateInvoicePdf(invoice, items) {
     }
     y += 15;
     document.moveTo(left + width * 0.49, y).lineTo(right, y).strokeColor('#cbd5e1').lineWidth(1).stroke();
+    // Payment details sit beside the totals, the way the customer's own invoice
+    // template lays them out: the reader looks for the amount and the account in
+    // one glance. Never invented — an unset bank account prints nothing.
+    const bankName = sanitizePdfText(process.env.COMPANY_BANK_NAME, { maxLength: 120 });
+    const bankAccountName = sanitizePdfText(process.env.COMPANY_BANK_ACCOUNT_NAME, { maxLength: 160 });
+    const bankAccountNumber = sanitizePdfText(process.env.COMPANY_BANK_ACCOUNT_NUMBER, { maxLength: 40 });
+    if (bankName || bankAccountNumber) {
+      const panelX = left;
+      const panelWidth = width * 0.44;
+      const panelTop = y + 3;
+      document.rect(panelX, panelTop, panelWidth, 72).fillAndStroke('#f1f5f9', '#cbd5e1');
+      document.fillColor('#0f172a').font('Helvetica-Bold').fontSize(8)
+        .text('PAYMENT DETAILS', panelX + 10, panelTop + 9, { width: panelWidth - 20 });
+      document.fillColor('#475569').font('Helvetica').fontSize(8);
+      let panelY = panelTop + 23;
+      for (const line of [
+        bankName ? `Bank: ${bankName}` : '',
+        bankAccountName ? `Account name: ${bankAccountName}` : '',
+        bankAccountNumber ? `Account number: ${bankAccountNumber}` : '',
+        `Payment reference: ${sanitizePdfText(invoice.invoice_number, { maxLength: 60 })}`
+      ]) {
+        if (!line) continue;
+        document.text(line, panelX + 10, panelY, { width: panelWidth - 20 });
+        panelY += 12;
+      }
+    }
     y += 13;
     const labelX = left + width * 0.52;
     const valueX = left + width * 0.72;
@@ -227,17 +261,28 @@ export function generateInvoicePdf(invoice, items) {
       .text(companyName, left, y + 13, { width });
     document.fillColor('#64748b').font('Helvetica').fontSize(8)
       .text('This invoice requests payment; it is not proof of payment.', left, y + 27, { width });
-    // Pay-to details, when configured. Never invented: an unset bank account is
-    // simply not printed, because a wrong account number is worse than none.
-    const payableTo = [
-      sanitizePdfText(process.env.COMPANY_BANK_NAME, { maxLength: 120 }) ? `Bank: ${sanitizePdfText(process.env.COMPANY_BANK_NAME, { maxLength: 120 })}` : '',
-      sanitizePdfText(process.env.COMPANY_BANK_ACCOUNT_NAME, { maxLength: 160 }) ? `Account name: ${sanitizePdfText(process.env.COMPANY_BANK_ACCOUNT_NAME, { maxLength: 160 })}` : '',
-      sanitizePdfText(process.env.COMPANY_BANK_ACCOUNT_NUMBER, { maxLength: 40 }) ? `Account number: ${sanitizePdfText(process.env.COMPANY_BANK_ACCOUNT_NUMBER, { maxLength: 40 })}` : ''
-    ].filter(Boolean);
-    if (payableTo.length > 0) {
-      document.fillColor('#0f172a').font('Helvetica-Bold').fontSize(8).text('PAY TO', left, y + 44);
-      document.fillColor('#475569').font('Helvetica').fontSize(8).text(payableTo.join('   '), left, y + 55, { width });
+    // Bank details are in the payment panel beside the totals above; repeating
+    // them at the foot of every page is how two invoices end up with two
+    // different account numbers.
+
+    // Page stamp on every page. `bottom` is zeroed while stamping so PDFKit does
+    // not treat the footer as overflow and start another page.
+    const range = document.bufferedPageRange();
+    for (let index = 0; index < range.count; index += 1) {
+      document.switchToPage(range.start + index);
+      const pageBottom = document.page.margins.bottom;
+      document.page.margins.bottom = 0;
+      const stampY = document.page.height - 40;
+      document.moveTo(left, stampY - 6).lineTo(right, stampY - 6)
+        .strokeColor('#e2e8f0').lineWidth(0.5).stroke();
+      document.fillColor('#94a3b8').font('Helvetica').fontSize(7.5)
+        .text(`${companyName} · ${invoice.invoice_number}`, left, stampY, { width: width * 0.6, lineBreak: false });
+      if (range.count > 1) {
+        document.text(`Page ${index + 1} of ${range.count}`, left, stampY, { width, align: 'right', lineBreak: false });
+      }
+      document.page.margins.bottom = pageBottom;
     }
+
     document.end();
   });
 }

@@ -43,12 +43,15 @@ const sessionId = 'JSON-RESILIENCE-SESSION';
 db.prepare('INSERT INTO user_sessions (id, user_id, last_activity_ms) VALUES (?, ?, ?)')
   .run(sessionId, 'EMP-000', Date.now());
 const token = jwt.sign({ id: 'EMP-000', roles: ['Dev'], sid: sessionId }, process.env.JWT_SECRET);
+// Inventory issuance is signed by the Inventory desk, so these fixtures need
+// that role's token — a Dev account cannot approve any approval stage.
+const inventoryToken = jwt.sign({ id: 'EMP-000', roles: ['Inventory'], sid: sessionId }, process.env.JWT_SECRET);
 
-async function api(pathname, { method = 'GET', body } = {}) {
+async function api(pathname, { method = 'GET', body, authToken = token } = {}) {
   return fetch(`${baseUrl}${pathname}`, {
     method,
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${authToken}`,
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -72,7 +75,7 @@ test('malformed requisition JSON returns a conflict without issuing or consuming
   `).run();
 
   const response = await api('/api/inventory/requisitions/REQ-JSON-BAD-MATERIALS/approve', {
-    method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+    method: 'PATCH', authToken: inventoryToken, body: { expected_stage: 'Pending Inventory' }
   });
   assert.equal(response.status, 409);
   assert.match((await response.json()).message, /materials list is empty or invalid/i);
@@ -95,7 +98,7 @@ test('invalid work-order allocations block requisition issue before any stock mu
   `).run();
 
   const response = await api('/api/inventory/requisitions/REQ-JSON-BAD-ALLOCATION/approve', {
-    method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+    method: 'PATCH', authToken: inventoryToken, body: { expected_stage: 'Pending Inventory' }
   });
   assert.equal(response.status, 409);
   assert.match((await response.json()).message, /linked work order has invalid issued-material data/i);

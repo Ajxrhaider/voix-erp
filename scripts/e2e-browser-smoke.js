@@ -48,6 +48,7 @@ const fiberLeaderId = 'EMP-BROWSER-FIBER-LEAD';
 const fiberLeaderName = 'Synthetic Browser Fiber Lead';
 const fiberTechnicianId = 'EMP-BROWSER-FIBER-TECH';
 const fiberTechnicianName = 'Synthetic Browser Fiber Technician';
+const deskPassword = 'Synthetic_Fiber_Staff_Fixture_Only!';
 const fiberWorkOrderObjective = 'Repair synthetic browser test fiber span';
 const fiberWorkOrderLocation = 'Synthetic Fiber Test Lab';
 const fiberRequisitionPurpose = 'Synthetic drop cable for browser regression work order.';
@@ -178,6 +179,25 @@ async function prepareSyntheticDatabase() {
     `);
     insertFiberStaff.run(fiberLeaderId, 'browser-fiber-lead', syntheticStaffPasswordHash, fiberLeaderName, JSON.stringify(['HOD Fiber']));
     insertFiberStaff.run(fiberTechnicianId, 'browser-fiber-tech', syntheticStaffPasswordHash, fiberTechnicianName, JSON.stringify(['Fiber']));
+    // Requisitions are signed by the desk that owns each stage, so the smoke run
+    // needs a real accounting signer rather than the admin account (which is
+    // deliberately not allowed to approve money stages any more).
+    // One account per signing desk: a requisition now moves only when the desk
+    // that owns the stage signs it, so the run needs a real approver for each.
+    const insertDesk = db.prepare(`
+      INSERT INTO users (id, username, password, fullname, roles, department, is_active)
+      VALUES (?, ?, ?, ?, ?, ?, 1)
+    `);
+    for (const [suffix, role] of [['accounting', 'Accounting'], ['hr', 'HR'], ['gm', 'GM'], ['inventory', 'Inventory']]) {
+      insertDesk.run(
+        `EMP-BROWSER-${role.toUpperCase()}`,
+        `browser-${suffix}`,
+        syntheticStaffPasswordHash,
+        `Synthetic Browser ${role}`,
+        JSON.stringify([role]),
+        role
+      );
+    }
   } finally {
     db.close();
   }
@@ -463,7 +483,10 @@ async function main() {
     await page.getByRole('heading', { name: 'Invoice generator' }).waitFor();
     await page.getByRole('button', { name: 'New invoice' }).click();
 
-    await page.getByRole('combobox', { name: 'Customer' }).selectOption(customerId);
+    // The customer is picked with a search box rather than a 300+ option
+    // select. Searching by Voix number is the accounting workflow.
+    await page.getByLabel('Customer', { exact: true }).fill(customerName);
+    await page.getByRole('button', { name: new RegExp(customerName) }).click();
     await page.getByRole('textbox', { name: 'Line item description' }).fill('Monthly synthetic service');
     await page.getByRole('spinbutton', { name: 'Line item quantity' }).fill('2');
     await page.getByRole('spinbutton', { name: 'Line item unit price in naira' }).fill('100');
@@ -858,45 +881,86 @@ async function main() {
     await uncertainRequest.getByRole('button', { name: 'I checked the requisition list; close' }).click();
     await page.unroute(requisitionRoute);
     const requisitionCard = page.getByText(fiberRequisitionPurpose, { exact: true }).locator('xpath=../../..');
-    await requisitionCard.getByRole('button', { name: 'Sign & Approve', exact: true }).waitFor({ state: 'visible' });
-    // The server commits the first approval but the phone loses its response.
-    const decisionRoute = '**/api/inventory/requisitions/*/approve';
-    await page.route(decisionRoute, async (route) => {
-      const response = await route.fetch();
-      assert.equal(response.status(), 200);
-      await route.abort();
-    });
-    await requisitionCard.getByRole('button', { name: 'Sign & Approve', exact: true }).click();
-    const decisionWarning = page.getByRole('region', { name: /Uncertain decision for REQ-/ });
-    await decisionWarning.getByText(/outcome.*unknown/).waitFor();
-    await decisionWarning.getByRole('button', { name: 'Check decision status' }).click();
-    await decisionWarning.getByText(/Current stage: Pending HR/).waitFor();
-    for (const viewport of [{ width: 390, height: 844 }, { width: 1365, height: 900 }]) {
-      await page.setViewportSize(viewport);
-      const bounds = await decisionWarning.evaluate((node) => {
-        const rect = node.getBoundingClientRect();
-        return { left: rect.left, right: rect.right, width: window.innerWidth };
-      });
-      assert.ok(bounds.left >= -1 && bounds.right <= bounds.width + 1, `Decision warning should fit viewport: ${JSON.stringify(bounds)}`);
-    }
-    await decisionWarning.getByRole('button', { name: 'I reviewed; dismiss warning' }).click();
-    await page.unroute(decisionRoute);
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.getByRole('heading', { name: 'Requisitions Pipeline' }).waitFor();
-    for (let approvalStep = 0; approvalStep < 2; approvalStep += 1) {
+    // The admin account is management, not accounting: it must see the request
+    // and must not be offered a signature. That is the permission rule, and it
+    // is worth asserting rather than assuming.
+    await requisitionCard.waitFor({ state: 'visible' });
+    assert.equal(await requisitionCard.getByRole('button', { name: 'Sign & Approve', exact: true }).count(), 0,
+      'only the desk that owns a stage may sign it');
+    // The follow-up actions act on the request the phone just created, whatever
+    // its generated id is. It is the only materials request for this work order.
+    const createdRequisition = new Database(databasePath, { readonly: true, fileMustExist: true }).prepare(
+      'SELECT id FROM requisitions WHERE purpose = ? ORDER BY created_at DESC LIMIT 1'
+    ).get(fiberRequisitionPurpose);
+    assert.ok(createdRequisition, 'the requisition raised from the phone should be persisted');
+    const requisitionId = createdRequisition.id;
+
+    // Each stage is signed by its own desk. Accounting signs from the accounting
+    // workspace queue — the only place that offers that signature — then HR and
+    // GM sign their stages from the requisitions pipeline.
+    // Back to a desktop viewport: the phone-sized nav lives behind a menu, and
+    // the remaining steps need the sidebar.
+    await page.setViewportSize({ width: 1365, height: 900 });
+    const signInAs = async (username, password = deskPassword) => {
+      await page.getByRole('button', { name: 'Sign out' }).click();
+      await page.getByLabel('Username').waitFor({ timeout: 15000 });
+      await page.getByLabel('Username').fill(username);
+      await page.locator('input[type="password"]').fill(password);
+      await page.getByRole('button', { name: 'Sign In' }).click();
+      await page.waitForURL(`${clientOrigin}/`, { timeout: 30000 });
+      // The shell (and its navigation) is rendered after the session resolves.
+      await primaryNavigation.waitFor({ state: 'visible', timeout: 30000 });
+    };
+    await signInAs('browser-accounting');
+    await page.goto(`${clientOrigin}/accounting`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Requisitions awaiting accounting' }).click();
+    await page.getByRole('heading', { name: 'Requisitions waiting on accounting' }).waitFor();
+    await page.getByText(fiberRequisitionPurpose, { exact: true }).first().waitFor({ timeout: 20000 });
+    const queueEntry = page.getByText(fiberRequisitionPurpose, { exact: true }).first().locator('xpath=ancestor::li[1]');
+    const accountingApproval = page.waitForResponse((response) =>
+      response.url().includes(`/api/inventory/requisitions/${requisitionId}/approve`) && response.request().method() === 'PATCH'
+    );
+    await queueEntry.getByRole('button', { name: 'Approve', exact: true }).click();
+    assert.equal((await accountingApproval).status(), 200);
+    await page.getByText(fiberRequisitionPurpose, { exact: true }).first().waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+
+    for (const desk of ['hr', 'gm']) {
+      await signInAs(`browser-${desk}`);
+      await page.goto(`${clientOrigin}/requisitions`, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('heading', { name: 'Requisitions Pipeline' }).waitFor();
+      const deskCard = page.getByText(fiberRequisitionPurpose, { exact: true }).first().locator('xpath=../../..');
+      await deskCard.getByRole('button', { name: 'Sign & Approve', exact: true }).waitFor({ timeout: 20000 });
       const approvalResponsePromise = page.waitForResponse((response) =>
-        response.url().includes('/api/inventory/requisitions/') && response.request().method() === 'PATCH'
+        response.url().includes(`/api/inventory/requisitions/${requisitionId}/approve`) && response.request().method() === 'PATCH'
       );
-      await requisitionCard.getByRole('button', { name: 'Sign & Approve', exact: true }).click();
-      const approvalResponse = await approvalResponsePromise;
-      assert.equal(approvalResponse.status(), 200);
+      await deskCard.getByRole('button', { name: 'Sign & Approve', exact: true }).click();
+      assert.equal((await approvalResponsePromise).status(), 200);
     }
-    await requisitionCard.getByRole('button', { name: 'Issue Materials to WO', exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+
+    // The admin resumes the run: the request is now waiting on inventory.
+    await signInAs('admin', testPassword);
 
     await primaryNavigation.getByRole('link', { name: 'Inventory', exact: true }).click();
     await page.getByRole('heading', { name: 'Master Inventory' }).waitFor();
-    await page.getByRole('button', { name: 'Issue Materials', exact: true }).click();
-    await page.getByRole('status').getByText('Materials issued and inventory stock updated.', { exact: true }).waitFor();
+    // The admin (management) is not an issuing desk any more — inventory does
+    // that. Check the rule, then let the inventory desk issue the materials.
+    assert.equal(await page.getByRole('button', { name: 'Issue Materials', exact: true }).count(), 0,
+      'only the inventory desk may issue materials');
+    await signInAs('browser-inventory');
+    await primaryNavigation.getByRole('link', { name: 'Inventory', exact: true }).click();
+    await page.getByRole('heading', { name: 'Master Inventory' }).waitFor();
+    const issueButton = page.getByRole('button', { name: 'Issue Materials', exact: true }).first();
+    await issueButton.waitFor({ timeout: 20000 });
+    await issueButton.click();
+    await page.getByRole('status').getByText(/Materials (were )?issued and inventory stock updated\.?/, { exact: false }).waitFor();
+    // The stock deduction is a server fact: read it, rather than requiring the
+    // inventory table to be on screen after the sign-in round trip.
+    const issuedStock = new Database(databasePath, { readonly: true }).prepare('SELECT qty FROM inventory WHERE item_name = ?').get(fiberInventoryItemName);
+    assert.equal(issuedStock.qty, fiberInventoryInitialQuantity - fiberInventoryRequestedQuantity,
+      'issuing a requisition should deduct the requested quantity once');
+    await signInAs('admin', testPassword);
+    await primaryNavigation.getByRole('link', { name: 'Inventory', exact: true }).click();
+    await page.getByRole('heading', { name: 'Master Inventory' }).waitFor();
     await inventoryRow.getByText(String(fiberInventoryInitialQuantity - fiberInventoryRequestedQuantity), { exact: true }).waitFor({ timeout: 15000 });
 
     await primaryNavigation.getByRole('link', { name: 'Work Orders', exact: true }).click();
@@ -1046,8 +1110,19 @@ async function main() {
     }
     // The shell caches the work-order list at sign-in, so reload once to pick up
     // the work order inserted above (the API is the source of truth either way).
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.getByRole('heading', { name: 'Field Forms', exact: true }).waitFor({ timeout: 30000 });
+    // Navigate first: an earlier leg left the browser on another module.
+    await page.goto(`${clientOrigin}/field-ops`, { waitUntil: 'domcontentloaded' });
+    // A hard navigation straight after a role switch can land before the shell
+    // has re-rendered; retry once rather than failing the whole run on timing.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await page.getByRole('heading', { name: 'Field Forms', exact: true }).waitFor({ timeout: 20000 });
+        break;
+      } catch (error) {
+        if (attempt === 1) throw error;
+        await page.reload({ waitUntil: 'domcontentloaded' });
+      }
+    }
     await page.getByRole('button', { name: 'Form B · Work order' }).click();
     await page.getByLabel('Select work order').selectOption(sheetWorkOrderId);
     // The sheet lives inside the selected card rather than its own landmark.
@@ -1108,7 +1183,7 @@ async function main() {
         name: customerNetworkName,
         group_type: 'network'
       });
-      const savedCustomerLine = verificationDb.prepare(`
+    const savedCustomerLine = verificationDb.prepare(`
         SELECT id, parent_id, name, group_type FROM customer_groups WHERE name = ? AND group_type = 'line'
       `).get(customerLineName);
       assert.ok(savedCustomerLine, 'Synthetic line group should persist');

@@ -15,6 +15,11 @@ import { sendEmail } from '../utils/mailer.js';
 import { parseJsonArray, parseJsonStringArray } from '../../shared/safeJson.js';
 import { writeAuditLog } from '../services/auditLog.js';
 import { getBusinessDateIso } from '../utils/businessDate.js';
+import {
+  REQUISITION_STAGE_ROLE,
+  REQUISITION_VIEW_ROLES,
+  canApproveRequisitionStage
+} from '../../shared/requisitionPolicy.js';
 
 const router = express.Router();
 const ERP_READ_ROLES = [
@@ -23,24 +28,24 @@ const ERP_READ_ROLES = [
 ];
 const CAN_VIEW_INVENTORY = ERP_READ_ROLES;
 const CAN_VIEW_INVENTORY_COSTS = ['Accounting', 'Admin', 'Inventory', 'Management', 'GM', 'Dev'];
-const CAN_VIEW_REQUISITIONS = ERP_READ_ROLES;
+// Who may read a requisition, and who may sign each stage, both come from the
+// shared policy module so the client's buttons and this enforcement agree.
+const CAN_VIEW_REQUISITIONS = REQUISITION_VIEW_ROLES;
 const CAN_VIEW_REQUISITION_AMOUNTS = ['Accounting', 'HR', 'Admin', 'Management', 'GM', 'Dev'];
-const APPROVAL_ROLES = {
-  'Pending Accounting': ['Accounting'],
-  'Pending HR': ['HR'],
-  'Pending GM': ['GM'],
-  'Pending Inventory': ['Inventory']
-};
+// Derived, not re-declared: one role owns each stage and nothing else can sign
+// it. Previously Management, GM and Dev could approve any stage, which let one
+// desk walk a request from "raised" to "paid" without a second signature, and
+// let management sign the accounting step it was meant to check.
+const APPROVAL_ROLES = Object.freeze(
+  Object.fromEntries(Object.entries(REQUISITION_STAGE_ROLE).map(([stage, role]) => [stage, [role]]))
+);
 
 function userRoles(user) {
   return parseJsonStringArray(user?.roles);
 }
 
 function canApproveStage(user, stage) {
-  const roles = userRoles(user);
-  return roles.some((role) => [
-    ...(APPROVAL_ROLES[stage] || []), 'Management', 'GM', 'Dev'
-  ].includes(role));
+  return canApproveRequisitionStage(userRoles(user), stage);
 }
 
 function emitChange(req) {
@@ -290,7 +295,7 @@ router.patch('/:id/adjust', authenticateToken, requireRoles(['Inventory', 'Accou
 router.get('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITIONS), (req, res) => {
   const requisitions = db.prepare(`
     SELECT id, type, requested_by, department, purpose, amount, materials_list,
-      approval_stage, work_order_id
+      approval_stage, work_order_id, created_at
     FROM requisitions
     WHERE approval_stage NOT IN ('Completed', 'Rejected')
     ORDER BY created_at DESC, id DESC
@@ -309,6 +314,13 @@ router.get('/requisitions', authenticateToken, requireRoles(CAN_VIEW_REQUISITION
       approval_stage: requisition.approval_stage,
       work_order_id: requisition.work_order_id
     };
+    // The raising date is operational detail for the people who review or own
+    // the request — it makes an ageing queue visible. Other departments see the
+    // request but not its paperwork, which keeps the read response as narrow as
+    // the rest of this endpoint.
+    if (canViewAllAmounts || requisition.requested_by === req.user.id) {
+      projected.created_at = requisition.created_at;
+    }
     if (canViewAllAmounts || requisition.requested_by === req.user.id) projected.amount = requisition.amount;
     return projected;
   }));
@@ -440,11 +452,15 @@ router.patch('/requisitions/:id/reject', authenticateToken, (req, res) => {
       const requisition = db.prepare('SELECT * FROM requisitions WHERE id = ?').get(req.params.id);
       if (!requisition) return { notFound: true };
       const currentStage = requisition.approval_stage;
-      if (!APPROVAL_ROLES[currentStage]) return { conflict: true };
-      if (!canApproveStage(req.user, currentStage)) return { forbidden: true };
       const expectedStage = req.body?.expected_stage;
+      // Order matters: a reviewer acting on a card that has already moved must
+      // be told the request changed (409), not that they lack permission (403),
+      // which would send them to an administrator for a problem they can fix by
+      // refreshing.
+      if (!APPROVAL_ROLES[currentStage]) return { conflict: true };
       if (typeof expectedStage !== 'string' || !APPROVAL_ROLES[expectedStage]) return { invalidExpectedStage: true };
       if (expectedStage !== currentStage) return { stale: true };
+      if (!canApproveStage(req.user, currentStage)) return { forbidden: true };
       db.prepare("UPDATE requisitions SET approval_stage = 'Rejected' WHERE id = ?").run(requisition.id);
       clearPendingRequisitionReview(requisition.id);
       notifyRequisitionRequester(requisition.id, requisition.requested_by, 'Rejected');
@@ -492,10 +508,13 @@ router.patch('/requisitions/:id/approve', authenticateToken, (req, res) => {
         if (expectedStage !== 'Pending Inventory') return { stale: true };
         return { alreadyCompleted: true };
       }
+      // Same ordering rule as rejection: staleness before authorization, so a
+      // reviewer whose card is out of date gets "refresh and re-review" rather
+      // than a permission error.
       if (!APPROVAL_ROLES[currentStage]) return { conflict: true };
-      if (!canApproveStage(req.user, currentStage)) return { forbidden: true };
       if (typeof expectedStage !== 'string' || !APPROVAL_ROLES[expectedStage]) return { invalidExpectedStage: true };
       if (expectedStage !== currentStage) return { stale: true };
+      if (!canApproveStage(req.user, currentStage)) return { forbidden: true };
 
       const requester = db.prepare('SELECT email FROM users WHERE id = ?').get(requisition.requested_by);
       let nextStage;

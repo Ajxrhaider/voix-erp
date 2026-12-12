@@ -157,9 +157,9 @@ describe('customer subscription payment form', () => {
     });
     renderCustomers(authFetch, [firstCustomer, secondCustomer]);
 
-    const profileButtons = screen.getAllByRole('button', { name: 'View full profile' });
+    const profileButtons = screen.getAllByRole('button', { name: /^View full profile for / });
     fireEvent.click(profileButtons[0]);
-    fireEvent.click(screen.getAllByRole('button', { name: 'View full profile' })[1]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^View full profile for / })[1]);
 
     const firstRequest = authFetch.mock.calls.find(([route]) => route.includes(`${firstCustomer.id}/profile`));
     expect(firstRequest[1].signal.aborted).toBe(true);
@@ -534,7 +534,7 @@ describe('customer profile loading', () => {
       return { ok: true, json: async () => ({}) };
     });
     renderCustomers(authFetch);
-    fireEvent.click(screen.getByRole('button', { name: 'View full profile' }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^View full profile for / })[0]);
     const dialog = await screen.findByRole('dialog', { name: customer.name });
     expect(await screen.findByText('Synthetic server error')).toBeTruthy();
     expect(dialog.textContent).toContain('history is unavailable, not necessarily empty');

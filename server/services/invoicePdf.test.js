@@ -124,3 +124,74 @@ test('a void invoice is unmistakable', async () => {
   const text = extractText(await generateInvoicePdf({ ...brokenInvoice, status: 'void' }, items));
   assert.match(text, /VOID INVOICE/);
 });
+
+// The customer's own enterprise invoice (Drive: "ERP files") prints the bank
+// details beside the totals so the payer does not have to hunt for them. These
+// tests pin the behaviour without ever inventing an account: unset variables
+// must print nothing at all.
+test('payment details print beside the totals when they are configured', async () => {
+  const original = {
+    name: process.env.COMPANY_BANK_NAME,
+    accountName: process.env.COMPANY_BANK_ACCOUNT_NAME,
+    accountNumber: process.env.COMPANY_BANK_ACCOUNT_NUMBER
+  };
+  process.env.COMPANY_BANK_NAME = 'Fidelity Bank';
+  process.env.COMPANY_BANK_ACCOUNT_NAME = 'Voix Networks Ltd';
+  process.env.COMPANY_BANK_ACCOUNT_NUMBER = '4010815497';
+  try {
+    const text = extractText(await generateInvoicePdf(brokenInvoice, items));
+    assert.match(text, /PAYMENT DETAILS/);
+    assert.match(text, /Bank: Fidelity Bank/);
+    assert.match(text, /Account name: Voix Networks Ltd/);
+    assert.match(text, /Account number: 4010815497/);
+    // A payer who forgets the reference is the common cause of unmatched money.
+    assert.match(text, /Payment reference: INV-2026-000777/);
+    assert.equal(text.match(/4010815497/g).length, 1, 'the account number prints once, not twice');
+  } finally {
+    for (const [key, value] of [
+      ['COMPANY_BANK_NAME', original.name],
+      ['COMPANY_BANK_ACCOUNT_NAME', original.accountName],
+      ['COMPANY_BANK_ACCOUNT_NUMBER', original.accountNumber]
+    ]) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test('an unconfigured bank account prints no payment panel at all', async () => {
+  const saved = process.env.COMPANY_BANK_NAME;
+  delete process.env.COMPANY_BANK_NAME;
+  try {
+    const text = extractText(await generateInvoicePdf(brokenInvoice, items));
+    assert.ok(!text.includes('PAYMENT DETAILS'), 'a wrong account number is worse than none');
+  } finally {
+    if (saved !== undefined) process.env.COMPANY_BANK_NAME = saved;
+  }
+});
+
+test('due date equal to invoice date reads as due on receipt', async () => {
+  const text = extractText(await generateInvoicePdf(
+    { ...brokenInvoice, due_date: brokenInvoice.invoice_date },
+    items
+  ));
+  assert.match(text, /On receipt/);
+});
+
+test('every page is stamped with the invoice number, and paginated when long', async () => {
+  const manyItems = Array.from({ length: 40 }, (_, index) => ({
+    description: `Enterprise circuit ${index + 1} — monthly bandwidth`,
+    quantity_milli: 1000,
+    unit_price_kobo: 3_000_000,
+    line_subtotal_kobo: 3_000_000
+  }));
+  const buffer = await generateInvoicePdf(brokenInvoice, manyItems);
+  const raw = buffer.toString('latin1');
+  const pageCount = (raw.match(/\/Type\s*\/Page[^s]/g) || []).length;
+  assert.ok(pageCount > 1, `expected a multi-page invoice, got ${pageCount} page(s)`);
+  const text = extractText(buffer);
+  assert.match(text, /Page 1 of \d+/);
+  assert.match(text, /Page 2 of \d+/);
+  // The company and invoice number appear on each page, so a stray sheet is identifiable.
+  assert.ok((text.match(/INV-2026-000777/g) || []).length >= pageCount);
+});

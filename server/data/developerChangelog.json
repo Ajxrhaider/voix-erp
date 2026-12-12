@@ -1,5 +1,18 @@
 [
   {
+    "id": "accounting-requisition-queue-and-enterprise-invoices",
+    "title": "Accounting sees the requisitions it must sign, and enterprise invoices print the way the customer expects",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "Requisitions were raised on one page and signed on another, so accounting had no reason to open them. The accounting workspace now opens on a requisition queue: what awaits its signature, what it passed on, and how long each has waited. Only the desk that owns a stage can sign it \u2014 accounting first, then HR, then GM, then Inventory for materials. Management, GM and Dev could previously approve any stage, which let one desk walk a request from raised to paid; that override is gone for approvals but still opens every page. The client, a new shared policy module and the API share one rule, so no button is offered where the API will refuse. Also fixed: a currency symbol missing from some fonts, a login error that printed a raw reference id mid-sentence, and a fixed 1340px customer table that pushed the profile action off a 1440px screen. Invoices now print page numbers, a payment panel beside the totals with a payment reference, and 'On receipt' when due on the invoice date.",
+    "details": [
+      "Accounting workspace opens on Requisition Approvals",
+      "shared/requisitionPolicy.js: stage ownership, next stage, progress",
+      "GET /inventory/requisitions reports created_at to reviewers only",
+      "invoice PDF: page stamps, payment panel, due-on-receipt"
+    ]
+  },
+  {
     "id": "technician-day-sheet",
     "title": "Form D now prints: one page per technician for the month, gaps included",
     "kind": "Feature",

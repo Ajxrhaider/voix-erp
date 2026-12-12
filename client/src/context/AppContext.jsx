@@ -189,10 +189,26 @@ export function AppProvider({ children }) {
     setUser(normalizedUser);
   }, []);
 
+  /**
+   * "Can this person use this workspace?" — management, GM and Dev are treated
+   * as supervisors and pass every gate. That is right for opening a page and
+   * wrong for a signature: supervisors must not be able to approve money stages
+   * on behalf of the desk that owns them.
+   */
   const hasRole = useCallback((allowedRoles = []) => {
     if (!user || !user.roles) return false;
     if (user.roles.includes('GM') || user.roles.includes('Management') || user.roles.includes('Dev')) return true;
     return user.roles.some(r => allowedRoles.includes(r));
+  }, [user]);
+
+  /**
+   * "Does this person hold one of these roles?" — no supervisor override. Use
+   * this for any gate that changes money or state (approvals, issuance) so the
+   * client never offers an action the API will refuse.
+   */
+  const hasAssignedRole = useCallback((allowedRoles = []) => {
+    if (!user || !Array.isArray(user.roles)) return false;
+    return user.roles.some((role) => allowedRoles.includes(role));
   }, [user]);
 
   const authFetch = useCallback(async (route, config = {}) => {
@@ -600,7 +616,7 @@ export function AppProvider({ children }) {
     <AppContext.Provider value={{
       token, user, staff, customers, customerSummary, sales, salesSummary, deployments, deploymentSummary, tickets, teams,
       workOrders, inventory, ledger, revenueSummary, requisitions, loading, dataSync, realtimeStatus,
-      authFetch, refreshSystemData, login, logout, hasRole
+      authFetch, refreshSystemData, login, logout, hasRole, hasAssignedRole
     }}>
       {children}
     </AppContext.Provider>

@@ -622,6 +622,7 @@ export default function Customers() {
     <ModuleLayout
       title="Customer Profiles"
       subtitle="Subscriber accounts, support history, subscription payments and due reminders"
+      wide
       icon={<Users className="h-6 w-6" />}
       csvExport={{
         filename: 'customer-accounts',
@@ -777,16 +778,22 @@ export default function Customers() {
 
       <p className="mb-2 text-xs text-slate-600 sm:hidden">Swipe across the customer table to see location, billing and profile actions.</p>
       <div role="region" aria-label="Customer accounts table, scroll horizontally for all columns" tabIndex={0} className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600">
-        <table className="erp-readable-table w-full min-w-[1340px] table-fixed text-left text-sm">
+        {/* Column widths are percentages, not fixed pixels: a fixed 1340px table
+            forced a horizontal scroll on a 1440px laptop and pushed the Profile
+            action off the edge, which is the complaint that started this. Every
+            cell already truncates with a title tooltip, so the columns can share
+            whatever width the viewport gives them. The 900px floor keeps a phone
+            readable by scrolling instead of crushing eight columns. */}
+        <table className="erp-readable-table w-full min-w-[900px] table-fixed text-left text-sm">
           <colgroup>
-            <col style={{ width: '150px' }} />
-            <col style={{ width: '190px' }} />
-            <col style={{ width: '170px' }} />
-            <col style={{ width: '260px' }} />
-            <col style={{ width: '150px' }} />
-            <col style={{ width: '140px' }} />
-            <col style={{ width: '130px' }} />
-            <col style={{ width: '150px' }} />
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '17%' }} />
+            <col style={{ width: '14%' }} />
+            <col style={{ width: '19%' }} />
+            <col style={{ width: '13%' }} />
+            <col style={{ width: '11%' }} />
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '8%' }} />
           </colgroup>
           <thead className="border-b border-slate-200 bg-slate-50 text-slate-700">
             <tr>
@@ -843,7 +850,18 @@ export default function Customers() {
                   </td>
                   <td className="whitespace-nowrap p-3 text-right font-mono font-bold text-slate-900">₦{Number(customer.outstanding_balance || 0).toLocaleString('en-NG')}</td>
                   <td className="p-3 text-right">
-                    <button onClick={() => loadProfile(customer)} className="whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-slate-700">View full profile</button>
+                    <button
+                      onClick={() => loadProfile(customer)}
+                      aria-label={`View full profile for ${customer.name}`}
+                      title="View full profile"
+                      className="w-full rounded-lg bg-slate-900 px-2 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-slate-700"
+                    >
+                      {/* The column is ~100px wide on a laptop: "View full
+                          profile" wrapped onto three lines and made every row
+                          taller. The label is short, the tooltip and accessible
+                          name still say exactly what it does. */}
+                      View
+                    </button>
                   </td>
                 </tr>
               );

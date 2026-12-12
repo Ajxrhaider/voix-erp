@@ -597,6 +597,10 @@ test('inventory and requisition reads gate roles and minimize cost and approval 
   const accountingRequisitionsResponse = await api('/api/inventory/requisitions', { authToken: tokens.accounting });
   const accountingCashRequest = (await accountingRequisitionsResponse.json()).find((requisition) => requisition.id === 'REQ-READ-CASH');
   assert.equal(accountingCashRequest.amount, 123456.75, 'approval roles can see amounts needed for review');
+  // The requisition queue shows how long a request has waited, so reviewers get
+  // the raising date; unrelated departments still do not.
+  assert.ok(accountingCashRequest.created_at, 'reviewers can see when the request was raised');
+  assert.equal(Object.hasOwn(restrictedCashRequest, 'created_at'), false);
 });
 
 test('developer changelog requires an authorized admin role and returns private build records', async () => {
