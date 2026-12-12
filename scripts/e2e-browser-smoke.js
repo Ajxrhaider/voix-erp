@@ -597,6 +597,11 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Log New Query', exact: true }).click();
     const createQueryForm = page.getByRole('heading', { name: 'Log Customer Query' }).locator('xpath=..');
+    // The form is a dialog on a phone viewport: assert it never overflows the
+    // screen, because the priority selector and impact groups are wide.
+    const queryFormBounds = await createQueryForm.evaluate((node) => node.getBoundingClientRect().toJSON());
+    assert.ok(queryFormBounds.left >= -1 && queryFormBounds.right <= 390 + 1,
+      `New query form should fit a 390px viewport: ${JSON.stringify(queryFormBounds)}`);
     await createQueryForm.getByPlaceholder('Customer Name').fill(crmCustomerName);
     await createQueryForm.getByPlaceholder('IP Address').fill('192.0.2.44');
     await createQueryForm.getByPlaceholder('Nature of Query').fill(ticketQueryType);
