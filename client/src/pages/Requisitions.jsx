@@ -13,6 +13,7 @@ import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { FileSignature, Plus, CheckCircle, Clock, PackagePlus, Trash2, XCircle, Search, X } from 'lucide-react';
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
 import RequisitionRecovery, { isDefiniteRequisitionRejection, useRequisitionRecovery } from '../components/RequisitionRecovery.jsx';
+import { canApproveRequisitionStage, describeRequisitionAction } from '../../../shared/requisitionPolicy.js';
 
 function parseMoneyMinorUnits(value) {
   const match = String(value ?? '').trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
@@ -30,6 +31,18 @@ function formatNairaAmount(value) {
 
 export default function Requisitions() {
   const { requisitions, inventory, workOrders, authFetch, refreshSystemData, hasRole, user } = useContext(AppContext);
+  // The signed-in user's roles, parsed once, for the shared approval policy.
+  const currentUserRoles = useMemo(() => {
+    const raw = user?.roles;
+    if (Array.isArray(raw)) return raw.filter(Boolean).map(String);
+    if (typeof raw === 'string') {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter(Boolean).map(String);
+      } catch { return raw.split(',').map((role) => role.trim()).filter(Boolean); }
+    }
+    return [];
+  }, [user?.roles]);
   const { pendingKey, remember, forget } = useRequisitionRecovery(user?.id);
   const { confirm, notify } = useFeedback();
   const inventoryRows = Array.isArray(inventory) ? inventory : [];
@@ -388,6 +401,9 @@ export default function Requisitions() {
                 </div>
                 <p className="font-bold text-slate-900 text-sm sm:text-base leading-tight mt-1">{req.purpose}</p>
                 <p className="text-[11px] sm:text-xs text-slate-800 mt-1 font-medium">By: <span className="font-bold text-slate-900">{req.requested_by}</span> • {req.department}</p>
+                <p className="mt-1 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-700">
+                  {describeRequisitionAction(req.approval_stage, req.type)}
+                </p>
                 {req.type === 'Cash' && (
                   <p className="font-mono font-bold text-emerald-800 mt-2 text-lg sm:text-base">
                     {req.amount === undefined ? 'Amount restricted' : `₦${formatNairaAmount(req.amount)}`}
@@ -402,10 +418,10 @@ export default function Requisitions() {
               </div>
               
               <div className="w-full sm:w-auto flex flex-col gap-2 mt-3 sm:mt-0 justify-end shrink-0 border-t sm:border-t-0 pt-3 sm:pt-0">
-                {((req.approval_stage === 'Pending Accounting' && hasRole(['Accounting', 'Management', 'GM', 'Dev'])) ||
-                  (req.approval_stage === 'Pending HR' && hasRole(['HR', 'Management', 'GM', 'Dev'])) ||
-                  (req.approval_stage === 'Pending GM' && hasRole(['GM', 'Management', 'Dev'])) ||
-                  (req.approval_stage === 'Pending Inventory' && hasRole(['Inventory', 'Management', 'GM', 'Dev']))) && (
+                {/* Only the desk that owns the stage sees a decision button. The
+                    rule is shared with the server, so this cannot drift into a
+                    button the API refuses. */}
+                {currentUserRoles.length > 0 && canApproveRequisitionStage(currentUserRoles, req.approval_stage) && (
                   <>
                     <button type="button" onClick={() => handleApprove(req)} disabled={pendingRequestActions.has(req.id) || uncertainDecisions.has(req.id)} aria-busy={pendingRequestActions.get(req.id) === 'approve'} className="bg-slate-900 text-white px-4 py-2.5 sm:py-2 rounded-lg text-xs font-bold hover:bg-emerald-600 transition shadow-sm w-full whitespace-nowrap disabled:cursor-wait disabled:opacity-60">
                       {pendingRequestActions.get(req.id) === 'approve' ? 'Approving…' : req.approval_stage === 'Pending Inventory' ? 'Issue Materials to WO' : 'Sign & Approve'}

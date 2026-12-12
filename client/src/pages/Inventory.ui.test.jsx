@@ -23,6 +23,8 @@ function renderInventory(roles, item, requisitions = [], inventoryRows = [item],
     refreshSystemData: async () => {},
     hasRole: (allowedRoles = []) => roles.some((role) => allowedRoles.includes(role))
       || roles.some((role) => ['Management', 'GM', 'Dev'].includes(role)),
+    // Issuance is gated on exact roles: supervisors cannot sign for inventory.
+    hasAssignedRole: (allowedRoles = []) => roles.some((role) => allowedRoles.includes(role)),
     ...contextOverrides
   };
 

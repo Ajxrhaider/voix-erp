@@ -13,6 +13,7 @@ import InvoiceGenerator from '../components/Accounting/InvoiceGenerator';
 import AuditEventsPanel from '../components/Accounting/AuditEventsPanel.jsx';
 import FinanceTrendChart from '../components/Accounting/FinanceTrendChart.jsx';
 import FinancialStatements from '../components/Accounting/FinancialStatements.jsx';
+import AccountingRequisitionQueue from '../components/Accounting/AccountingRequisitionQueue.jsx';
 import ExpenseEntryModal from '../components/Accounting/ExpenseEntryModal.jsx';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import * as XLSX from 'xlsx';
@@ -38,7 +39,7 @@ const RECEIVABLE_BUCKET_LABELS = {
 };
 
 export default function Accounting() {
-  const { ledger, authFetch, refreshSystemData, user, hasRole } = useContext(AppContext);
+  const { ledger, authFetch, refreshSystemData, user, hasRole, hasAssignedRole } = useContext(AppContext);
   const { notify } = useFeedback();
 
   const [activeTab, setActiveTab] = useState('excel-grid');
@@ -334,7 +335,7 @@ export default function Accounting() {
   const csvExport = useMemo(() => {
     // The statements panel owns its own export (three different tables), so the
     // page-level CSV button is not used on those tabs.
-    if (!canExportFinancialRecords || ['invoices', 'audit-log', 'statements'].includes(activeTab)) return null;
+    if (!canExportFinancialRecords || ['invoices', 'audit-log', 'statements', 'requisitions'].includes(activeTab)) return null;
     if (activeTab === 'aging') {
       const customers = Array.isArray(agingReport?.customers) ? agingReport.customers : [];
       return {
@@ -408,7 +409,7 @@ export default function Accounting() {
       title="Accounting & Revenue"
       subtitle="ISP Revenue Ledger • 7.5% Auto-VAT • Subscription Expirations"
       csvExport={csvExport}
-      headerActions={!['invoices', 'audit-log', 'statements'].includes(activeTab) && hasRole(['Accounting', 'Management', 'GM', 'Dev']) && (
+      headerActions={!['invoices', 'audit-log', 'statements', 'requisitions'].includes(activeTab) && hasRole(['Accounting', 'Management', 'GM', 'Dev']) && (
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
           <button onClick={() => setIsModalOpen(true)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">+ Post Income Entry</button>
           <button onClick={() => setIsExpenseModalOpen(true)} className="bg-rose-700 hover:bg-rose-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">− Post Expense</button>
@@ -417,6 +418,7 @@ export default function Accounting() {
       )}
     >
       <div className="bg-white p-2 rounded-xl border border-slate-200 flex space-x-2 text-xs font-bold overflow-x-auto custom-scrollbar mb-6 w-full">
+        <button onClick={() => setActiveTab('requisitions')} aria-label="Requisitions awaiting accounting" className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'requisitions' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>✍️ Requisition Approvals</button>
         <button onClick={() => setActiveTab('excel-grid')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'excel-grid' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📊 Income Day Book</button>
         <button onClick={() => setActiveTab('due-register')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'due-register' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>⏰ Renewal Register</button>
         <button onClick={() => setActiveTab('monthly')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'monthly' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📅 Monthly VAT Summary</button>
@@ -427,7 +429,15 @@ export default function Accounting() {
         {hasRole(['Accounting', 'Admin', 'Management', 'GM', 'Dev']) && <button onClick={() => setActiveTab('invoices')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'invoices' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>🧾 Invoice Generator</button>}
       </div>
 
-      {activeTab === 'statements' ? (
+      {activeTab === 'requisitions' ? (
+        <AccountingRequisitionQueue
+          authFetch={authFetch}
+          refreshSystemData={refreshSystemData}
+          hasRole={hasRole}
+          hasAssignedRole={hasAssignedRole}
+          today={getBusinessIsoDate()}
+        />
+      ) : activeTab === 'statements' ? (
         <FinancialStatements authFetch={authFetch} canView={canViewFinancialReports} />
       ) : activeTab === 'audit-log' ? (
         <AuditEventsPanel authFetch={authFetch} />

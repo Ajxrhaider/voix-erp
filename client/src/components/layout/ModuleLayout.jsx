@@ -18,10 +18,14 @@ import CsvExportButton from '../CsvExportButton.jsx';
  */
 export default function ModuleLayout({
   title, badgeText, subtitle, icon, headerActions, csvExport, tabs, activeTab,
-  onTabChange, kpis, filterBar, compactKpis = false, children
+  onTabChange, kpis, filterBar, compactKpis = false, wide = false, children
 }) {
+  // `max-w-7xl` (1280px) is right for prose and forms, but wrong for a wide
+  // data table: on a 1440px screen it leaves ~150px of dead space on each side
+  // while the table clips its last column. Pages with wide tables ask for
+  // `wide`, which uses the canvas width and only caps at 1800px.
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-4 pb-10 sm:space-y-6">
+    <div className={`mx-auto w-full space-y-4 pb-10 sm:space-y-6 ${wide ? 'max-w-[1800px]' : 'max-w-7xl'}`}>
       <header className="module-hero no-print flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 md:flex-row md:items-center">
         <div className="module-hero-content flex min-w-0 items-center gap-3 sm:gap-4">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-voix-50 text-voix-700 ring-1 ring-inset ring-voix-100 shadow-sm sm:h-12 sm:w-12">

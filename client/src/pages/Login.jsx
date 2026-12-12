@@ -58,9 +58,13 @@ export default function Login() {
           }
         }
 
-        const requestId = data.requestId || response.headers?.get?.('X-Request-ID');
         const message = data.message || data.error || 'Unable to sign in. Check your credentials and try again.';
-        throw new Error(requestId ? `${message} Reference: ${requestId}` : message);
+        // A support reference belongs on its own line, after a full stop. It used
+        // to be appended straight onto the message, so a normal sign-in mistake
+        // read "Invalid credentials Reference: cd735d70-…" — a UUID in the middle
+        // of a sentence, on the first screen anyone sees.
+        const requestId = data.requestId || response.headers?.get?.('X-Request-ID');
+        throw new Error(requestId ? `${message.replace(/\.?$/, '.')} Reference: ${requestId}` : message);
       }
 
       if (!data.token || !data.user) throw new Error('The API returned an invalid sign-in response.');

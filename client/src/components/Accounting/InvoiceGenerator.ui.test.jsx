@@ -125,7 +125,10 @@ describe('standalone invoice generator controls', () => {
     renderInvoiceGenerator({ authFetch });
 
     await user.click(await screen.findByRole('button', { name: /new invoice/i }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Customer' }), customer.id);
+    // The customer is chosen with a search box, not a 335-option select: type
+    // part of the name, then click the match.
+    await user.type(screen.getByLabelText('Customer'), 'Synthetic Invoice');
+    await user.click(screen.getByRole('button', { name: /Synthetic Invoice Customer/ }));
     await user.type(screen.getByRole('textbox', { name: 'Line item description' }), 'Monthly service');
     await user.clear(screen.getByRole('spinbutton', { name: 'Line item quantity' }));
     await user.type(screen.getByRole('spinbutton', { name: 'Line item quantity' }), '2');

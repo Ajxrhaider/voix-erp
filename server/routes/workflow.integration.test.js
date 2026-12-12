@@ -68,6 +68,13 @@ function createTestToken(claims) {
 }
 const token = createTestToken({ id: 'EMP-000', username: 'admin', roles: ['Dev'], fullname: 'Workflow Test Admin' });
 const nocToken = createTestToken({ id: 'EMP-000', username: 'noc.operator', roles: ['NOC'], fullname: 'NOC Operator' });
+// Requisitions are signed stage-by-stage by the desk that owns the stage, so
+// these tests need one token per desk rather than one Dev token that could sign
+// everything. Dev deliberately has no approval rights any more.
+const accountingToken = createTestToken({ id: 'EMP-000', username: 'accounting.desk', roles: ['Accounting'], fullname: 'Accounting Desk' });
+const hrToken = createTestToken({ id: 'EMP-000', username: 'hr.desk', roles: ['HR'], fullname: 'HR Desk' });
+const gmToken = createTestToken({ id: 'EMP-000', username: 'gm.desk', roles: ['GM'], fullname: 'General Manager' });
+const inventoryToken = createTestToken({ id: 'EMP-000', username: 'inventory.desk', roles: ['Inventory'], fullname: 'Inventory Desk' });
 db.prepare(`
   INSERT INTO users (id, username, password, fullname, email, phone, roles, department, is_active)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
@@ -1263,43 +1270,60 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
   const requisition = await requisitionResponse.json();
 
   const missingExpectedStage = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
-    method: 'PATCH', body: {}
+    method: 'PATCH', authToken: accountingToken, body: {}
   });
   assert.equal(missingExpectedStage.status, 400, 'approval actions must include the stage shown to the reviewer');
 
+  // Only accounting may open a requisition. A GM or Dev account reaching for
+  // the first signature is refused, because accounting is the desk that pays.
+  for (const [label, unauthorized] of [['GM', gmToken], ['Dev', token], ['HR', hrToken], ['Inventory', inventoryToken]]) {
+    const refused = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
+      method: 'PATCH', authToken: unauthorized, body: { expected_stage: 'Pending Accounting' }
+    });
+    assert.equal(refused.status, 403, `${label} must not approve the accounting stage`);
+  }
+
   const firstApproval = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
-    method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
+    method: 'PATCH', authToken: accountingToken, body: { expected_stage: 'Pending Accounting' }
   });
   assert.equal(firstApproval.status, 200);
   const duplicateApproval = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
-    method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
+    method: 'PATCH', authToken: accountingToken, body: { expected_stage: 'Pending Accounting' }
   });
   assert.equal(duplicateApproval.status, 409,
     'a repeated approval based on an old stage must not advance a privileged reviewer through multiple steps');
   assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(requisition.id).approval_stage, 'Pending HR');
 
+  // Accounting cannot also sign the HR step it just forwarded to.
+  const skipAhead = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
+    method: 'PATCH', authToken: accountingToken, body: { expected_stage: 'Pending HR' }
+  });
+  assert.equal(skipAhead.status, 403, 'a desk cannot approve the stage after its own');
+
   const staleRejection = await api(`/api/inventory/requisitions/${requisition.id}/reject`, {
-    method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
+    method: 'PATCH', authToken: hrToken, body: { expected_stage: 'Pending Accounting' }
   });
   assert.equal(staleRejection.status, 409, 'a rejection from a stale approval card cannot affect a later stage');
   assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(requisition.id).approval_stage, 'Pending HR');
 
-  for (const expected_stage of ['Pending HR', 'Pending GM']) {
+  // Dev signed the request in the first place, so every stage still moves one
+  // desk at a time; the GM step is signed by the GM token only.
+  for (const [expected_stage, deskToken] of [['Pending HR', hrToken], ['Pending GM', gmToken]]) {
     const approval = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
-      method: 'PATCH', body: { expected_stage }
+      method: 'PATCH', authToken: deskToken, body: { expected_stage }
     });
-    assert.equal(approval.status, 200);
+    assert.equal(approval.status, 200, `${expected_stage} should be approvable by its own desk`);
   }
   assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(requisition.id).approval_stage, 'Pending Inventory');
   const issueResponse = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
-    method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+    method: 'PATCH', authToken: inventoryToken, body: { expected_stage: 'Pending Inventory' }
   });
   assert.equal(issueResponse.status, 200);
   assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 3);
   assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(requisition.id).approval_stage, 'Completed');
 
   const retryIssueResponse = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
-    method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+    method: 'PATCH', authToken: inventoryToken, body: { expected_stage: 'Pending Inventory' }
   });
   assert.equal(retryIssueResponse.status, 200);
   assert.deepEqual(await retryIssueResponse.json(), {
@@ -1371,14 +1395,14 @@ test('ticket dispatch, materials requisition, inventory issue, work-order comple
   });
   assert.equal(fiberRequisitionResponse.status, 201);
   const fiberRequisition = await fiberRequisitionResponse.json();
-  for (const expected_stage of ['Pending Accounting', 'Pending HR', 'Pending GM']) {
+  for (const [expected_stage, deskToken] of [['Pending Accounting', accountingToken], ['Pending HR', hrToken], ['Pending GM', gmToken]]) {
     const approval = await api(`/api/inventory/requisitions/${fiberRequisition.id}/approve`, {
-      method: 'PATCH', body: { expected_stage }
+      method: 'PATCH', authToken: deskToken, body: { expected_stage }
     });
     assert.equal(approval.status, 200);
   }
   const fiberIssueResponse = await api(`/api/inventory/requisitions/${fiberRequisition.id}/approve`, {
-    method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+    method: 'PATCH', authToken: inventoryToken, body: { expected_stage: 'Pending Inventory' }
   });
   assert.equal(fiberIssueResponse.status, 200);
   assert.equal(db.prepare('SELECT qty FROM inventory WHERE id = ?').get(stock.id).qty, 3);
@@ -1523,13 +1547,13 @@ test('requisition rejection applies once against the stage the reviewer saw', as
   assert.equal(db.prepare('SELECT amount FROM requisitions WHERE id = ?').get(id).amount, 25.5);
 
   const rejection = await api(`/api/inventory/requisitions/${id}/reject`, {
-    method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
+    method: 'PATCH', authToken: accountingToken, body: { expected_stage: 'Pending Accounting' }
   });
   assert.equal(rejection.status, 200);
   assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(id).approval_stage, 'Rejected');
 
   const duplicateRejection = await api(`/api/inventory/requisitions/${id}/reject`, {
-    method: 'PATCH', body: { expected_stage: 'Pending Accounting' }
+    method: 'PATCH', authToken: accountingToken, body: { expected_stage: 'Pending Accounting' }
   });
   assert.equal(duplicateRejection.status, 409);
   assert.equal(db.prepare('SELECT approval_stage FROM requisitions WHERE id = ?').get(id).approval_stage, 'Rejected');
@@ -1716,15 +1740,15 @@ test('inventory issuance refuses to overflow a linked work-order allocation', as
   });
   assert.equal(requisitionResponse.status, 201);
   const requisition = await requisitionResponse.json();
-  for (const expected_stage of ['Pending Accounting', 'Pending HR', 'Pending GM']) {
+  for (const [expected_stage, deskToken] of [['Pending Accounting', accountingToken], ['Pending HR', hrToken], ['Pending GM', gmToken]]) {
     const approval = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
-      method: 'PATCH', body: { expected_stage }
+      method: 'PATCH', authToken: deskToken, body: { expected_stage }
     });
     assert.equal(approval.status, 200);
   }
 
   const issueResponse = await api(`/api/inventory/requisitions/${requisition.id}/approve`, {
-    method: 'PATCH', body: { expected_stage: 'Pending Inventory' }
+    method: 'PATCH', authToken: inventoryToken, body: { expected_stage: 'Pending Inventory' }
   });
   assert.equal(issueResponse.status, 409);
   assert.match((await issueResponse.json()).message, /combined issued-material quantity/i);

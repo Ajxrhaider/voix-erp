@@ -32,6 +32,9 @@ function renderRequisitions(roles, amount, materialsList = '[]', type = 'Cash', 
     workOrders: [],
     authFetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
     refreshSystemData: async () => {},
+    // The page gates approval buttons on the signed-in user's roles, parsed from
+    // the same values the API returns, so the fixture needs them.
+    user: { id: 'EMP-UI-REVIEWER', roles: JSON.stringify(roles) },
     hasRole: (allowedRoles = []) => roles.some((role) => [
       ...allowedRoles, 'Management', 'GM', 'Dev'
     ].includes(role)),
@@ -108,7 +111,7 @@ describe('requisition amount projection', () => {
     let resolveAction;
     const authFetch = vi.fn(() => new Promise((resolve) => { resolveAction = resolve; }));
     const refreshSystemData = vi.fn(async () => {});
-    renderRequisitions(['Management'], 1234, '[]', 'Cash', { authFetch, refreshSystemData });
+    renderRequisitions(['Accounting'], 1234, '[]', 'Cash', { authFetch, refreshSystemData });
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign & Approve' }));
     const approvingButton = screen.getByRole('button', { name: 'Approving…' });
@@ -127,7 +130,7 @@ describe('requisition amount projection', () => {
   it.each(['approve', 'reject'])('shows committed %s and live-update warning', async (action) => {
     const authFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: 'Saved', warnings: ['The decision was saved, but live updates could not be sent to other sessions.'] }) }));
     const refreshSystemData = vi.fn(async () => {});
-    renderRequisitions(['Management'], 1234, '[]', 'Cash', { authFetch, refreshSystemData });
+    renderRequisitions(['Accounting'], 1234, '[]', 'Cash', { authFetch, refreshSystemData });
     fireEvent.click(screen.getByRole('button', { name: action === 'approve' ? 'Sign & Approve' : 'Reject' }));
     if (action === 'reject') {
       expect(await screen.findByText(/notification email will be attempted/i)).toBeTruthy();
@@ -143,7 +146,7 @@ describe('requisition amount projection', () => {
       if (route.endsWith('/status')) return { ok: true, status: 200, json: async () => ({ id: 'REQ-UI-001', approval_stage: 'Completed' }) };
       throw new Error('connection lost');
     });
-    renderRequisitions(['Management'], 1234, '[]', 'Cash', { authFetch });
+    renderRequisitions(['Accounting'], 1234, '[]', 'Cash', { authFetch });
     fireEvent.click(screen.getByRole('button', { name: action === 'approve' ? 'Sign & Approve' : 'Reject' }));
     if (action === 'reject') fireEvent.click(await screen.findByRole('button', { name: 'Reject requisition' }));
     const warning = await screen.findByRole('region', { name: 'Uncertain decision for REQ-UI-001' });
@@ -162,7 +165,7 @@ describe('requisition amount projection', () => {
     const authFetch = vi.fn(async (route) => route.endsWith('/status')
       ? { ok: false, status: 404, json: async () => ({ message: 'Missing' }) }
       : { ok: true, status: 200, json: async () => ({}) });
-    renderRequisitions(['Management'], 1234, '[]', 'Cash', { authFetch });
+    renderRequisitions(['Accounting'], 1234, '[]', 'Cash', { authFetch });
     fireEvent.click(screen.getByRole('button', { name: 'Sign & Approve' }));
     await screen.findByRole('region', { name: 'Uncertain decision for REQ-UI-001' });
     fireEvent.click(screen.getByRole('button', { name: 'Check decision status' }));
@@ -172,7 +175,7 @@ describe('requisition amount projection', () => {
 
   it('shows a definite decision rejection without blocking review actions', async () => {
     const authFetch = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ message: 'Stage changed. Refresh first.' }) }));
-    renderRequisitions(['Management'], 1234, '[]', 'Cash', { authFetch });
+    renderRequisitions(['Accounting'], 1234, '[]', 'Cash', { authFetch });
     fireEvent.click(screen.getByRole('button', { name: 'Sign & Approve' }));
     expect(await screen.findByText('Stage changed. Refresh first.')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Uncertain decision for REQ-UI-001' })).toBeNull();
