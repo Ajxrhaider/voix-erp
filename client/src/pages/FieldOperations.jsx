@@ -39,12 +39,17 @@ import {
   validateDailyActivity,
   validateWorkPlan
 } from '../../../shared/fieldOps.js';
+import RequisitionFormC from '../components/FieldOps/RequisitionFormC.jsx';
+import TechnicianDaySheet from '../components/FieldOps/TechnicianDaySheet.jsx';
 
 /** Tab identifiers, in the order the forms are used during a working day. */
 const TABS = [
   { id: 'work-plan', label: 'Form A · Work plan' },
   { id: 'work-orders', label: 'Form B · Work order' },
-  { id: 'daily', label: 'Form D · Daily activities' }
+  { id: 'daily', label: 'Form D · Daily activities' },
+  // Form C is a printable sheet, not a stored record: the field teams fill it in
+  // and hand it to finance, so it lives beside the other forms for convenience.
+  { id: 'requisition', label: 'Form C · Requisition' }
 ];
 
 /** One blank Form A line. */
@@ -142,6 +147,9 @@ export default function FieldOperations() {
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState('');
   const requestGeneration = useRef(0);
 
+  /** Which technician the printable day sheet covers; '' = everyone. */
+  const [daySheetTechnician, setDaySheetTechnician] = useState('');
+
   /** Active staff who can own a Form D return. */
   const teamMembers = useMemo(() => (Array.isArray(staff) ? staff : [])
     .filter((person) => person.is_active === undefined || person.is_active === 1 || person.is_active === true)
@@ -198,9 +206,10 @@ export default function FieldOperations() {
     return () => document.removeEventListener('keydown', closeOnEscape);
   }, [isActivityModalOpen]);
 
-  // The Form B tab renders instantly from context, so it never holds the spinner.
+  // Form B renders instantly from context and Form C is a blank printable sheet,
+  // so neither ever holds the spinner.
   useEffect(() => {
-    if (activeTab === 'work-orders') setIsLoading(false);
+    if (activeTab === 'work-orders' || activeTab === 'requisition') setIsLoading(false);
   }, [activeTab]);
 
   const monthLabel = new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-NG', {
@@ -404,7 +413,7 @@ export default function FieldOperations() {
 
   // --------------------------------------------------------------- render ---
 
-  const csvExport = activeTab === 'work-plan'
+  const csvExport = activeTab === 'requisition' ? null : activeTab === 'work-plan'
     ? {
       filename: `field-work-plan-${month}`,
       label: 'Export plans',
@@ -447,7 +456,7 @@ export default function FieldOperations() {
   return (
     <ModuleLayout
       title="Field Forms"
-      subtitle="The morning work plan (Form A), the printable work-order sheet (Form B) and the end-of-day activity return (Form D)"
+      subtitle="The morning work plan (Form A), the printable work-order sheet (Form B), the cash and material requisition (Form C) and the end-of-day activity return (Form D)"
       icon={<Truck className="w-6 h-6" />}
       tabs={TABS}
       activeTab={activeTab}
@@ -462,7 +471,7 @@ export default function FieldOperations() {
           <Plus aria-hidden="true" className="h-4 w-4" /> New daily return
         </button>
       )}
-      filterBar={activeTab === 'work-orders' ? null : (
+      filterBar={activeTab === 'work-orders' || activeTab === 'requisition' ? null : (
         <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-end">
           <Field label="Month" className="w-full sm:w-44">
             <input
@@ -920,9 +929,13 @@ export default function FieldOperations() {
       )}
 
       {/* ------------------------------------------------------- Form D ---- */}
+      {activeTab === 'requisition' && <RequisitionFormC requester={user?.fullname || user?.username || ''} />}
+
       {activeTab === 'daily' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {/* Screen summary. Printing the tab produces the day sheet, not this
+              dashboard — the sheet already carries the totals that matter. */}
+          <div className="grid grid-cols-2 gap-3 print:hidden lg:grid-cols-4">
             <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Returns this month</p>
               <p className="mt-1 text-2xl font-black text-slate-950">{activityTotals.days}</p>
@@ -941,7 +954,7 @@ export default function FieldOperations() {
             </article>
           </div>
 
-          <section aria-label="Material movement" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section aria-label="Material movement" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
             <h2 className="text-sm font-black text-slate-900">Material movement · {monthLabel}</h2>
             <p className="mt-0.5 text-xs text-slate-600">Totals from the Form D returns, which is what inventory reconciles against.</p>
             <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -956,7 +969,7 @@ export default function FieldOperations() {
             </dl>
           </section>
 
-          <section aria-label="Daily activity returns" className="space-y-3">
+          <section aria-label="Daily activity returns" className="space-y-3 print:hidden">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-black text-slate-900">Daily returns</h2>
               <p role="status" aria-live="polite" className="text-xs font-semibold text-slate-600">Showing {activities.length}</p>
@@ -1020,6 +1033,39 @@ export default function FieldOperations() {
                 ))}
               </ul>
             )}
+          </section>
+
+          {/* The month on paper. Built from the returns above, so the sheet and
+              the screen can never disagree — and a missing day shows as a gap
+              instead of quietly disappearing. */}
+          <section aria-label="Printable day sheet" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm print:break-before-page print:border-0 print:p-0 print:shadow-none">
+            <div className="no-print flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-black text-slate-900">Technician day sheet · {monthLabel}</h2>
+                <p className="mt-0.5 text-xs text-slate-600">One page per technician for review meetings. Unfiled working days are printed as gaps.</p>
+              </div>
+              <label className="text-xs font-bold text-slate-700">
+                <span className="mb-1 block uppercase tracking-wide text-slate-500">Technician</span>
+                <select
+                  value={daySheetTechnician}
+                  onChange={(event) => setDaySheetTechnician(event.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Everyone who filed</option>
+                  {teamMembers.map((person) => (
+                    <option key={person.id} value={person.id}>{person.fullname || person.id}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="mt-3">
+              <TechnicianDaySheet
+                activities={activities}
+                month={month}
+                monthLabel={monthLabel}
+                technicianId={daySheetTechnician || null}
+              />
+            </div>
           </section>
         </div>
       )}

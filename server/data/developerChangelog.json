@@ -1,5 +1,19 @@
 [
   {
+    "id": "technician-day-sheet",
+    "title": "Form D now prints: one page per technician for the month, gaps included",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "The daily returns existed only as a list on screen, so a review meeting meant somebody reading a screen aloud. Form D now prints a day sheet per technician: every calendar day of the month, tickets, times, completion note, blockers, material movement, month summary and signature lines for the team lead and HR. A working day with no return prints as \"No return filed\" \u2014 the gap is the finding \u2014 but only for days that have already passed, so a sheet printed on the 3rd does not accuse anyone of missing the 28th. The sheet is built from the returns already loaded, so screen and paper cannot disagree, and it filters to one technician or the whole team. Fixing it surfaced three print defects that affected every sheet: toasts printed over the page, placeholders printed as answers, and native date widgets printed as empty boxes. All three are fixed in shared print CSS, with footers from a shared printDocument helper."
+  },
+  {
+    "id": "form-c-requisition-sheet",
+    "title": "Form C: the cash and material requisition sheet, with the amount in words",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "The field pack had Forms A, B and D; the cash and material requisition that funds the job (Form C) was still filled in by hand. It now prints from Field Forms. The sheet takes the purpose, line items, cash requested, materials, payee, work-order reference and three signature blocks, and does the one thing paper cannot: the amount in words is generated from the figures by a new shared numberToWords module (naira and kobo, correct comma grouping), so the two can never disagree. A misplaced separator such as \"1,2,3\" is caught instead of read as 12,300 and paid. Printing is blocked while any amount is invalid, and the offending field is flagged rather than skipped. The sheet fits a 390px phone before it reaches a printer, and it is a print artefact only, so there is no half-saved requisition to reconcile. Covered by engine and sheet tests plus a browser smoke leg."
+  },
+  {
     "id": "invoice-letterhead-hardening",
     "title": "Invoices can no longer print a spreadsheet error as the company name",
     "kind": "Fix",
@@ -11,14 +25,14 @@
     "title": "A \"needs attention\" strip puts the SLA clock on the dashboard",
     "kind": "Improvement",
     "mergedAt": null,
-    "summary": "The Service Levels report is only useful if people open it. The dashboard and the executive summary now carry a compact strip that runs the same shared SLA engine over the tickets already loaded for the page (no extra request) and shows the three worst offenders — breaches first, then at-risk work — with a link straight into the full report. When everything is inside its window the panel says so in one green line rather than rendering an empty table, and it is hidden entirely from roles that cannot open the report, so nobody is sent to a dead end. The strip is unit tested for ordering, the preview limit, the held-back count and the all-clear state."
+    "summary": "The Service Levels report is only useful if people open it. The dashboard and the executive summary now carry a compact strip that runs the same shared SLA engine over the tickets already loaded for the page (no extra request) and shows the three worst offenders \u2014 breaches first, then at-risk work \u2014 with a link straight into the full report. When everything is inside its window the panel says so in one green line rather than rendering an empty table, and it is hidden entirely from roles that cannot open the report, so nobody is sent to a dead end. The strip is unit tested for ordering, the preview limit, the held-back count and the all-clear state."
   },
   {
     "id": "sla-breach-notifications",
     "title": "SLA breaches now ring the bell instead of waiting to be found",
     "kind": "Improvement",
     "mergedAt": null,
-    "summary": "A service-level breach only helps if somebody hears about it while the customer is still on the line. The new slaNotifications service sweeps the tickets opened in the last 60 days on every notification-feed read and writes one alert per ticket and state for the desk, field leads, management and IT. It is idempotent — the dedupe key includes the ticket and the state, so a refresh cannot duplicate an alert — and it is self-cleaning: resolving the ticket withdraws its unread alert, while alerts already read stay in history. A blown first-response promise raises its own at-risk alert even when the restoration window is still open, which is the case the old due-date field could never express. The bell and the notification page colour breaches red and at-risk amber, and a failed sweep is logged and swallowed so it can never break a login."
+    "summary": "A service-level breach only helps if somebody hears about it while the customer is still on the line. The new slaNotifications service sweeps the tickets opened in the last 60 days on every notification-feed read and writes one alert per ticket and state for the desk, field leads, management and IT. It is idempotent \u2014 the dedupe key includes the ticket and the state, so a refresh cannot duplicate an alert \u2014 and it is self-cleaning: resolving the ticket withdraws its unread alert, while alerts already read stay in history. A blown first-response promise raises its own at-risk alert even when the restoration window is still open, which is the case the old due-date field could never express. The bell and the notification page colour breaches red and at-risk amber, and a failed sweep is logged and swallowed so it can never break a login."
   },
   {
     "id": "service-level-sla-clock",
@@ -32,7 +46,7 @@
     "title": "Phone header, page guide and printable-sheet polish",
     "kind": "Fix",
     "mergedAt": null,
-    "summary": "Three shell problems found while testing the new field sheets on a 390px viewport and in print preview. The header rendered the global-search button twice (an icon-only copy at every width), the two status pills crowded the page title on a phone, and the page guide always started expanded so the actual page sat below the fold — the guide now starts collapsed under 768px and the pills move into the desktop group. The page header card, tab strip, KPI cards and filter bars are now marked no-print, so printing a field form produces the sheet rather than the module chrome, and only the plan or work-order sheet currently open is printed."
+    "summary": "Three shell problems found while testing the new field sheets on a 390px viewport and in print preview. The header rendered the global-search button twice (an icon-only copy at every width), the two status pills crowded the page title on a phone, and the page guide always started expanded so the actual page sat below the fold \u2014 the guide now starts collapsed under 768px and the pills move into the desktop group. The page header card, tab strip, KPI cards and filter bars are now marked no-print, so printing a field form produces the sheet rather than the module chrome, and only the plan or work-order sheet currently open is printed."
   },
   {
     "id": "field-ops-forms",
@@ -95,7 +109,7 @@
     "title": "Trial balance, profit & loss and balance sheet from the live ledger",
     "kind": "Feature",
     "mergedAt": null,
-    "summary": "The Accounting module gains a Financial Statements tab that replaces the reference accounting workbook’s Daily Record consolidation and trial-balance tabs. A chart of accounts (1010–6770, grouped by statement and section) maps every day-book category to an account code, income and expenses are posted against Cash & Bank with VAT split to 2050/2060, and the three statements are derived from the same ledger rows so they cannot disagree. Unmapped categories are reported as suspense with their totals, abnormal balances are flagged in words, and any imbalance is called out rather than rounded away. Each statement exports to CSV and the tab is readable on phones as stacked cards."
+    "summary": "The Accounting module gains a Financial Statements tab that replaces the reference accounting workbook\u2019s Daily Record consolidation and trial-balance tabs. A chart of accounts (1010\u20136770, grouped by statement and section) maps every day-book category to an account code, income and expenses are posted against Cash & Bank with VAT split to 2050/2060, and the three statements are derived from the same ledger rows so they cannot disagree. Unmapped categories are reported as suspense with their totals, abnormal balances are flagged in words, and any imbalance is called out rather than rounded away. Each statement exports to CSV and the tab is readable on phones as stacked cards."
   },
   {
     "id": "fiber-technician-kpi",
@@ -193,7 +207,7 @@
     "title": "Add income and expense growth trends",
     "kind": "Feature",
     "mergedAt": null,
-    "summary": "New Accounting Growth Trends tab charts monthly gross income against expenses for 3–24 month windows, with CSV export; GET /api/accounting/trends is restricted to financial-report roles, returns empty months explicitly, and rejects invalid windows."
+    "summary": "New Accounting Growth Trends tab charts monthly gross income against expenses for 3\u201324 month windows, with CSV export; GET /api/accounting/trends is restricted to financial-report roles, returns empty months explicitly, and rejects invalid windows."
   },
   {
     "id": "noc-queue-csv-export",

@@ -149,7 +149,7 @@ export function FeedbackProvider({ children }) {
     <FeedbackContext.Provider value={{ notify, confirm }}>
       {children}
 
-      <div className="pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2">
+      <div data-feedback-toast-stack className="no-print pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2">
         {toasts.map((toast) => {
           const style = TOAST_STYLES[toast.type];
           const Icon = style.icon;
