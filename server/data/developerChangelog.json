@@ -3,7 +3,7 @@
     "id": "one-money-format-and-customer-statements",
     "title": "One money format everywhere, customer statements, and a layout audit that catches clipped tabs",
     "kind": "Feature",
-    "mergedAt": null,
+    "mergedAt": "2026-12-12T13:57:00Z",
     "summary": "Screens showed money in a dozen ways, and three crashed or lied. A legacy ledger row with a blank amount threw inside render and blanked the table; an Intl call with a maximum but no minimum fraction digits threw a RangeError and took the accounting page down; and the naira glyph is missing from several installed fonts, so amounts printed with no currency. Every screen now uses one shared helper: 'NGN 23,500.00', null amounts render as zero, and a loss reads '-NGN 250,000.00'. New: a per-customer statement of account PDF (open invoices, due dates, days overdue, aging, total, payment reference) from Aged Receivables and the CRM profile \u2014 'send me a statement' is now a button. Invoices also print their total in words. Fixed: the Accounting tab strip silently clipped its last sections, the hero row pushed Export CSV onto its own line, and the dashboard attention panel called a worked ticket 'no first response'. Added a layout audit (npm run test:layout) over 19 routes at 390px and 1365px.",
     "details": [
       "client/src/utils/money.js: one formatter, null-safe, ISO currency code",
@@ -11,7 +11,8 @@
       "invoice PDF prints the total in words",
       "Accounting tabs wrap; hero actions wrap as a group",
       "npm run test:layout audits 19 routes at 390px and 1365px"
-    ]
+    ],
+    "pullRequest": 108
   },
   {
     "id": "accounting-requisition-queue-and-enterprise-invoices",
