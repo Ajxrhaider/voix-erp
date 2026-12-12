@@ -200,6 +200,23 @@ db.exec(`
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     CHECK(due_date >= invoice_date)
   );
+  CREATE TABLE IF NOT EXISTS invoice_payments (
+    -- Money received against a specific invoice. Kept apart from the CRM
+    -- balance: the balance answers "does this account owe us?", this answers
+    -- "which invoice was that payment for?" — the question every customer asks
+    -- when a statement arrives.
+    id TEXT PRIMARY KEY,
+    invoice_id TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    amount_kobo INTEGER NOT NULL CHECK(amount_kobo > 0),
+    paid_on DATE NOT NULL,
+    method TEXT,
+    reference TEXT,
+    note TEXT,
+    received_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    received_by_label TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS invoice_payments_invoice ON invoice_payments(invoice_id);
   CREATE TABLE IF NOT EXISTS invoice_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     invoice_id TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
@@ -577,6 +594,11 @@ const migrateSpreadsheetColumns = () => {
   // Optional request keys protect new clients without changing legacy imports.
   addColumn('requisitions', 'creation_key', 'TEXT');
   addColumn('requisitions', 'creation_hash', 'TEXT');
+  // Cached settlement total, maintained only by the invoice payment routes.
+  // It is a cache so invoice lists and aging queries stay single-query; the
+  // invoice_payments rows remain the source of truth and a reconciliation test
+  // asserts the two agree.
+  addColumn('invoices', 'amount_paid_kobo', 'INTEGER NOT NULL DEFAULT 0');
 
   // Spreadsheet-era ticket fields, plus a stable import reference and customer link.
   addColumn('tickets', 'external_ref', 'TEXT');

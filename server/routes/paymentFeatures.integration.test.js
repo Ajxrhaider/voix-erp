@@ -130,6 +130,7 @@ const customerId = 'CUS-PAYMENT-001';
 const partialCustomerId = 'CUS-PARTIAL-001';
 const terminalCustomerId = 'CUS-TERMINAL-001';
 const invoiceCustomerId = 'CUS-AGING-001';
+const settlementCustomerId = 'CUS-SETTLE-001';
 const activeCustomerId = 'CUS-ACTIVE-001';
 db.prepare(`
   INSERT INTO customers (
@@ -155,6 +156,14 @@ db.prepare(`
     outstanding_balance, balance, amount_paid
   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `).run(invoiceCustomerId, 'VN-AGE-001', 'Aged Balance Customer', 'aging@example.test', 'Suspended', '2000-01-01', 0, 300, 0);
+// A separate account for the settlement tests, so their invoices and payments
+// cannot change what the statement and aging tests below expect to see.
+db.prepare(`
+  INSERT INTO customers (
+    id, voix_no, name, email, status, next_due_date,
+    outstanding_balance, balance, amount_paid
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`).run(settlementCustomerId, 'VN-SETTLE-001', 'Settlement Customer', 'settlement@example.test', 'Suspended', '2026-02-28', 0, 0, 0);
 db.prepare(`
   INSERT INTO customers (
     id, voix_no, name, email, phone, address, mac_address, customer_type,
@@ -597,11 +606,138 @@ test('aged receivables use legacy balance values and expose aging buckets to fin
   assert.equal(response.status, 200);
   const report = await response.json();
   assert.equal(report.as_of, getBusinessDateIso());
+  // The report reports kobo so it cannot drift a cent from the invoice register.
+  assert.equal(report.amount_unit, 'kobo');
   const agingCustomer = report.customers.find((customer) => customer.customer_id === invoiceCustomerId);
-  assert.equal(agingCustomer.outstanding_balance, 300);
+  assert.equal(agingCustomer.outstanding_balance, 30000);
   assert.equal(agingCustomer.aging_bucket, '90_plus');
-  assert.equal(report.summary['90_plus'], 350);
+  assert.equal(report.summary['90_plus'], 35000);
   assert.equal(report.summary.account_count, 2);
+});
+
+test('invoice payments track settlement, refuse overpayment, and reconcile with the cached total', async () => {
+  const insertInvoice = db.prepare(`
+    INSERT INTO invoices (
+      id, invoice_number, customer_id, customer_name, company_name, invoice_date, due_date,
+      subtotal_kobo, vat_rate_bps, vat_kobo, total_kobo, status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 750, ?, ?, 'issued')
+  `);
+  insertInvoice.run('INV-2026-910001', 'INV-2026-910001', settlementCustomerId, 'Settlement Customer', 'Voix Networks', '2026-02-01', '2026-02-28', 4650000, 350000, 5000000);
+
+  const accountantToken = createTestToken(['Accounting']);
+
+  const initial = await api('/api/accounting/invoices/INV-2026-910001/payments', { authToken: accountantToken });
+  assert.equal(initial.status, 200);
+  const initialBody = await initial.json();
+  assert.equal(initialBody.settlement_status, 'unpaid');
+  assert.equal(initialBody.outstanding_kobo, 5000000);
+  assert.deepEqual(initialBody.payments, []);
+
+  // A payment larger than the invoice is refused rather than trimmed: an
+  // operator who is told "recorded" must be able to trust the figure.
+  const overpay = await api('/api/accounting/invoices/INV-2026-910001/payments', {
+    method: 'POST', authToken: accountantToken,
+    body: { amount: '50000.01', paid_on: '2026-03-01', method: 'Transfer', reference: 'TRF-OVER' }
+  });
+  assert.equal(overpay.status, 400);
+
+  const first = await api('/api/accounting/invoices/INV-2026-910001/payments', {
+    method: 'POST', authToken: accountantToken,
+    body: { amount: '20000', paid_on: '2026-03-01', method: 'Transfer', reference: 'TRF-001' }
+  });
+  assert.equal(first.status, 201);
+  const firstBody = await first.json();
+  assert.equal(firstBody.amount_paid_kobo, 2000000);
+  assert.equal(firstBody.outstanding_kobo, 3000000);
+  assert.equal(firstBody.settlement_status, 'part_paid');
+
+  const second = await api('/api/accounting/invoices/INV-2026-910001/payments', {
+    method: 'POST', authToken: accountantToken,
+    body: { amount: '30000', paid_on: '2026-03-02', method: 'Cash' }
+  });
+  assert.equal(second.status, 201);
+  const secondBody = await second.json();
+  assert.equal(secondBody.outstanding_kobo, 0);
+  assert.equal(secondBody.settlement_status, 'paid');
+
+  // A settled invoice cannot take more money.
+  const extra = await api('/api/accounting/invoices/INV-2026-910001/payments', {
+    method: 'POST', authToken: accountantToken, body: { amount: '1', paid_on: '2026-03-03' }
+  });
+  assert.equal(extra.status, 400);
+
+  // The cached column must equal the payment rows — this is the invariant that
+  // keeps aging and statements cheap without letting them drift.
+  const cached = db.prepare('SELECT amount_paid_kobo FROM invoices WHERE id = ?').get('INV-2026-910001').amount_paid_kobo;
+  const summed = db.prepare('SELECT coalesce(sum(amount_kobo), 0) AS total FROM invoice_payments WHERE invoice_id = ?').get('INV-2026-910001').total;
+  assert.equal(cached, summed);
+  assert.equal(cached, 5000000);
+
+  // The register exposes the derived settlement state.
+  const register = await api('/api/accounting/invoices', { authToken: accountantToken });
+  const listed = (await register.json()).find((invoice) => invoice.id === 'INV-2026-910001');
+  assert.equal(listed.settlement_status, 'paid');
+  assert.equal(listed.outstanding_kobo, 0);
+
+  // Settled money must leave the aged receivables report.
+  const aging = await api('/api/accounting/receivables/aging', { authToken: managerToken });
+  const agingReport = await aging.json();
+  const agedRow = agingReport.customers.find((customer) => customer.customer_id === settlementCustomerId);
+  assert.ok(!agedRow || agedRow.outstanding_balance === 0, 'a fully paid invoice must not age');
+  // The register and the aged report must agree on the *invoiced* debt, or
+  // finance has two numbers and no way to pick between them. The aged report
+  // legitimately also carries accounts that owe money with no issued invoice
+  // (imported balances), so those rows are excluded from the comparison.
+  const registerTotal = (await (await api('/api/accounting/invoices', { authToken: managerToken })).json())
+    .filter((invoice) => invoice.status === 'issued')
+    .reduce((total, invoice) => total + invoice.outstanding_kobo, 0);
+  const agedInvoicedTotal = agingReport.customers
+    .filter((customer) => customer.source !== 'account_balance')
+    .reduce((total, customer) => total + customer.outstanding_balance, 0);
+  assert.equal(registerTotal, agedInvoicedTotal, 'register and aging must agree on invoiced debt');
+});
+
+test('a payment can be reversed with a reason, and the reversal is audited', async () => {
+  const accountantToken = createTestToken(['Accounting']);
+  const before = db.prepare('SELECT amount_paid_kobo FROM invoices WHERE id = ?').get('INV-2026-910001');
+
+  const payments = await (await api('/api/accounting/invoices/INV-2026-910001/payments', { authToken: accountantToken })).json();
+  const target = payments.payments[0];
+  assert.ok(target, 'there must be a payment to reverse');
+
+  const withoutReason = await api(`/api/accounting/invoices/INV-2026-910001/payments/${target.id}`, {
+    method: 'DELETE', authToken: accountantToken, body: { reason: 'no' }
+  });
+  assert.equal(withoutReason.status, 400);
+
+  const reversed = await api(`/api/accounting/invoices/INV-2026-910001/payments/${target.id}`, {
+    method: 'DELETE', authToken: accountantToken, body: { reason: 'Posted against the wrong invoice.' }
+  });
+  assert.equal(reversed.status, 200);
+  const body = await reversed.json();
+  assert.equal(body.amount_paid_kobo, before.amount_paid_kobo - target.amount_kobo);
+
+  const audit = db.prepare(`SELECT action, new_value_json FROM audit_logs
+    WHERE entity_type = 'invoice' AND entity_id = 'INV-2026-910001' AND action = 'INVOICE_PAYMENT_REVERSED'`).all();
+  assert.equal(audit.length, 1);
+  assert.match(audit[0].new_value_json, /wrong invoice/);
+});
+
+test('invoice payment routes are gated to finance roles and validate their input', async () => {
+  assert.equal((await api('/api/accounting/invoices/INV-2026-910001/payments', { authToken: viewerToken })).status, 403);
+  assert.equal((await api('/api/accounting/invoices/INV-2026-910001/payments', {
+    method: 'POST', authToken: viewerToken, body: { amount: '1' }
+  })).status, 403);
+
+  const accountantToken = createTestToken(['Accounting']);
+  assert.equal((await api('/api/accounting/invoices/NOT-AN-INVOICE/payments', { authToken: accountantToken })).status, 400);
+  assert.equal((await api('/api/accounting/invoices/INV-2026-000999/payments', { authToken: accountantToken })).status, 404);
+  for (const amount of ['', '0', '-5', 'abc', '-0.01']) {
+    const response = await api('/api/accounting/invoices/INV-2026-910001/payments', {
+      method: 'POST', authToken: accountantToken, body: { amount }
+    });
+    assert.equal(response.status, 400, `${amount} must be rejected`);
+  }
 });
 
 test('a customer statement is a real PDF listing open invoices, and only finance roles may pull it', async () => {

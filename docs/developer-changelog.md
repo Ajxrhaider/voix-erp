@@ -20,6 +20,24 @@ The compatible updates bundled with the requisition-outcome change keep the exis
 
 Run it before merging any change that touches layout, table columns, tab strips or the module hero. It is not part of `npm test` (it needs a browser and takes about a minute); `npm run test:all` runs both. `MOBILE_AUDIT_SHOT_DIR=/tmp/audit` saves a screenshot of each route at each viewport, which is the quickest way to review a layout change visually.
 
+## Invoice settlement
+
+An invoice used to be issuable and voidable but never payable — there was no way to record money received against one. That is now the `invoice_payments` table plus `GET/POST /api/accounting/invoices/:id/payments` and `DELETE .../payments/:paymentId`.
+
+Rules that matter when changing this area:
+
+- **Settlement state is derived, never stored.** `shared/invoiceSettlement.js` computes `unpaid` / `part_paid` / `paid` from `total_kobo` and `amount_paid_kobo`. A stored status drifts the moment a payment is reversed.
+- **`invoices.amount_paid_kobo` is a cache** of `sum(invoice_payments.amount_kobo)`. It exists so the register and aging stay single-query. Every write recomputes it from the rows rather than incrementing it, and a test asserts the two agree.
+- **Overpayment is refused, not trimmed.** An operator who is told "recorded" must be able to trust the figure.
+- **A payment reduces the customer's account balance** (`syncCustomerBalance`), floored at zero; a reversal puts it back. Without this a paid customer keeps being chased.
+- **Aging ages only the outstanding money**, and is built from issued invoices rather than the CRM balance, so a partly paid invoice ages only what is actually late. Accounts that owe money with no issued invoice still appear, flagged `source: 'account_balance'`.
+- **Amounts cross the API as kobo** (`amount_unit: 'kobo'` on the aging report) so no figure is rounded twice.
+- Every payment and reversal writes an audit event (`INVOICE_PAYMENT_RECORDED`, `INVOICE_PAYMENT_REVERSED`) including the balance before and after.
+
+## Access log
+
+`server/middleware/requestContext.js` writes one JSON line per finished request: `event`, `requestId`, `method`, `route`, `status`, `durationMs`, and the authenticated `userId` and `role`. It deliberately omits the query string, the request body, headers, IP addresses and the concrete URL — `redactPathToPattern` rewrites identifiers (`INV-2026-000123`, UUIDs, numeric ids) to `:id` first. Do not add query strings or bodies to it: search terms and login attempts are personal data, and a log that keeps them is a liability. `server/middleware/requestContext.test.js` asserts the redaction.
+
 ## Money formatting
 
 Render every amount through `client/src/utils/money.js` (`formatMoney`, `formatKoboAmount`, `formatAmount`). Do not concatenate `₦` or call `toLocaleString` directly on an API value:

@@ -242,3 +242,84 @@ describe('standalone invoice generator controls', () => {
     expect(csv).toContain('Overdue');
   });
 });
+
+describe('invoice settlement', () => {
+  const partPaid = {
+    ...issuedInvoice,
+    amount_paid_kobo: 5000,
+    outstanding_kobo: 16500,
+    settlement_status: 'part_paid'
+  };
+
+  it('shows what is still owed on each invoice and offers to record the rest', async () => {
+    const authFetch = vi.fn(async (url) => {
+      if (url === '/api/crm/customers') return jsonResponse([customer]);
+      if (url === '/api/accounting/invoices') return jsonResponse([partPaid]);
+      if (url.endsWith('/payments')) return jsonResponse({ payments: [{ id: 'pay-1', amount_kobo: 5000, paid_on: '2026-11-20', method: 'Transfer' }] });
+      return jsonResponse({ message: 'Unexpected request' }, false);
+    });
+    renderInvoiceGenerator({ authFetch });
+
+    // The balance column carries the outstanding figure, not the invoice total.
+    expect(await screen.findByText('part paid')).toBeTruthy();
+    // The same figure appears in the KPI tile and the row; both must be right.
+    expect(screen.getAllByText('NGN 165.00').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('NGN 50.00 paid')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /payment/i })).toBeTruthy();
+  });
+
+  it('pre-fills the outstanding amount and posts the payment, then reloads', async () => {
+    const user = userEvent.setup();
+    let invoices = [issuedInvoice];
+    let posted;
+    const authFetch = vi.fn(async (url, options = {}) => {
+      if (url === '/api/crm/customers') return jsonResponse([customer]);
+      if (url.endsWith('/payments') && options.method === 'POST') {
+        posted = JSON.parse(options.body);
+        invoices = [{ ...issuedInvoice, amount_paid_kobo: 21500, outstanding_kobo: 0, settlement_status: 'paid' }];
+        return jsonResponse({ message: 'INV-2026-000001 is now paid in full.', settlement_status: 'paid' }, true);
+      }
+      if (url.endsWith('/payments')) return jsonResponse({ payments: [] });
+      if (url === '/api/accounting/invoices') return jsonResponse(invoices);
+      return jsonResponse({ message: 'Unexpected request' }, false);
+    });
+    renderInvoiceGenerator({ authFetch });
+
+    await user.click(await screen.findByRole('button', { name: /payment/i }));
+    const dialog = await screen.findByRole('dialog', { name: /record payment/i });
+    const amount = within(dialog).getByLabelText(/amount received/i);
+    // The dialog opens pre-filled with the full outstanding balance.
+    expect(amount.value).toBe('215.00');
+
+    fireEvent.change(within(dialog).getByLabelText(/reference/i), { target: { value: 'TRF-9001' } });
+    await user.click(within(dialog).getByRole('button', { name: /^record payment$/i }));
+
+    await waitFor(() => expect(posted).toBeTruthy());
+    expect(posted.amount).toBe('215.00');
+    expect(posted.reference).toBe('TRF-9001');
+    expect(await screen.findByText('INV-2026-000001 is now paid in full.')).toBeTruthy();
+  });
+
+  it('keeps the dialog open with the server message when a payment is refused', async () => {
+    const user = userEvent.setup();
+    const authFetch = vi.fn(async (url, options = {}) => {
+      if (url === '/api/crm/customers') return jsonResponse([customer]);
+      if (url.endsWith('/payments') && options.method === 'POST') {
+        return jsonResponse({ message: 'The payment is more than the outstanding balance on this invoice.' }, false);
+      }
+      if (url.endsWith('/payments')) return jsonResponse({ payments: [] });
+      if (url === '/api/accounting/invoices') return jsonResponse([issuedInvoice]);
+      return jsonResponse({ message: 'Unexpected request' }, false);
+    });
+    renderInvoiceGenerator({ authFetch });
+
+    await user.click(await screen.findByRole('button', { name: /payment/i }));
+    const dialog = await screen.findByRole('dialog', { name: /record payment/i });
+    await user.click(within(dialog).getByRole('button', { name: /^record payment$/i }));
+
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent',
+      'The payment is more than the outstanding balance on this invoice.');
+    // Still open: the operator must be able to correct the figure, not start over.
+    expect(screen.getByRole('dialog', { name: /record payment/i })).toBeTruthy();
+  });
+});

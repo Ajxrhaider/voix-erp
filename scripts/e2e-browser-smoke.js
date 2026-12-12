@@ -515,6 +515,42 @@ async function main() {
     await updatedInvoiceRow.getByText('void', { exact: true }).waitFor({ timeout: 15000 });
     assert.equal(await updatedInvoiceRow.getByRole('button', { name: 'Void' }).count(), 0);
 
+    // ---- Settlement -------------------------------------------------------
+    // A second invoice stays live so a payment can be recorded against it. This
+    // is the workflow that connects billing to the ledger: before it existed an
+    // invoice could be issued and voided, but never paid.
+    await page.getByRole('button', { name: 'New invoice' }).click();
+    await page.getByLabel('Customer', { exact: true }).fill(customerName);
+    await page.getByRole('button', { name: new RegExp(customerName) }).click();
+    await page.getByRole('textbox', { name: 'Line item description' }).fill('Settlement smoke service');
+    await page.getByRole('spinbutton', { name: 'Line item quantity' }).fill('1');
+    await page.getByRole('spinbutton', { name: 'Line item unit price in naira' }).fill('400');
+    await page.getByLabel('Invoice date').inputValue(); // dialog is ready
+    const settlementDownloadPromise = page.waitForEvent('download', { timeout: 45000 });
+    await page.getByRole('button', { name: 'Issue & download PDF' }).click();
+    const settlementDownload = await settlementDownloadPromise;
+    const settlementInvoiceNumber = settlementDownload.suggestedFilename().replace(/\.pdf$/, '');
+    const settlementPath = path.join(testRoot, settlementDownload.suggestedFilename());
+    await settlementDownload.saveAs(settlementPath);
+    assert.equal(readFileSync(settlementPath).subarray(0, 5).toString(), '%PDF-');
+
+    const settlementRow = page.getByRole('row', { name: new RegExp(settlementInvoiceNumber) });
+    await settlementRow.waitFor({ timeout: 20000 });
+    await settlementRow.getByRole('button', { name: 'Payment' }).click();
+    const invoicePaymentDialog = page.getByRole('dialog', { name: /Record payment/i });
+    const invoicePaymentAmount = invoicePaymentDialog.getByLabel('Amount received (NGN)');
+    // Pre-filled with the whole outstanding balance; pay half of it.
+    const fullInvoiceAmount = Number(await invoicePaymentAmount.inputValue());
+    assert.ok(fullInvoiceAmount > 0, 'the outstanding amount must be pre-filled');
+    await invoicePaymentAmount.fill((fullInvoiceAmount / 2).toFixed(2));
+    await invoicePaymentDialog.getByLabel('Reference / teller number').fill('E2E-SETTLE-1');
+    await invoicePaymentDialog.getByRole('button', { name: /^Record payment$/ }).click();
+    await invoicePaymentDialog.waitFor({ state: 'hidden', timeout: 30000 });
+    // Scope to the table: "Part paid" is also a <option> in the status filter,
+    // and a hidden option would satisfy a page-wide text match without the row
+    // ever updating.
+    await settlementRow.getByText('part paid', { exact: true }).waitFor({ timeout: 20000 });
+
     // The invoice register flags past-due issued invoices and exports what is
     // on screen. A freshly issued invoice uses a future due date, so the
     // overdue filter must show an empty state rather than any stale row.
@@ -539,6 +575,26 @@ async function main() {
     try {
       const savedInvoice = invoiceBoundaryDb.prepare('SELECT status, void_reason FROM invoices WHERE invoice_number = ?').get(invoiceNumber);
       assert.deepEqual(savedInvoice, { status: 'void', void_reason: 'Synthetic browser E2E void' });
+
+      // The payment recorded through the dialog must exist as a row, and the
+      // invoice's cached total must equal it — the invariant the whole feature
+      // rests on.
+      const settledInvoice = invoiceBoundaryDb.prepare(
+        'SELECT id, status, total_kobo, amount_paid_kobo FROM invoices WHERE invoice_number = ?'
+      ).get(settlementInvoiceNumber);
+      assert.equal(settledInvoice.status, 'issued');
+      assert.ok(settledInvoice.amount_paid_kobo > 0, 'the payment was persisted');
+      assert.ok(settledInvoice.amount_paid_kobo < settledInvoice.total_kobo, 'the invoice is part paid, not settled');
+      const savedPayments = invoiceBoundaryDb.prepare(
+        'SELECT amount_kobo, reference FROM invoice_payments WHERE invoice_id = ?'
+      ).all(settledInvoice.id);
+      assert.equal(savedPayments.length, 1);
+      assert.equal(savedPayments[0].reference, 'E2E-SETTLE-1');
+      assert.equal(
+        savedPayments.reduce((total, payment) => total + payment.amount_kobo, 0),
+        settledInvoice.amount_paid_kobo,
+        'the cached amount paid must equal the payment rows'
+      );
     } finally {
       invoiceBoundaryDb.close();
     }
@@ -1237,8 +1293,11 @@ async function main() {
       assert.ok(Buffer.from(legacyArchive.file_data).equals(Buffer.from(legacyImportCsv, 'utf8')));
       assert.equal(verificationDb.prepare('SELECT COUNT(*) AS count FROM import_archives WHERE original_name = ?').get(legacyImportFileName).count, 1);
       assert.equal(verificationDb.prepare('SELECT COUNT(*) AS count FROM legacy_import_rows WHERE archive_id = ?').get(legacyArchive.id).count, 2);
-      assert.equal(verificationDb.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE entity_type = 'invoice' AND action = 'INVOICE_ISSUED'").get().count, 1);
+      // Two invoices are issued in this run: one is voided, the other is part
+      // paid. Both actions must leave exactly one audit event each.
+      assert.equal(verificationDb.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE entity_type = 'invoice' AND action = 'INVOICE_ISSUED'").get().count, 2);
       assert.equal(verificationDb.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE entity_type = 'invoice' AND action = 'INVOICE_VOIDED'").get().count, 1);
+      assert.equal(verificationDb.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE entity_type = 'invoice' AND action = 'INVOICE_PAYMENT_RECORDED'").get().count, 1);
 
       const crmCustomer = verificationDb.prepare('SELECT id, name, email, service_plan, group_id FROM customers WHERE email = ?').get(crmCustomerEmail);
       assert.ok(crmCustomer, 'CRM customer created through the browser should persist');

@@ -8,6 +8,7 @@
  */
 import { logServerError } from '../utils/safeLogger.js';
 import express from 'express';
+import { randomUUID } from 'node:crypto';
 import db from '../db.js';
 import { authenticateToken, requireRoles } from './auth.js';
 import { listAuditEventPage, listAuditLogs, writeAuditLog } from '../services/auditLog.js';
@@ -18,6 +19,13 @@ import { getBusinessDateIso } from '../utils/businessDate.js';
 import { buildMonthlyTrend, clampTrendMonthCount, shiftIsoMonth } from '../services/financeTrends.js';
 import { buildBalanceSheet, buildProfitAndLoss, buildTrialBalance, monthRange } from '../services/trialBalance.js';
 import { groupedChartOfAccounts } from '../../shared/chartOfAccounts.js';
+import {
+  agingBucketFor,
+  invoiceOutstandingKobo,
+  invoiceSettlementStatus,
+  summarizeAging,
+  validateInvoicePayment
+} from '../../shared/invoiceSettlement.js';
 
 const router = express.Router();
 const CAN_VIEW_RECEIPTS = ['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev'];
@@ -229,6 +237,7 @@ router.get('/invoices', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (r
     const invoices = db.prepare(`
       SELECT id, invoice_number, customer_name, invoice_date, due_date,
         subtotal_kobo, vat_kobo, total_kobo, status,
+        coalesce(amount_paid_kobo, 0) AS amount_paid_kobo,
         CASE
           WHEN status = 'issued' AND date(due_date) < date(?) AND due_date IS NOT NULL
             THEN CAST(julianday(date(?)) - julianday(date(due_date)) AS INTEGER)
@@ -237,7 +246,14 @@ router.get('/invoices', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (r
       FROM invoices
       ORDER BY invoice_date DESC, invoice_number DESC
     `).all(today, today);
-    return res.json(invoices);
+
+    // Settlement state is derived on the way out so the register, the aging
+    // report and the printed statement can never disagree about what is owed.
+    return res.json(invoices.map((invoice) => ({
+      ...invoice,
+      outstanding_kobo: invoiceOutstandingKobo(invoice),
+      settlement_status: invoiceSettlementStatus(invoice)
+    })));
   } catch (error) {
     logServerError('invoice_list_could_not_be_loaded', error, req);
     return res.status(500).json({ message: 'Invoices could not be loaded.' });
@@ -412,6 +428,197 @@ router.get('/invoices/:id/pdf', authenticateToken, requireRoles(CAN_MANAGE_INVOI
   } catch (error) {
     logServerError('invoice_pdf_generation_failed', error, req);
     return res.status(500).json({ message: 'Invoice PDF could not be generated.' });
+  }
+});
+
+/**
+ * Move a customer's account balance by `deltaNaira`, never below zero, and log
+ * nothing itself (the caller writes the audit entry with both values).
+ *
+ * Returns `{ before, after }` in naira so the caller can record what changed.
+ * A missing customer is not an error: legacy invoices can have no linked CRM
+ * record, and a payment against such an invoice must still be recorded.
+ */
+function syncCustomerBalance(customerId, deltaNaira) {
+  if (!customerId) return { before: null, after: null };
+  const customer = db.prepare(`
+    SELECT id,
+      CASE WHEN coalesce(outstanding_balance, 0) = 0
+        THEN coalesce(balance, 0) ELSE outstanding_balance END AS owed
+    FROM customers WHERE id = ?
+  `).get(customerId);
+  if (!customer) return { before: null, after: null };
+  const before = Math.max(0, Number(customer.owed || 0));
+  const after = Math.max(0, Math.round((before + Number(deltaNaira || 0)) * 100) / 100);
+  if (after !== before) {
+    db.prepare('UPDATE customers SET outstanding_balance = ?, balance = ? WHERE id = ?').run(after, after, customerId);
+  }
+  return { before, after };
+}
+
+router.get('/invoices/:id/payments', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (req, res) => {
+  const invoiceId = String(req.params.id || '').trim();
+  if (!/^INV-\d{4}-\d{6,}$/.test(invoiceId)) return res.status(400).json({ message: 'Enter a valid invoice number.' });
+  const invoice = db.prepare('SELECT id, invoice_number, total_kobo, coalesce(amount_paid_kobo, 0) AS amount_paid_kobo, status FROM invoices WHERE id = ?').get(invoiceId);
+  if (!invoice) return res.status(404).json({ message: 'Invoice not found.' });
+  try {
+    const payments = db.prepare(`
+      SELECT id, amount_kobo, paid_on, method, reference, note, received_by_label, created_at
+      FROM invoice_payments
+      WHERE invoice_id = ?
+      ORDER BY date(paid_on) DESC, created_at DESC
+    `).all(invoiceId);
+    return res.json({
+      invoice_number: invoice.invoice_number,
+      total_kobo: invoice.total_kobo,
+      amount_paid_kobo: invoice.amount_paid_kobo,
+      outstanding_kobo: invoiceOutstandingKobo(invoice),
+      settlement_status: invoiceSettlementStatus(invoice),
+      payments
+    });
+  } catch (error) {
+    logServerError('invoice_payments_could_not_be_loaded', error, req);
+    return res.status(500).json({ message: 'Payments for this invoice could not be loaded.' });
+  }
+});
+
+router.post('/invoices/:id/payments', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (req, res) => {
+  const invoiceId = String(req.params.id || '').trim();
+  if (!/^INV-\d{4}-\d{6,}$/.test(invoiceId)) return res.status(400).json({ message: 'Enter a valid invoice number.' });
+
+  // The amount arrives in naira from the UI (that is what the operator typed)
+  // and is converted once, here, into integer kobo. Everything downstream —
+  // storage, aging, statements — is kobo only.
+  const rawAmount = String(req.body?.amount ?? '').trim();
+  const parsedAmount = Number(rawAmount);
+  const amountKobo = Number.isFinite(parsedAmount) ? Math.round(parsedAmount * 100) : Number.NaN;
+
+  const paidOn = validIsoDate(req.body?.paid_on) || getBusinessDateIso();
+  const method = String(req.body?.method || '').trim().slice(0, 40) || null;
+  const reference = String(req.body?.reference || '').trim().slice(0, 120) || null;
+  const note = String(req.body?.note || '').trim().slice(0, 500) || null;
+
+  const invoice = db.prepare(`
+    SELECT id, invoice_number, customer_id, customer_name, status, total_kobo,
+      coalesce(amount_paid_kobo, 0) AS amount_paid_kobo
+    FROM invoices WHERE id = ?
+  `).get(invoiceId);
+  if (!invoice) return res.status(404).json({ message: 'Invoice not found.' });
+
+  const validation = validateInvoicePayment({ amountKobo, invoice });
+  if (!validation.ok) return res.status(validation.message.includes('voided') ? 409 : 400).json({ message: validation.message });
+
+  const actorLabel = req.user.fullname || req.user.username || 'Accounting';
+  const paymentId = randomUUID();
+
+  try {
+    const recordPayment = db.transaction(() => {
+      db.prepare(`
+        INSERT INTO invoice_payments (
+          id, invoice_id, amount_kobo, paid_on, method, reference, note,
+          received_by_user_id, received_by_label
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(paymentId, invoiceId, validation.amountKobo, paidOn, method, reference, note, req.user.id, actorLabel);
+
+      // Recompute the cache from the rows rather than adding to it: a cache that
+      // is incremented can drift after a manual correction, one that is derived
+      // cannot.
+      const paidTotal = db.prepare('SELECT coalesce(sum(amount_kobo), 0) AS total FROM invoice_payments WHERE invoice_id = ?')
+        .get(invoiceId).total;
+      db.prepare('UPDATE invoices SET amount_paid_kobo = ? WHERE id = ?').run(paidTotal, invoiceId);
+
+      // The CRM account balance is what collections actually chase, and it is
+      // maintained by hand today. Without this step a customer who paid their
+      // invoice is still flagged as owing on the dashboard and in the aged
+      // receivables report — the single most confusing thing a customer can
+      // experience ("I paid, why are you calling me?"). The balance is reduced
+      // by the same money, floored at zero, and the change is recorded in the
+      // audit entry so the two ledgers can always be reconciled.
+      const balanceAdjustment = syncCustomerBalance(invoice.customer_id, -validation.amountKobo / 100);
+
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel,
+        entityType: 'invoice',
+        entityId: invoiceId,
+        action: 'INVOICE_PAYMENT_RECORDED',
+        oldValue: { amount_paid_kobo: invoice.amount_paid_kobo, customer_balance: balanceAdjustment.before },
+        newValue: {
+          payment_id: paymentId,
+          amount_kobo: validation.amountKobo,
+          paid_on: paidOn,
+          method,
+          reference,
+          amount_paid_kobo: paidTotal,
+          customer_balance: balanceAdjustment.after
+        }
+      });
+      return paidTotal;
+    });
+    const paidTotal = recordPayment();
+    emitChange(req);
+    const settled = invoiceSettlementStatus({ total_kobo: invoice.total_kobo, amount_paid_kobo: paidTotal });
+    return res.status(201).json({
+      message: settled === 'paid'
+        ? `${invoice.invoice_number} is now paid in full.`
+        : `Payment recorded against ${invoice.invoice_number}.`,
+      invoice_number: invoice.invoice_number,
+      payment_id: paymentId,
+      amount_paid_kobo: paidTotal,
+      outstanding_kobo: invoiceOutstandingKobo({ total_kobo: invoice.total_kobo, amount_paid_kobo: paidTotal }),
+      settlement_status: settled
+    });
+  } catch (error) {
+    logServerError('invoice_payment_could_not_be_recorded', error, req);
+    return res.status(500).json({ message: 'The payment could not be recorded.' });
+  }
+});
+
+router.delete('/invoices/:id/payments/:paymentId', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (req, res) => {
+  const invoiceId = String(req.params.id || '').trim();
+  const paymentId = String(req.params.paymentId || '').trim();
+  if (!/^INV-\d{4}-\d{6,}$/.test(invoiceId)) return res.status(400).json({ message: 'Enter a valid invoice number.' });
+  if (!paymentId) return res.status(400).json({ message: 'Select a payment to reverse.' });
+
+  const reason = String(req.body?.reason || '').trim();
+  if (reason.length < 3 || reason.length > 500) {
+    return res.status(400).json({ message: 'Enter a 3–500 character reason for reversing this payment.' });
+  }
+
+  const payment = db.prepare('SELECT id, invoice_id, amount_kobo, paid_on FROM invoice_payments WHERE id = ? AND invoice_id = ?')
+    .get(paymentId, invoiceId);
+  if (!payment) return res.status(404).json({ message: 'Payment not found on this invoice.' });
+
+  const actorLabel = req.user.fullname || req.user.username || 'Accounting';
+  try {
+    const reverse = db.transaction(() => {
+      db.prepare('DELETE FROM invoice_payments WHERE id = ?').run(paymentId);
+      const paidTotal = db.prepare('SELECT coalesce(sum(amount_kobo), 0) AS total FROM invoice_payments WHERE invoice_id = ?')
+        .get(invoiceId).total;
+      db.prepare('UPDATE invoices SET amount_paid_kobo = ? WHERE id = ?').run(paidTotal, invoiceId);
+      // Reinstating the money on the account balance keeps the reversal honest:
+      // removing the payment must put the debt back, or a mis-posted payment
+      // would quietly erase it.
+      const invoiceOwner = db.prepare('SELECT customer_id FROM invoices WHERE id = ?').get(invoiceId);
+      const balanceAdjustment = syncCustomerBalance(invoiceOwner?.customer_id, payment.amount_kobo / 100);
+
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel,
+        entityType: 'invoice',
+        entityId: invoiceId,
+        action: 'INVOICE_PAYMENT_REVERSED',
+        oldValue: { payment_id: paymentId, amount_kobo: payment.amount_kobo, paid_on: payment.paid_on },
+        newValue: { reason, amount_paid_kobo: paidTotal, customer_balance: balanceAdjustment.after }
+      });
+      return paidTotal;
+    });
+    const paidTotal = reverse();
+    emitChange(req);
+    return res.json({ message: 'The payment was reversed.', amount_paid_kobo: paidTotal });
+  } catch (error) {
+    logServerError('invoice_payment_could_not_be_reversed', error, req);
+    return res.status(500).json({ message: 'The payment could not be reversed.' });
   }
 });
 
@@ -657,6 +864,7 @@ router.get('/receivables/:id/statement.pdf', authenticateToken, requireRoles(CAN
   try {
     const lines = db.prepare(`
       SELECT invoice_number, invoice_date, due_date, total_kobo,
+        coalesce(amount_paid_kobo, 0) AS amount_paid_kobo,
         CASE WHEN date(due_date) < date(?) AND due_date IS NOT NULL
           THEN CAST(julianday(date(?)) - julianday(date(due_date)) AS INTEGER)
           ELSE 0 END AS days_overdue
@@ -665,20 +873,23 @@ router.get('/receivables/:id/statement.pdf', authenticateToken, requireRoles(CAN
       ORDER BY date(coalesce(due_date, invoice_date)), invoice_number
     `).all(asOf, asOf, customer.id).map((row) => {
       const days = Math.max(0, Number(row.days_overdue || 0));
-      const aging_bucket = days === 0 ? 'current' : days <= 30 ? '1_30' : days <= 60 ? '31_60' : days <= 90 ? '61_90' : '90_plus';
-      return { ...row, days_overdue: days, aging_bucket };
+      return {
+        ...row,
+        days_overdue: days,
+        aging_bucket: agingBucketFor(days),
+        // Part payments are shown on the line so the customer can see the
+        // payment they made against the invoice they made it against.
+        outstanding_kobo: invoiceOutstandingKobo(row)
+      };
     });
 
-    // The aging split is over the invoices actually listed, so the summary and
-    // the table always add up to the same money.
-    const aging = lines.reduce((totals, line) => {
-      totals[line.aging_bucket] = (totals[line.aging_bucket] || 0) + Number(line.total_kobo || 0);
-      return totals;
-    }, { current: 0, '1_30': 0, '31_60': 0, '61_90': 0, '90_plus': 0 });
+    // The aging split is over the unpaid money on the invoices actually listed,
+    // so the summary and the table always add up to the same figure.
+    const aging = summarizeAging(lines);
 
     // Prefer the invoice total when there are open invoices (it is the itemised,
     // defensible figure); otherwise fall back to the CRM account balance.
-    const invoiceTotalKobo = lines.reduce((sum, line) => sum + Number(line.total_kobo || 0), 0);
+    const invoiceTotalKobo = lines.reduce((sum, line) => sum + invoiceOutstandingKobo(line), 0);
     const accountBalanceKobo = Math.round(Number(customer.outstanding_balance || 0) * 100);
     const totalKobo = invoiceTotalKobo > 0 ? invoiceTotalKobo : accountBalanceKobo;
 
@@ -709,7 +920,57 @@ router.get('/receivables/:id/statement.pdf', authenticateToken, requireRoles(CAN
 router.get('/receivables/aging', authenticateToken, requireRoles(CAN_VIEW_FINANCIAL_REPORTS), (req, res) => {
   const asOf = getBusinessDateIso();
   try {
-    const customers = db.prepare(`
+    // Aging is built from issued invoices, not from the CRM balance, because the
+    // balance cannot say *which* money is late. A customer who owes for one
+    // invoice from March and one from last week has a single balance; reporting
+    // that whole amount as 90+ days late overstates the debt and is the reason
+    // customers dispute statements. Each invoice ages only what is still unpaid
+    // on it.
+    const invoiceRows = db.prepare(`
+      SELECT invoices.id AS invoice_id, invoices.invoice_number, invoices.customer_id,
+             customers.voix_no, invoices.customer_name AS name, customers.email, customers.phone,
+             invoices.due_date, invoices.invoice_date, invoices.total_kobo,
+             coalesce(invoices.amount_paid_kobo, 0) AS amount_paid_kobo,
+             CASE
+               WHEN invoices.status = 'issued' AND invoices.due_date IS NOT NULL AND date(invoices.due_date) < date(?)
+                 THEN CAST(julianday(date(?)) - julianday(date(invoices.due_date)) AS INTEGER)
+               ELSE 0
+             END AS days_overdue
+      FROM invoices
+      LEFT JOIN customers ON customers.id = invoices.customer_id
+      WHERE invoices.status = 'issued'
+      ORDER BY date(coalesce(invoices.due_date, invoices.invoice_date)), invoices.invoice_number
+    `).all(asOf, asOf);
+
+    const customers = new Map();
+    for (const row of invoiceRows) {
+      const outstanding = invoiceOutstandingKobo(row);
+      if (outstanding <= 0) continue;
+      // `customer_id` is nullable on legacy invoices. Group those under the name
+      // printed on the invoice so the report never silently drops a debt.
+      const key = row.customer_id || `legacy:${row.name}`;
+      const entry = customers.get(key) || {
+        customer_id: row.customer_id,
+        voix_no: row.voix_no,
+        name: row.name,
+        email: row.email,
+        phone: row.phone,
+        next_due_date: row.due_date,
+        outstanding_balance: 0,
+        days_overdue: 0,
+        open_invoice_count: 0
+      };
+      entry.outstanding_balance += outstanding;
+      entry.days_overdue = Math.max(entry.days_overdue, Math.max(0, Number(row.days_overdue || 0)));
+      entry.open_invoice_count += 1;
+      // The earliest unpaid due date is what the customer will be chased about.
+      if (row.due_date && (!entry.next_due_date || row.due_date < entry.next_due_date)) entry.next_due_date = row.due_date;
+      customers.set(key, entry);
+    }
+
+    // Accounts that owe money but have no issued invoice (imported balances, or
+    // charges posted straight to the CRM record) still belong on the report.
+    const uninvoiced = db.prepare(`
       SELECT id AS customer_id, voix_no, name, email, phone, next_due_date,
         CASE WHEN coalesce(outstanding_balance, 0) = 0
           THEN coalesce(balance, 0) ELSE outstanding_balance END AS outstanding_balance,
@@ -719,20 +980,37 @@ router.get('/receivables/aging', authenticateToken, requireRoles(CAN_VIEW_FINANC
       FROM customers
       WHERE CASE WHEN coalesce(outstanding_balance, 0) = 0
         THEN coalesce(balance, 0) ELSE outstanding_balance END > 0
-      ORDER BY days_overdue DESC, name COLLATE NOCASE
-    `).all(asOf, asOf).map((customer) => {
-      const days = Math.max(0, Number(customer.days_overdue || 0));
-      const bucket = days === 0 ? 'current' : days <= 30 ? '1_30' : days <= 60 ? '31_60' : days <= 90 ? '61_90' : '90_plus';
-      return { ...customer, aging_bucket: bucket };
-    });
-    const summary = customers.reduce((totals, customer) => {
-      const amount = Number(customer.outstanding_balance || 0);
-      totals.total += amount;
-      totals[customer.aging_bucket] += amount;
+    `).all(asOf, asOf);
+
+    for (const row of uninvoiced) {
+      if (customers.has(row.customer_id)) continue;
+      customers.set(row.customer_id, {
+        ...row,
+        outstanding_balance: Math.round(Number(row.outstanding_balance || 0) * 100),
+        open_invoice_count: 0,
+        days_overdue: Math.max(0, Number(row.days_overdue || 0)),
+        source: 'account_balance'
+      });
+    }
+
+    // Amounts are kept in kobo throughout and handed to the client in kobo, so
+    // the report cannot disagree with the invoice register by a rounding cent.
+    const rows = [...customers.values()]
+      .map((entry) => ({
+        ...entry,
+        days_overdue: Math.max(0, Number(entry.days_overdue || 0)),
+        aging_bucket: agingBucketFor(entry.days_overdue)
+      }))
+      .sort((a, b) => b.days_overdue - a.days_overdue || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+
+    const summary = rows.reduce((totals, entry) => {
+      totals.total += entry.outstanding_balance;
+      totals[entry.aging_bucket] += entry.outstanding_balance;
       totals.account_count += 1;
       return totals;
     }, { current: 0, '1_30': 0, '31_60': 0, '61_90': 0, '90_plus': 0, total: 0, account_count: 0 });
-    return res.json({ as_of: asOf, summary, customers });
+
+    return res.json({ as_of: asOf, currency: 'NGN', amount_unit: 'kobo', summary, customers: rows });
   } catch (error) {
     logServerError('aged_receivables_report_failed', error, req);
     return res.status(500).json({ message: 'Aged receivables report could not be loaded.' });

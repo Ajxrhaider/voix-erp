@@ -20,6 +20,7 @@
 import PDFDocument from 'pdfkit';
 import { buildInvoiceLetterhead, sanitizePdfText } from '../../shared/invoiceLetterhead.js';
 import { formatNairaFromKobo } from './invoicePdf.js';
+import { AGING_BUCKETS } from '../../shared/invoiceSettlement.js';
 
 /**
  * Local money helper working in naira. `formatNairaFromKobo` is the invoice
@@ -28,14 +29,16 @@ import { formatNairaFromKobo } from './invoicePdf.js';
  */
 const money = (naira) => formatNairaFromKobo(Math.round(Number(naira || 0) * 100));
 
-/** Human labels for the aging buckets the API reports. */
-export const AGING_BUCKET_LABELS = Object.freeze({
-  current: 'Not yet due',
-  '1_30': '1–30 days overdue',
-  '31_60': '31–60 days overdue',
-  '61_90': '61–90 days overdue',
-  '90_plus': 'Over 90 days overdue'
-});
+/**
+ * Human labels for the aging buckets the API reports.
+ *
+ * Derived from the shared bucket list so a new bucket (or a wording change)
+ * cannot appear on screen and stay stale on paper — a statement that disagrees
+ * with the dashboard is worse than either one alone.
+ */
+export const AGING_BUCKET_LABELS = Object.freeze(
+  Object.fromEntries(AGING_BUCKETS.map((bucket) => [bucket.key, bucket.key === 'current' ? 'Not yet due' : bucket.range]))
+);
 
 const safeText = (value, fallback = '—') => sanitizePdfText(value, { maxLength: 300 }) || fallback;
 
@@ -143,8 +146,10 @@ export function generateCustomerStatementPdf(statement) {
       { key: 'invoice_number', label: 'INVOICE', x: left, width: width * 0.19, align: 'left' },
       { key: 'invoice_date', label: 'ISSUED', x: left + width * 0.19, width: width * 0.15, align: 'left' },
       { key: 'due_date', label: 'DUE', x: left + width * 0.34, width: width * 0.15, align: 'left' },
-      { key: 'days_overdue', label: 'OVERDUE', x: left + width * 0.49, width: width * 0.17, align: 'left' },
-      { key: 'total_kobo', label: 'AMOUNT', x: left + width * 0.66, width: width * 0.34, align: 'right' }
+      { key: 'days_overdue', label: 'OVERDUE', x: left + width * 0.49, width: width * 0.15, align: 'left' },
+      { key: 'invoice_total_kobo', label: 'INVOICED', x: left + width * 0.64, width: width * 0.16, align: 'right' },
+      { key: 'paid_kobo', label: 'PAID', x: left + width * 0.80, width: width * 0.10, align: 'right' },
+      { key: 'outstanding_kobo', label: 'BALANCE', x: left + width * 0.90, width: width * 0.10, align: 'right' }
     ];
 
     const drawTableHeader = (top) => {
@@ -179,8 +184,19 @@ export function generateCustomerStatementPdf(statement) {
         const overdueDays = Math.max(0, Number(line.days_overdue || 0));
         document.fillColor(overdueDays > 0 ? '#b91c1c' : '#047857')
           .text(overdueDays > 0 ? `${overdueDays} day${overdueDays === 1 ? '' : 's'}` : 'Not due', columns[3].x + 6, y + 6, { width: columns[3].width - 12, lineBreak: false });
-        document.fillColor('#0f172a').font('Helvetica-Bold')
+        // A partly paid invoice shows its own figures: what was billed, what was
+        // received and what is left. Printing only the balance makes customers
+        // ask "I paid part of this — where is my payment?".
+        const paidKobo = Math.max(0, Number(line.amount_paid_kobo || 0));
+        const outstandingKobo = line.outstanding_kobo !== undefined
+          ? Math.max(0, Number(line.outstanding_kobo || 0))
+          : Math.max(0, Number(line.total_kobo || 0) - paidKobo);
+        document.fillColor('#334155').font('Helvetica')
           .text(money(Number(line.total_kobo || 0) / 100), columns[4].x, y + 6, { width: columns[4].width - 6, align: 'right', lineBreak: false });
+        document.fillColor(paidKobo > 0 ? '#047857' : '#94a3b8')
+          .text(paidKobo > 0 ? money(paidKobo / 100) : '—', columns[5].x, y + 6, { width: columns[5].width - 6, align: 'right', lineBreak: false });
+        document.fillColor('#0f172a').font('Helvetica-Bold')
+          .text(money(outstandingKobo / 100), columns[6].x, y + 6, { width: columns[6].width - 6, align: 'right', lineBreak: false });
         y += 20;
       });
     }

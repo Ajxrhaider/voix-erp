@@ -31,6 +31,23 @@ export function logServerError(event, error, request) {
   console.error(JSON.stringify(createLogRecord(event, error, request)));
 }
 
-export function logServerInfo(event, request) {
-  console.info(JSON.stringify(createLogRecord(event, null, request)));
+/**
+ * Write an informational line.
+ *
+ * `details` carries the access-log fields (route pattern, status, duration,
+ * authenticated user). It is merged *after* the validated base record so a
+ * caller cannot overwrite `event` or `requestId`, and every value is coerced to
+ * a short primitive — an object here would stringify the whole request.
+ */
+export function logServerInfo(event, request, details = null) {
+  const record = createLogRecord(event, null, request);
+  if (details && typeof details === 'object') {
+    for (const [key, value] of Object.entries(details)) {
+      if (key === 'event' || key === 'requestId') continue;
+      if (value === null || value === undefined) continue;
+      if (typeof value === 'object') continue;
+      record[key] = typeof value === 'string' ? value.slice(0, 120) : value;
+    }
+  }
+  console.info(JSON.stringify(record));
 }
