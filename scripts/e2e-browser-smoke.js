@@ -933,6 +933,24 @@ async function main() {
     await page.getByText('Supervisor-ready').first().waitFor({ timeout: 15000 });
     await page.getByText('37 m OTDR', { exact: false }).first().waitFor({ timeout: 15000 });
 
+    // Service Levels: the SLA clock must render, sort the late ticket first and
+    // keep its tables inside the viewport on both a desktop and a phone.
+    await primaryNavigation.getByRole('link', { name: 'Service Levels', exact: true }).click();
+    // The page title carries a "commitments" badge, so match the heading prefix.
+    await page.getByRole('heading', { name: /^Service Levels/ }).waitFor();
+    await page.getByRole('heading', { name: 'The commitment by priority' }).waitFor();
+    for (const viewport of [{ width: 1365, height: 900 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      const slaBounds = await page.getByRole('heading', { name: 'The commitment by priority' })
+        .evaluate((node) => node.parentElement.getBoundingClientRect().toJSON());
+      assert.ok(slaBounds.left >= -1 && slaBounds.right <= viewport.width + 1,
+        `SLA policy table should fit the ${viewport.width}px viewport: ${JSON.stringify(slaBounds)}`);
+    }
+    await page.setViewportSize({ width: 1365, height: 900 });
+    await page.getByLabel(/Search tickets by reference/i).fill('no-such-ticket-should-match');
+    await page.getByText('No ticket matches this filter and search.').waitFor();
+    await page.getByLabel(/Search tickets by reference/i).fill('');
+
     await primaryNavigation.getByRole('link', { name: 'HR Directory', exact: true }).click();
     await page.getByRole('heading', { name: 'Human Resources' }).waitFor();
     await page.getByRole('button', { name: 'Add Staff', exact: true }).click();

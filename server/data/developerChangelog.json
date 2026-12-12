@@ -1,5 +1,12 @@
 [
   {
+    "id": "service-level-sla-clock",
+    "title": "Service Levels: a real SLA clock for every customer query, on the board and in a report",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "Support had a due-date field and a two-day at-risk flag, but no answer to the question managers actually ask: are we inside the promise on this ticket, right now? Service Levels answers it. One pure engine in shared/sla.js computes first-response and restoration deadlines from business hours (Mon-Sat, 08:00-18:00 WAT; nights and Sundays excluded), so a query logged at 17:00 on Saturday is judged against office time. Each ticket is classified on track, at risk (75% of its window used), breached or met, and a closed ticket keeps the state it closed with. The page lists tickets worst-first with a progress bar and a live countdown, filters by state, searches by customer or owner and exports CSV. The Customer Service board prints the same clock on every query card, replacing its separate 48-hour rule. Compliance counts closed tickets only, since a late open ticket may still be rescued. The role-gated, uncached API clamps its window to 365 days."
+  },
+  {
     "id": "shell-mobile-and-print-fixes",
     "title": "Phone header, page guide and printable-sheet polish",
     "kind": "Fix",
