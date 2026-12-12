@@ -1,5 +1,12 @@
 [
   {
+    "id": "invoice-letterhead-hardening",
+    "title": "Invoices can no longer print a spreadsheet error as the company name",
+    "kind": "Fix",
+    "mergedAt": null,
+    "summary": "A printed Voix invoice filed back from the Drive folder showed four defects at once: the letterhead began with #VALUE! (the company name had been pasted from a broken spreadsheet cell), the street address printed above the brand, the customer row read \"CUSTOMER ID : -\" for a named customer, and the notes heading was followed by a second \"Notes / terms:\". The PDF generator now normalises everything it prints. A new shared invoiceLetterhead module drops spreadsheet error tokens and placeholder dashes, strips emoji and control characters the built-in fonts cannot encode, folds smart quotes to ASCII, truncates runaway values, validates e-mail and phone, splits addresses into printable lines and refuses to print an address as the brand. Invoices now carry the customer Voix number and an optional PAY TO block from COMPANY_BANK_* (unset means unprinted, never invented). Receipts share the letterhead. A regression test reads the PDF text layer back."
+  },
+  {
     "id": "sla-attention-panel",
     "title": "A \"needs attention\" strip puts the SLA clock on the dashboard",
     "kind": "Improvement",

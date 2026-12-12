@@ -390,7 +390,15 @@ router.post('/invoices', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), (
 router.get('/invoices/:id/pdf', authenticateToken, requireRoles(CAN_MANAGE_INVOICES), async (req, res) => {
   const invoiceId = String(req.params.id || '').trim();
   if (!/^INV-\d{4}-\d{6,}$/.test(invoiceId)) return res.status(400).json({ message: 'Enter a valid invoice number.' });
-  const invoice = db.prepare('SELECT * FROM invoices WHERE id = ?').get(invoiceId);
+  // The customer's Voix number is printed on the document (it is what the
+  // customer quotes back when they call), so join it in rather than showing an
+  // internal CRM row id.
+  const invoice = db.prepare(`
+    SELECT invoices.*, customers.voix_no AS customer_voix_no
+    FROM invoices
+    LEFT JOIN customers ON customers.id = invoices.customer_id
+    WHERE invoices.id = ?
+  `).get(invoiceId);
   if (!invoice) return res.status(404).json({ message: 'Invoice not found.' });
   const items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY line_number').all(invoiceId);
   try {

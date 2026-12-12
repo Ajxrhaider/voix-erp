@@ -7,9 +7,12 @@
  * describes how the client, server and shared modules fit together.
  */
 import PDFDocument from 'pdfkit';
+import { buildInvoiceLetterhead, letterheadSummaryLine, sanitizePdfText } from '../../shared/invoiceLetterhead.js';
 
 const money = (amount) => `NGN ${Number(amount || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const safeText = (value, fallback = '—') => String(value ?? '').trim() || fallback;
+// Receipts share the invoice letterhead, so they share its protection against
+// spreadsheet error tokens, emoji and placeholder dashes in the branding.
+const safeText = (value, fallback = '—') => sanitizePdfText(value, { maxLength: 300 }) || fallback;
 
 export function paymentReceiptNumber(payment) {
   const year = String(payment.entry_date || payment.created_at || new Date().toISOString()).slice(0, 4);
@@ -31,10 +34,16 @@ export function generatePaymentReceiptPdf(payment) {
     const left = document.page.margins.left;
     const width = document.page.width - left - document.page.margins.right;
     const receiptNo = paymentReceiptNumber(payment);
-    const companyName = process.env.COMPANY_NAME || 'Voix Networks';
-    const companyAddress = process.env.COMPANY_ADDRESS || '';
-    const companyEmail = process.env.COMPANY_EMAIL || '';
-    const taxId = process.env.COMPANY_TAX_ID || '';
+    const letterhead = buildInvoiceLetterhead({
+      company_name: process.env.COMPANY_NAME,
+      company_address: process.env.COMPANY_ADDRESS,
+      company_email: process.env.COMPANY_EMAIL,
+      company_tax_id: process.env.COMPANY_TAX_ID
+    });
+    const companyName = letterhead.name;
+    const companyAddress = letterhead.addressLines.slice(0, 2).join(', ');
+    const companyEmail = letterhead.email;
+    const taxId = letterhead.taxId;
 
     document.rect(0, 0, document.page.width, 150).fill('#062c43');
     document.fillColor('#a8f0d1').font('Helvetica-Bold').fontSize(10).text(companyName.toUpperCase(), left, 38, { characterSpacing: 1.5 });
@@ -105,7 +114,7 @@ export function generatePaymentReceiptPdf(payment) {
     const footerY = document.page.height - 104;
     document.moveTo(left, footerY).lineTo(left + width, footerY).strokeColor('#cbd5e1').stroke();
     document.fillColor('#475569').font('Helvetica-Bold').fontSize(9).text(companyName, left, footerY + 13);
-    const footerDetails = [companyAddress, companyEmail, taxId ? `Tax ID: ${taxId}` : ''].filter(Boolean).join('  |  ');
+    const footerDetails = letterheadSummaryLine({ addressLines: letterhead.addressLines.slice(0, 2), email: companyEmail, taxId });
     if (footerDetails) document.font('Helvetica').fontSize(8).text(footerDetails, left, footerY + 27, { width });
     document.font('Helvetica').fontSize(8).text('Computer-generated receipt. Please retain this document for your records.', left, footerY + 48, { width });
     document.end();
