@@ -12,6 +12,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import db, { generateId } from '../db.js';
 import { canViewCustomerPaymentNotifications, syncUpcomingPaymentNotifications } from '../services/paymentReminders.js';
+import { syncSlaNotifications } from '../services/slaNotifications.js';
 import { writeAuditLog } from '../services/auditLog.js';
 import { createLoginRateLimiter, loginRateLimiter } from '../middleware/loginRateLimit.js';
 import { emitSessionRevoked } from '../middleware/socketAuthentication.js';
@@ -350,9 +351,10 @@ router.patch('/staff/:id/role', authenticateToken, requireRoles(['GM', 'HR', 'Ma
 });
 
 router.get('/notifications', authenticateToken, (req, res) => {
-  // Free instances may sleep between scheduled sweeps; refresh due-payment alerts
-  // whenever a signed-in user opens the notification feed.
+  // Free instances may sleep between scheduled sweeps; refresh due-payment and
+  // service-level alerts whenever a signed-in user opens the notification feed.
   syncUpcomingPaymentNotifications(req.io);
+  syncSlaNotifications(req.io);
   const financialNotificationFilter = canViewCustomerPaymentNotifications(req.user.roles)
     ? ''
     : "AND lower(type) NOT IN ('payment', 'payment due')";
@@ -388,8 +390,9 @@ router.get('/notifications/history', authenticateToken, (req, res) => {
 
   try {
     // The history page can be opened directly on a sleeping free-tier instance,
-    // so refresh the same due-payment feed that the header uses before reading it.
+    // so refresh the same due-payment and SLA feeds that the header uses.
     syncUpcomingPaymentNotifications(req.io);
+    syncSlaNotifications(req.io);
     const filters = ['user_id = ?'];
     const values = [req.user.id];
     if (view === 'read') filters.push('is_read = 1');
