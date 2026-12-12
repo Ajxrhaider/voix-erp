@@ -360,4 +360,33 @@ body {
     opacity: 1 !important;
     transform: none !important;
   }
+
+  /* Placeholder text is a hint on screen, not data on paper. Without this a
+     blank requisition line prints "e.g. Drop cable 100 m" as if it were filled
+     in. Browsers expose placeholders through a pseudo-element, so hiding it is
+     the only reliable way to keep it off the sheet. */
+  input::placeholder,
+  textarea::placeholder {
+    color: transparent !important;
+    opacity: 0 !important;
+  }
+
+  /* Native calendar/clock indicators and spinner arrows do not belong on a
+     printed form. */
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator,
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    display: none !important;
+  }
+
+  /* Form fields print as filled-in lines: no focus rings, no rounded boxes. */
+  input,
+  textarea,
+  select {
+    background: transparent !important;
+    resize: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+  }
 }

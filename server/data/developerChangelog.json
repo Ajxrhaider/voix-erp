@@ -1,5 +1,12 @@
 [
   {
+    "id": "form-c-requisition-sheet",
+    "title": "Form C: the cash and material requisition sheet, with the amount in words",
+    "kind": "Feature",
+    "mergedAt": null,
+    "summary": "The field pack had Forms A, B and D; the cash and material requisition that funds the job (Form C) was still filled in by hand. It now prints from Field Forms. The sheet takes the purpose, line items, cash requested, materials, payee, work-order reference and three signature blocks, and does the one thing paper cannot: the amount in words is generated from the figures by a new shared numberToWords module (naira and kobo, correct comma grouping), so the two can never disagree. A misplaced separator such as \"1,2,3\" is caught instead of read as 12,300 and paid. Printing is blocked while any amount is invalid, and the offending field is flagged rather than skipped. The sheet fits a 390px phone before it reaches a printer, and it is a print artefact only, so there is no half-saved requisition to reconcile. Covered by engine and sheet tests plus a browser smoke leg."
+  },
+  {
     "id": "invoice-letterhead-hardening",
     "title": "Invoices can no longer print a spreadsheet error as the company name",
     "kind": "Fix",

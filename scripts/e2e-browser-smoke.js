@@ -994,6 +994,28 @@ async function main() {
 
     await primaryNavigation.getByRole('link', { name: 'Field Forms', exact: true }).click();
     await page.getByRole('heading', { name: 'Field Forms', exact: true }).waitFor();
+
+    // Form C: a printable requisition whose figures and words must agree. The
+    // words are generated, so the test asserts the pair rather than trusting it.
+    await page.getByRole('button', { name: 'Form C · Requisition', exact: true }).click();
+    const formC = page.getByRole('article', { name: 'Cash and material requisition form C' });
+    await formC.getByLabel('Line 1 amount').fill('21,500');
+    await formC.getByLabel('Cash requested').fill('500.50');
+    await page.getByTestId('form-c-total').getByText("NGN 22,000.50").waitFor();
+    await page.getByTestId('form-c-words').getByText('Twenty-Two Thousand Naira, Fifty Kobo Only').waitFor();
+    // The sheet must fit a phone before it is ever sent to a printer.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const formCBounds = await formC.evaluate((node) => node.getBoundingClientRect().toJSON());
+    assert.ok(formCBounds.left >= -1 && formCBounds.right <= 390 + 1,
+      `Form C should fit a 390px viewport: ${JSON.stringify(formCBounds)}`);
+    await page.setViewportSize({ width: 1365, height: 900 });
+    // A typo must not reach the printer: the sheet flags it and refuses to print.
+    await formC.getByLabel('Cash requested').fill('1,2,3');
+    await page.getByRole('button', { name: 'Print Form C', exact: true }).click();
+    await page.getByText('Fix the highlighted amounts before printing.').waitFor();
+    await formC.getByLabel('Cash requested').fill('500.50');
+    await page.getByRole('button', { name: 'Form A · Work plan', exact: true }).click();
+
     await page.getByLabel('Plan title').fill(`Synthetic plan ${workOrderId}`);
     await page.getByLabel('Prepared by').fill('Synthetic Browser Team Lead');
     await page.getByLabel('Line 1 ticket ID').fill(fieldTicketId);
@@ -1431,7 +1453,7 @@ async function main() {
 
     await context.close();
     testPassed = true;
-    console.log('Browser smoke passed: notification history navigation, synthetic CRM, legacy CSV import and location-group assignment, accounting, Customer Service resolution and audited group-outage due-date credits with CRM history verification, NOC-to-Fiber operations, field forms A/B/D (work plan, printable work-order sheet, daily return), Sales-to-provisioning activation, and HR staff/role management.');
+    console.log('Browser smoke passed: notification history navigation, synthetic CRM, legacy CSV import and location-group assignment, accounting, Customer Service resolution and audited group-outage due-date credits with CRM history verification, NOC-to-Fiber operations, field forms A/B/C/D (work plan, printable work-order sheet, printable requisition, daily return), Sales-to-provisioning activation, and HR staff/role management.');
   } catch (error) {
     console.error(error);
     if (apiProcess) console.error(`\n${apiProcess.label} logs:\n${apiProcess.logs}`);

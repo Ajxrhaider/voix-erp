@@ -39,12 +39,16 @@ import {
   validateDailyActivity,
   validateWorkPlan
 } from '../../../shared/fieldOps.js';
+import RequisitionFormC from '../components/FieldOps/RequisitionFormC.jsx';
 
 /** Tab identifiers, in the order the forms are used during a working day. */
 const TABS = [
   { id: 'work-plan', label: 'Form A · Work plan' },
   { id: 'work-orders', label: 'Form B · Work order' },
-  { id: 'daily', label: 'Form D · Daily activities' }
+  { id: 'daily', label: 'Form D · Daily activities' },
+  // Form C is a printable sheet, not a stored record: the field teams fill it in
+  // and hand it to finance, so it lives beside the other forms for convenience.
+  { id: 'requisition', label: 'Form C · Requisition' }
 ];
 
 /** One blank Form A line. */
@@ -198,9 +202,10 @@ export default function FieldOperations() {
     return () => document.removeEventListener('keydown', closeOnEscape);
   }, [isActivityModalOpen]);
 
-  // The Form B tab renders instantly from context, so it never holds the spinner.
+  // Form B renders instantly from context and Form C is a blank printable sheet,
+  // so neither ever holds the spinner.
   useEffect(() => {
-    if (activeTab === 'work-orders') setIsLoading(false);
+    if (activeTab === 'work-orders' || activeTab === 'requisition') setIsLoading(false);
   }, [activeTab]);
 
   const monthLabel = new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-NG', {
@@ -404,7 +409,7 @@ export default function FieldOperations() {
 
   // --------------------------------------------------------------- render ---
 
-  const csvExport = activeTab === 'work-plan'
+  const csvExport = activeTab === 'requisition' ? null : activeTab === 'work-plan'
     ? {
       filename: `field-work-plan-${month}`,
       label: 'Export plans',
@@ -447,7 +452,7 @@ export default function FieldOperations() {
   return (
     <ModuleLayout
       title="Field Forms"
-      subtitle="The morning work plan (Form A), the printable work-order sheet (Form B) and the end-of-day activity return (Form D)"
+      subtitle="The morning work plan (Form A), the printable work-order sheet (Form B), the cash and material requisition (Form C) and the end-of-day activity return (Form D)"
       icon={<Truck className="w-6 h-6" />}
       tabs={TABS}
       activeTab={activeTab}
@@ -462,7 +467,7 @@ export default function FieldOperations() {
           <Plus aria-hidden="true" className="h-4 w-4" /> New daily return
         </button>
       )}
-      filterBar={activeTab === 'work-orders' ? null : (
+      filterBar={activeTab === 'work-orders' || activeTab === 'requisition' ? null : (
         <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-end">
           <Field label="Month" className="w-full sm:w-44">
             <input
@@ -920,6 +925,8 @@ export default function FieldOperations() {
       )}
 
       {/* ------------------------------------------------------- Form D ---- */}
+      {activeTab === 'requisition' && <RequisitionFormC requester={user?.fullname || user?.username || ''} />}
+
       {activeTab === 'daily' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

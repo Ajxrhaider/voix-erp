@@ -59,9 +59,9 @@ const PAGE_GUIDES = {
     tools: ['/noc', '/fiber', '/deployments']
   },
   '/field-ops': {
-    area: 'Network operations · Field forms A / B / D',
-    purpose: 'Run the day from the three field sheets: the morning work plan (Form A), the work-order sheet the team carries (Form B), and the end-of-day activity return (Form D).',
-    focus: 'Plan the tickets first, print the work-order sheet for the team, then file the daily return so NOC and Customer Service can confirm closure.',
+    area: 'Network operations · Field forms A / B / C / D',
+    purpose: 'Run the day from the four field sheets: the morning work plan (Form A), the work-order sheet the team carries (Form B), the cash and material requisition that funds the job (Form C), and the end-of-day activity return (Form D).',
+    focus: 'Plan the tickets first, print the work-order sheet and the requisition for the team, then file the daily return so NOC and Customer Service can confirm closure.',
     tools: ['/work-orders', '/fiber', '/fiber-kpi', '/inventory']
   },
   '/inventory': {
