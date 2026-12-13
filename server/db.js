@@ -599,6 +599,10 @@ const migrateSpreadsheetColumns = () => {
   // invoice_payments rows remain the source of truth and a reconciliation test
   // asserts the two agree.
   addColumn('invoices', 'amount_paid_kobo', 'INTEGER NOT NULL DEFAULT 0');
+// Ties an invoice payment to the CRM ledger row that recorded the same money.
+// Added after the table shipped, so existing databases need the ALTER; new ones
+// get it here too, which keeps one code path instead of two.
+addColumn('invoice_payments', 'ledger_entry_id', 'INTEGER');
 
   // Spreadsheet-era ticket fields, plus a stable import reference and customer link.
   addColumn('tickets', 'external_ref', 'TEXT');
