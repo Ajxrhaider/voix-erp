@@ -1,0 +1,15 @@
+{
+  "id": "lockfile-drift-recovery",
+  "title": "Explain and contain package-lock.json pull conflicts",
+  "kind": "Fix",
+  "mergedAt": null,
+  "summary": "package-lock.json is generated, and npm rewrites parts of it depending on what it finds in node_modules and which npm version is running — for example whether a bundled optional fallback is described as \"dev\": true or \"extraneous\": true. So an ordinary local install drifts from the committed lock, and git then refuses to merge over it: \"Your local changes would be overwritten by merge\". The README now gives the reset recipe (`git checkout -- package-lock.json`, pull, `npm ci` — which never rewrites the lock), explains why the drift happens, and warns against committing lock churn. A new `npm run check:lockfile` runs in CI and fails only when the committed lock disagrees with package.json, so the repository cannot silently ship a lock that blocks everyone else.",
+  "details": [
+    "README: reset recipe and why npm rewrites the lock",
+    "scripts/checkLockfile.js compares the committed lock with package.json",
+    "runs in CI so a drifted lock never reaches main",
+    "npm run deps:reset performs the reset and a non-rewriting npm ci",
+    "checkDocumentedScripts no longer reports dependency test files as missing"
+  ],
+  "sequence": 139
+}

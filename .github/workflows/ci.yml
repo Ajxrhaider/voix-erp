@@ -46,6 +46,9 @@ jobs:
       - name: Documented commands exist
         run: npm run check:scripts
 
+      - name: Committed lockfile matches package.json
+        run: npm run check:lockfile
+
       - name: Server and utility tests
         run: node --test
 

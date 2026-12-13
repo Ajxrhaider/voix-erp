@@ -64,6 +64,11 @@ for (const relativePath of DOCUMENTED_FILES) {
  * `&&`-chained second half of a command. Only literal `.js`/`.mjs`/`.cjs`
  * paths are checked; everything else (binaries, package entry points) is
  * resolved by npm at run time.
+ *
+ * Paths inside `node_modules` are skipped: a dependency's own test file only
+ * exists after an install, so checking it reports a missing script on a clean
+ * checkout — a false alarm that would train people to ignore this check. A
+ * workspace path that really is missing (a renamed script) is still caught.
  */
 function missingTargets(scriptBody) {
   const missing = [];
@@ -72,6 +77,7 @@ function missingTargets(scriptBody) {
     for (const match of segment.matchAll(/\bnode\s+(?:--[\w-]+\s+)*([\w./-]+\.(?:js|mjs|cjs))/g)) {
       const target = match[1];
       if (target.startsWith('-')) continue;
+      if (target.startsWith('node_modules/')) continue;
       if (!existsSync(path.join(repositoryRoot, target))) missing.push(target);
     }
   }
