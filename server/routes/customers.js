@@ -27,6 +27,12 @@ import { decryptNin, encryptNin, isNinEncryptionConfigured, maskNin, normalizeNi
 import { getNimcEnvsStatus, verifyNinWithNimc } from '../services/nimcEnvs.js';
 import { writeAuditLog } from '../services/auditLog.js';
 import {
+  applyPaymentToInvoice,
+  findCustomerInvoice,
+  InvoiceApplicationError,
+  listOpenInvoices
+} from '../services/invoiceApplication.js';
+import {
   CUSTOMER_GROUP_TYPES,
   getCustomerGroupPath,
   isValidGroupParent,
@@ -327,6 +333,20 @@ router.patch('/:id/group', authenticateToken, requireRoles(['Customer Service', 
 });
 
 // Due and overdue accounts for a dashboard reminder list.
+/**
+ * The invoices this customer could still settle.
+ *
+ * The payment form needs a list, not a memorised number: a clerk taking a bank
+ * transfer should pick "INV-2026-000123, NGN 32,250.00 outstanding, due 12 Jan"
+ * from a menu. Returns an empty list rather than a 404 when there is nothing
+ * open, because "nothing to pay" is a normal state, not an error.
+ */
+router.get('/:id/open-invoices', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PROFILES), (req, res) => {
+  const customer = db.prepare('SELECT id FROM customers WHERE id = ?').get(req.params.id);
+  if (!customer) return res.status(404).json({ message: 'Customer not found.' });
+  res.json({ invoices: listOpenInvoices(customer.id) });
+});
+
 router.get('/payment-due', authenticateToken, requireRoles(CAN_VIEW_CUSTOMER_PROFILES), (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   const requestedDays = Number.parseInt(req.query.days, 10);
@@ -1012,6 +1032,17 @@ function recordSubscriptionPayment(req, res) {
     return res.status(409).json({ message: 'That payment reference has already been recorded.' });
   }
 
+  // An optional invoice link. Resolved before the transaction because a bad or
+  // foreign invoice number must refuse the payment outright — recording the
+  // ledger row and then failing would leave money that settles nothing.
+  let linkedInvoice = null;
+  try {
+    linkedInvoice = findCustomerInvoice(customer.id, req.body.invoice_id ?? req.body.invoice_number ?? req.body.invoice);
+  } catch (error) {
+    if (error instanceof InvoiceApplicationError) return res.status(error.status).json({ message: error.message });
+    throw error;
+  }
+
   try {
     const insertPayment = db.transaction(() => {
       const result = db.prepare(`
@@ -1058,10 +1089,40 @@ function recordSubscriptionPayment(req, res) {
         UPDATE notifications SET is_read = 1
         WHERE reference_id = ? AND type = 'Payment Due' AND is_read = 0
       `).run(customer.id);
-      return { paymentId: result.lastInsertRowid, updatedCustomer: db.prepare('SELECT * FROM customers WHERE id = ?').get(customer.id) };
+
+      // Settle the named invoice in the same transaction as the ledger row. If
+      // the invoice refuses the amount (already paid, over-paid, void) the whole
+      // payment rolls back: a ledger row that settles no invoice is exactly the
+      // "paid in CRM, overdue on the statement" state this closes.
+      const settlement = linkedInvoice
+        ? applyPaymentToInvoice({
+          invoice: linkedInvoice,
+          amountKobo: grossKobo,
+          paidOn: entryDate,
+          method: req.body.payment_mode || req.body.method || 'Bank Transfer',
+          reference: invoiceNumber,
+          paymentId: `IPAY-${randomUUID()}`,
+          actorUserId: req.user.id,
+          actorLabel: req.user.fullname || req.user.username || 'Staff',
+          ledgerEntryId: Number(result.lastInsertRowid)
+        })
+        : null;
+
+      return {
+        paymentId: result.lastInsertRowid,
+        settlement,
+        updatedCustomer: db.prepare('SELECT * FROM customers WHERE id = ?').get(customer.id)
+      };
     });
 
-    const { paymentId, updatedCustomer } = insertPayment();
+    let insertResult;
+    try {
+      insertResult = insertPayment();
+    } catch (error) {
+      if (error instanceof InvoiceApplicationError) return res.status(error.status).json({ message: error.message });
+      throw error;
+    }
+    const { paymentId, updatedCustomer, settlement } = insertResult;
     // Payment is committed already. Side-effect failures must not be reported
     // as a failed payment, which could prompt a duplicate retry.
     const warnings = [];
@@ -1073,6 +1134,7 @@ function recordSubscriptionPayment(req, res) {
       try { action(); } catch (error) { logServerError(event, error, req); warnings.push(message); }
     }
     return res.status(201).json({
+      ...(settlement ? { invoice: { id: linkedInvoice.id, number: settlement.invoiceNumber, status: settlement.status, outstanding_kobo: settlement.outstandingKobo } } : {}),
       message: 'Payment saved to the customer profile and accounting ledger.',
       payment_id: paymentId,
       next_due_date: nextDueDate,

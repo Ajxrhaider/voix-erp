@@ -29,7 +29,10 @@ const blankCustomer = () => ({
 const initialPayment = (user) => ({
   customer_id: '', customer_name: '', expected_customer_name: '', expected_voix_no: null, date: todayIso(), amount: '', method: 'Bank Transfer',
   reference: '', durationMonths: 1, customMonths: '', isVatExempt: false,
-  vatCalculationType: 'INCLUSIVE', receivedBy: user?.fullname || 'Customer Service'
+  vatCalculationType: 'INCLUSIVE', receivedBy: user?.fullname || 'Customer Service',
+  // Empty means "do not settle an invoice" — the server never allocates on its
+  // own, because a guessed allocation is indistinguishable from an error.
+  invoiceId: ''
 });
 
 function parseDate(value) {
@@ -126,6 +129,10 @@ export default function Customers() {
   // Generated staff passwords are shown once, so the report offers a copy action
   // rather than expecting an operator to retype twelve random characters.
   const [copiedCredentials, setCopiedCredentials] = useState('');
+  // Invoices this customer could still settle, loaded when the payment form opens
+  // for a known customer. The clerk picks one instead of memorising a number.
+  const [openInvoices, setOpenInvoices] = useState([]);
+  const [invoicesLoading, setInvoicesLoading] = useState(false);
 
   /**
    * Copy generated staff credentials to the clipboard as `username,password,roles`
@@ -568,7 +575,32 @@ export default function Customers() {
     setFormError('');
     setPaymentOutcomeUnknown(false);
     setIsPaymentModalOpen(true);
+    loadOpenInvoices(customer?.id || '');
   };
+
+  /**
+   * Load the customer's open invoices for the payment form.
+   *
+   * Failure is deliberately silent: an invoice list is a convenience, and a
+   * clerk must still be able to record money received if the lookup fails. The
+   * selector simply renders disabled with an explanation.
+   */
+  const loadOpenInvoices = useCallback(async (customerId) => {
+    if (!customerId) { setOpenInvoices([]); return; }
+    setInvoicesLoading(true);
+    try {
+      // `authFetch` resolves to a raw Response here (it is destructured in some
+      // screens, but not this one). Reading `.body` off it yields a ReadableStream,
+      // which silently produced an empty list.
+      const response = await authFetch(`/api/crm/customers/${encodeURIComponent(customerId)}/open-invoices`);
+      const body = response?.ok ? await response.json() : null;
+      setOpenInvoices(Array.isArray(body?.invoices) ? body.invoices : []);
+    } catch {
+      setOpenInvoices([]);
+    } finally {
+      setInvoicesLoading(false);
+    }
+  }, [authFetch]);
 
   const handleRecordPayment = async (event) => {
     event.preventDefault();
@@ -607,6 +639,9 @@ export default function Customers() {
           expected_customer_name: paymentData.expected_customer_name,
           expected_voix_no: paymentData.expected_voix_no,
           inv_no: paymentData.reference || undefined,
+          // Optional. When set the server settles that invoice in the same
+          // transaction, so receivables and the CRM balance cannot disagree.
+          invoice_id: paymentData.invoiceId || undefined,
           category: 'Monthly Bandwidth Subscription',
           description: `Subscription renewal (${durationMonths || 'one-off'} month${durationMonths === 1 ? '' : 's'})`,
           gross_amount: calculatedTax.gross,
@@ -633,6 +668,7 @@ export default function Customers() {
       if (!body || !Number.isSafeInteger(body.payment_id)) throw new Error('Invalid payment response');
       setIsPaymentModalOpen(false);
       setPaymentData(initialPayment(user));
+      setOpenInvoices([]);
       const warnings = Array.isArray(body.warnings) ? body.warnings.filter((warning) => typeof warning === 'string') : [];
       try {
         await refreshSystemData();
@@ -651,7 +687,23 @@ export default function Customers() {
   };
 
   const updateCustomerField = (field, value) => setCustomerForm((current) => ({ ...current, [field]: value }));
-  const updatePaymentField = (field, value) => setPaymentData((current) => ({ ...current, [field]: value }));
+  /**
+   * Update one payment field.
+   *
+   * Changing the customer must reload the invoice list: the header button opens
+   * the form with nobody selected, so the list is fetched when the customer is
+   * actually chosen, not when the dialog opens. Without this the selector stays
+   * on "Do not settle a specific invoice" for every customer — the form looked
+   * complete and silently could not settle anything.
+   */
+  const updatePaymentField = (field, value) => {
+    setPaymentData((current) => ({ ...current, [field]: value }));
+    if (field === 'customer_id') {
+      // A different customer cannot inherit the previous selection or its list.
+      setPaymentData((current) => ({ ...current, invoiceId: '' }));
+      loadOpenInvoices(value);
+    }
+  };
 
   return (
     <ModuleLayout
@@ -1041,7 +1093,19 @@ export default function Customers() {
                     onChange={(event) => {
                       const selectedName = event.target.value;
                       const customer = resolveCustomerSelection(customers, selectedName);
-                      setPaymentData((current) => ({ ...current, customer_name: selectedName, customer_id: customer?.id || '', expected_customer_name: customer?.name || '', expected_voix_no: customer?.voix_no ?? null }));
+                      setPaymentData((current) => ({
+                        ...current,
+                        customer_name: selectedName,
+                        customer_id: customer?.id || '',
+                        expected_customer_name: customer?.name || '',
+                        expected_voix_no: customer?.voix_no ?? null,
+                        // A different customer cannot inherit the previous invoice.
+                        invoiceId: ''
+                      }));
+                      // This control writes state directly (it is a datalist-backed
+                      // text input), so the invoice reload has to happen here as
+                      // well as in updatePaymentField.
+                      loadOpenInvoices(customer?.id || '');
                     }}
                     className={inputClass}
                   />
@@ -1107,6 +1171,31 @@ export default function Customers() {
                     <p>Net: {formatMoney(calculatedTax.net)}</p>
                   </div>
                 </div>
+
+                <Field label="Settle an invoice (optional)" className="sm:col-span-2">
+                  <select
+                    value={paymentData.invoiceId}
+                    onChange={(event) => updatePaymentField('invoiceId', event.target.value)}
+                    className={inputClass}
+                    aria-describedby="invoice-link-help"
+                  >
+                    <option value="">
+                      {invoicesLoading ? 'Loading invoices…' : 'Do not settle a specific invoice'}
+                    </option>
+                    {openInvoices.map((invoice) => (
+                      <option key={invoice.id} value={invoice.id}>
+                        {invoice.invoice_number} · {formatMoney(invoice.outstanding_kobo / 100)} outstanding · due {new Date(`${invoice.due_date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}
+                      </option>
+                    ))}
+                  </select>
+                  <p id="invoice-link-help" className="mt-1 text-xs text-slate-600">
+                    {invoicesLoading
+                      ? 'Checking this customer’s open invoices…'
+                      : openInvoices.length
+                        ? 'Choosing an invoice settles it in Accounting and moves the customer balance in one step. The amount must not exceed what it owes.'
+                        : 'This customer has no open invoices. The payment still updates the customer balance and the ledger.'}
+                  </p>
+                </Field>
 
                 <Field label="Received by" className="sm:col-span-2">
                   <input type="text" required value={paymentData.receivedBy} onChange={(event) => updatePaymentField('receivedBy', event.target.value)} className={inputClass} />

@@ -35,7 +35,17 @@ git pull
 npm ci
 ```
 
-`npm ci` installs exactly what the lock specifies and **never rewrites it**, which is why it is the right command after a reset: it cannot put you back in the same position. `npm run deps:reset` runs the first two steps for you.
+`npm ci` installs exactly what the lock specifies and **never rewrites it**, which is why it is the right command after a reset: it cannot put you back in the same position.
+
+**But be aware of what `npm ci` does first: it deletes `node_modules` before downloading anything.** If the network drops mid-install (a home connection on a bad day, a flaky proxy) you are left with no dependencies at all, and the error is only `ETIMEDOUT` — the damage is not mentioned. Nothing is lost, but the app will not start until an install succeeds.
+
+So when the connection is not reliable, install with the command that keeps the existing tree and repairs it in place:
+
+```bash
+npm install --prefer-offline
+```
+
+That writes no drift that matters for you (see above), and it does not delete `node_modules` on failure. `npm run deps:reset` runs the reset and then this command rather than `npm ci`, for exactly that reason.
 
 If you have just committed a lockfile change by accident, undo it with `git checkout HEAD~1 -- package-lock.json` and commit that, rather than trying to merge the drift.
 

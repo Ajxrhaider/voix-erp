@@ -46,6 +46,42 @@ The rules, all of them deliberate:
 
 `importStaff` runs after every other import kind, and `importLegacyFiles` is now `async` — it awaits the staff pass because bcrypt is asynchronous. Any new caller must `await` it.
 
+## Invoice-linked CRM payments
+
+Recording a payment from the CRM and recording one from Accounting used to be
+two independent writes. A clerk taking a bank transfer had to do both, and
+whichever half they missed produced a lie: paid in CRM and still 90+ days
+overdue on the aged report, or settled in Accounting while the dashboard chased
+the customer.
+
+The CRM payment form now offers **Settle an invoice (optional)** and the server
+settles it in the same transaction as the ledger row
+(`server/services/invoiceApplication.js`).
+
+Rules, all deliberate:
+
+- **No automatic allocation.** With no invoice selected nothing is applied.
+  Spreading a payment across the oldest invoices would decide something on the
+  customer's behalf that only a clerk should decide.
+- **Overpayment is refused, not clipped.** Paying more than the invoice owes
+  usually means the wrong invoice was picked; refusing lets the clerk correct it,
+  clipping loses the difference silently.
+- **The invoice must belong to the customer**, or a pasted number moves another
+  account's balance.
+- **The whole payment rolls back** if the invoice refuses it, so there is never a
+  ledger row that settles nothing.
+- **Status is computed** by `invoiceSettlementStatus`, never assigned.
+- `invoice_payments.ledger_entry_id` ties the two records, added by
+  `addColumn` so existing databases migrate in place.
+
+`GET /api/crm/customers/:id/open-invoices` feeds the selector. It returns an empty
+list rather than a 404 when nothing is open, because "nothing to pay" is normal.
+
+`authFetch` in this client resolves to a raw `Response`; screens that destructure
+`{ response, body }` are using a different wrapper. Reading `.body` off a
+`Response` yields a stream, which silently produced an empty invoice list — worth
+checking when adding a new fetch in this file.
+
 ## Local setup
 
 `node_modules` is gitignored, so pulling a commit that bumps Vite or Tailwind leaves an older tree on disk. The symptom is misleading — the dev server reports the *old* version and then fails on a package the new commit added (`Cannot find package '@tailwindcss/postcss' imported from client/postcss.config.js`), which reads like a project bug rather than a missing install.

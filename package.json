@@ -14,7 +14,7 @@
     "check:lockfile": "node scripts/checkLockfile.js",
     "check:scripts": "node scripts/checkDocumentedScripts.js",
     "client": "node scripts/checkDependencies.js && cd client && vite --host 0.0.0.0",
-    "deps:reset": "git checkout -- package-lock.json && npm ci",
+    "deps:reset": "git checkout -- package-lock.json && npm install --prefer-offline",
     "dev": "node scripts/checkDependencies.js && concurrently -k -p \"[{name}]\" -c \"orange.bold,blue.bold\" \"npm run server\" \"npm run client\"",
     "preview": "vite preview --host 0.0.0.0",
     "server": "nodemon --watch server --ext js,json --exec node server/server.js",
