@@ -146,8 +146,29 @@ function detectKind(headers) {
   const hasAny = (...candidates) => candidates.some((candidate) => keys.has(candidate));
   // Staff rosters must never be mistaken for customer profiles. Importing staff
   // requires a separate HR-only workflow with explicit account provisioning.
-  const hasStaffIdentifier = hasAny('employee id', 'employee number', 'employee no', 'staff id', 'staff number', 'staff no');
-  const hasStaffName = hasAny('employee name', 'staff name', 'full name', 'fullname', 'name');
+  // Personnel/payroll synonyms matter: a roster exported from a payroll system
+  // says "Personnel No" and "Payroll ID", not "Employee ID".
+  const hasStaffIdentifier = hasAny(
+    'employee id', 'employee number', 'employee no', 'staff id', 'staff number', 'staff no',
+    'personnel no', 'personnel id', 'personnel number', 'payroll id', 'payroll no', 'employee code', 'staff code'
+  );
+  // Real HR exports split the name constantly. Only looking for a single
+  // "Full Name" column sent every "Surname / First Name" export to
+  // "Not recognized", which is the reported failure.
+  const hasSplitName = hasAny('surname', 'last name', 'first name', 'given name', 'middle name', 'other names')
+    || (keys.has('last') && keys.has('first'));
+  const hasStaffName = hasAny(
+    'employee name', 'staff name', 'full name', 'fullname', 'name',
+    'personnel name', 'worker name'
+  ) || hasSplitName;
+  // Columns that only appear on a staff sheet. A customer column cannot veto a
+  // file that carries one of these: it is a technician list with the accounts
+  // each person covers, and importing it as subscribers is the expensive error.
+  const hasStaffOnlyColumn = hasAny(
+    'department', 'designation', 'job title', 'position', 'grade', 'section',
+    'personnel no', 'personnel name', 'personnel id', 'payroll id', 'payroll no',
+    'employee id', 'staff id'
+  );
   // A roster marker is a staff-only column. A roster export commonly *also*
   // carries customer columns (the accounts each technician is assigned), so the
   // old rule — "refuse only when no customer column is present" — let a staff
@@ -156,7 +177,8 @@ function detectKind(headers) {
   // so an explicit staff column wins over customer columns.
   const hasRosterMarker = hasAny(
     'employee id', 'employee number', 'employee no', 'staff id', 'staff number', 'staff no',
-    'employee name', 'staff name', 'department', 'designation', 'job title'
+    'employee name', 'staff name', 'department', 'designation', 'job title',
+    'personnel no', 'payroll id'
   );
   const hasExplicitCustomer = hasAny('customer id', 'customer name', 'client name', 'voix number', 'voix no', 'subscriber id');
   // Rosters used to be refused here with "not supported". They are imported
@@ -165,6 +187,12 @@ function detectKind(headers) {
   // subscribers is the expensive mistake — but the outcome is now an account.
   if (hasStaffIdentifier && hasStaffName) return 'staff';
   if (hasRosterMarker && hasStaffName && !hasExplicitCustomer) return 'staff';
+  // Split names plus a staff identifier win even alongside customer columns: that
+  // shape is a technician list with the accounts they cover, not a client list.
+  if (hasSplitName && hasStaffIdentifier) return 'staff';
+  // A roster marker plus a staff-only column also wins over a customer column.
+  // This is the reported shape: Full Name / Department / Role / Customer Name.
+  if (hasStaffName && hasStaffOnlyColumn) return 'staff';
   const hasCustomerName = hasAny('customer name', 'customer', 'enterprise name', 'client name', 'customer enterprise', 'name');
   const hasNamedCustomerField = hasAny('customer name', 'enterprise name', 'client name', 'customer enterprise');
   const hasProfileDetails = hasAny(
@@ -303,7 +331,10 @@ function buildSheetRows(matrix, source, sheetName) {
     if (detected.kind === 'daybook'
       && !value(row, 'date', 'particulars', 'description', 'total amount', 'amount')) continue;
     if (detected.kind === 'staff'
-      && !value(row, 'full name', 'fullname', 'name', 'employee name', 'staff name')) continue;
+      && !value(row, 'full name', 'fullname', 'name', 'employee name', 'staff name', 'personnel name', 'worker name')
+      && !value(row, 'surname', 'last name', 'last', 'family name')
+      && !value(row, 'first name', 'given name', 'first', 'forename')
+      && !value(row, 'other names', 'middle name')) continue;
 
     if (detected.kind === 'customers') row.__estateName = sectionName;
     sheet.rows.push(row);

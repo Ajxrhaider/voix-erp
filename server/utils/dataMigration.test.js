@@ -206,6 +206,51 @@ test('a staff roster that also carries customer columns imports the staff, not t
   assert.equal(db.prepare("SELECT count(*) AS n FROM customers WHERE name = 'Synthetic Technician'").get().n, 0);
 });
 
+test('roster shapes that real HR exports produce all import', async () => {
+  // The reported failure was a roster that produced "Not recognized". Each shape
+  // below is a real export convention; every one must create accounts, and none
+  // may be mistaken for customers.
+  const shapes = [
+    // Split names — the most common HR layout, and the one that failed first.
+    ['split names', ['Surname', 'First Name', 'Department', 'Role'], ['Obi', 'Ada Obi Split', 'Fiber Operations', 'Fiber']],
+    // Split names from a system that says Last/First.
+    ['last/first', ['Employee ID', 'First Name', 'Last Name', 'Department'], ['EMP-ROSTR-1', 'Ada Last First', 'Obi', 'Fiber']],
+    // Payroll vocabulary: no "employee", no "department".
+    ['personnel', ['Personnel No', 'Personnel Name', 'Grade', 'Section'], ['P-1', 'Ken Bello', 'Officer', 'Finance']],
+    // The shape that started this: full name, role, and the accounts covered.
+    ['with accounts', ['Full Name', 'Department', 'Role', 'Customer Name'], ['Jane Doe Accounts', 'Fiber Operations', 'Fiber', 'Synthetic Account Owner Ltd']],
+    // A payroll export that names people with one column.
+    ['payroll', ['Payroll ID', 'Name', 'Designation', 'Status'], ['PR-1', 'Musa Ali', 'Technician', 'Active']]
+  ];
+
+  for (const [label, headers, values] of shapes) {
+    const file = csvFile(`roster-${label.replace(/[^a-z]+/g, '-')}.csv`, [headers, values]);
+    assert.equal(readMigrationFile(file)[0].kind, 'staff', `${label} must be classified as a staff roster`);
+    const result = await importLegacyFiles([file]);
+    const staff = result.summaries.find((summary) => summary.type === 'Staff accounts');
+    assert.equal(staff?.staffCreated, 1, `${label} must create exactly one account`);
+    // Whatever the name convention, a person is not a subscriber.
+    assert.equal(
+      db.prepare('SELECT count(*) AS n FROM customers WHERE name LIKE ?').get(`%${values[1]}%`).n,
+      0,
+      `${label} must not create a customer from a staff name`
+    );
+  }
+});
+
+test('an employee sheet that also lists customer accounts still imports staff, not subscribers', async () => {
+  const file = csvFile('technician-accounts.csv', [
+    ['Employee ID', 'Full Name', 'Department', 'Customer Name', 'Voix Number'],
+    ['EMP-SYNTH-ROSTR', 'Synthetic Roster Technician', 'Fiber Operations', 'Synthetic Roster Account Ltd', 'VN-ROSTR-1']
+  ]);
+  assert.equal(readMigrationFile(file)[0].kind, 'staff');
+  const result = await importLegacyFiles([file]);
+  assert.equal(result.summaries.find((s) => s.type === 'Staff accounts')?.staffCreated, 1);
+  // The whole reason the staff guard outranks the customer one.
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customers WHERE name = 'Synthetic Roster Account Ltd'").get().n, 0);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customers WHERE name = 'Synthetic Roster Technician'").get().n, 0);
+});
+
 test('a sales pipeline export is recognized, imported once, and updated on re-import', async () => {
   const file = csvFile('sales-pipeline.csv', [
     ['Demo Lead ID (reference only)', 'Customer / Company Name', 'Customer Type', 'Contact Email', 'Contact Phone', 'Location', 'Survey Details', 'Proposed Plan', 'Expected Value NGN', 'Stage', 'Notes'],

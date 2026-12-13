@@ -24,7 +24,7 @@ Run it before merging any change that touches layout, table columns, tab strips 
 
 `server/utils/dataMigration.js` decides what an uploaded spreadsheet is by looking at its headers (`detectKind`). Two rules matter and are easy to get wrong:
 
-- **A staff roster always wins.** The guard used to fire only when the file had *no* customer column, so a roster listing each technician's assigned accounts fell through to the customer importer and created fake subscribers from staff rows. Importing staff as customers is the expensive mistake, so any explicit staff column (`employee id`, `staff id`, `department`, …) now wins over customer columns and the file is imported as `staff` — as accounts, not subscribers. See "Staff roster import" below.
+- **A staff roster always wins**, and "a roster" is broader than one header shape. Detection accepts `Personnel No`/`Payroll ID` as an identifier, and split names (`Surname` + `First Name`, `Last Name` + `First`, `Other Names`) as a name. A roster that also carries a `Customer Name` column — a technician list with the accounts each person covers — is imported as staff, because importing staff as subscribers is the expensive mistake. The earlier rule only looked for a single `Full Name` column and only vetoed on missing customer columns, which sent every split-name export to "Not recognized". See the notes on the old guard below. The guard used to fire only when the file had *no* customer column, so a roster listing each technician's assigned accounts fell through to the customer importer and created fake subscribers from staff rows. Importing staff as customers is the expensive mistake, so any explicit staff column (`employee id`, `staff id`, `department`, …) now wins over customer columns and the file is imported as `staff` — as accounts, not subscribers. See "Staff roster import" below.
 - **`stage` means sales.** Sales pipeline exports used to match nothing and were reported as "Not recognized". They are now recognised (`kind: 'sales'`) and imported into `sales_pipeline`, matched on the normalised company name so re-importing an export updates leads instead of duplicating them. An unknown stage falls back to `Lead` rather than violating the column's CHECK constraint and aborting the file. A lead never creates a deployment — that stays a deliberate act in the Sales screen.
 
 `importOrder` runs `sales` first, because a lead is the earliest record of a prospective customer.
@@ -81,6 +81,31 @@ list rather than a 404 when nothing is open, because "nothing to pay" is normal.
 `{ response, body }` are using a different wrapper. Reading `.body` off a
 `Response` yields a stream, which silently produced an empty invoice list — worth
 checking when adding a new fetch in this file.
+
+## Recognising a roster
+
+`detectKind` decides whether a sheet is staff. Three rules, in order:
+
+1. a staff identifier **and** a name (single column or split) → staff;
+2. a roster marker, a name, and no explicit customer column → staff;
+3. split names **and** a staff identifier → staff, even with customer columns;
+4. a name **and** a staff-only column (department, grade, section, designation,
+   personnel/payroll) → staff, even with customer columns.
+
+Rule 4 is the shape that was reported broken: `Full Name / Department / Role /
+Customer Name`. Importing that as customers would create a subscriber for every
+employee.
+
+`buildStaffCandidates` then assembles the name from `First + Middle + Surname`
+when there is no single name column, because refusing those rows with "missing a
+full name" refuses an entire payroll export. A sheet that has *both* a full-name
+column and parts keeps the declared full name.
+
+When adding a new import kind, add its aliases in the **normalised** form
+(`normalizeHeader`: lowercase, punctuation and `/` collapsed to spaces) to all
+four places: `detectKind`, the row filter in `buildSheetRows`, the extraction in
+the matching `import*` function, and the footer text in
+`client/src/pages/Customers.jsx`.
 
 ## Local setup
 
