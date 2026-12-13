@@ -18,6 +18,29 @@ npm run dev
 npm run check:deps            # optional: verify the installed toolchain
 ```
 
+### `package-lock.json` blocks your pull
+
+```
+error: Your local changes to the following files would be overwritten by merge:
+        package-lock.json
+```
+
+`package-lock.json` is generated. npm rewrites parts of it depending on what it finds in `node_modules` and which npm version you run — for example whether a bundled optional fallback is described as `"dev": true` or `"extraneous": true`. So your copy drifts from the committed one after an ordinary `npm install`, and git then refuses to merge over it.
+
+The file is not worth keeping local changes to. Reset it and pull:
+
+```bash
+git checkout -- package-lock.json
+git pull
+npm ci
+```
+
+`npm ci` installs exactly what the lock specifies and **never rewrites it**, which is why it is the right command after a reset: it cannot put you back in the same position. `npm run deps:reset` runs the first two steps for you.
+
+If you have just committed a lockfile change by accident, undo it with `git checkout HEAD~1 -- package-lock.json` and commit that, rather than trying to merge the drift.
+
+**Do not commit a pulled `package-lock.json` unless you changed a dependency on purpose.** CI resolves the dependency tree from `package.json` alone, and `npm run check:lockfile` fails only when the *committed* lock disagrees with `package.json` — it will not punish you for local churn in your own working tree. Different npm versions render the same graph differently, so a "harmless" lock commit from one machine conflicts on every other machine.
+
 ### Stale checkout: `npm error Missing script: "..."`
 
 If npm reports that a script from this README does not exist, your working copy predates the commit that added it — the repository is fine, the checkout is behind. Pull first, then reinstall if the versions changed:
