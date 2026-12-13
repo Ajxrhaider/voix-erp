@@ -1,0 +1,16 @@
+{
+  "id": "roster-detection-split-names",
+  "title": "Detect split-name and payroll rosters as staff",
+  "kind": "Fix",
+  "mergedAt": null,
+  "sequence": 141,
+  "summary": "The roster importer only recognised a single 'Full Name' column, so any HR export that splits names — Surname + First Name, Last Name + First, or Employee ID + First + Last — fell through to 'Not recognized', which is the reported failure. Split names are now a name for detection, joined back together for the account, and 'Personnel No', 'Payroll ID' and 'Personnel Name' count as staff vocabulary. A roster that also lists the customer accounts each technician covers is now imported as staff rather than reaching the customer importer. Verified against a real multi-sheet workbook with title rows, through the HTTP upload path the browser uses, and with the original demo file.",
+  "details": [
+    "split names (Surname/First Name, Last/First, Other Names) count as a name",
+    "name assembled from parts when no full-name column exists",
+    "Personnel No / Payroll ID / Personnel Name recognised as staff vocabulary",
+    "a roster listing customer accounts imports staff, not subscribers",
+    "row filter accepts split names so rows are not silently dropped",
+    "verified with a multi-sheet XLSX and the HTTP upload path"
+  ]
+}

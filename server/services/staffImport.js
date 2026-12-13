@@ -85,7 +85,13 @@ export function generateTemporaryPassword() {
  */
 const COLUMN_ALIASES = {
   staffId: ['demo staff id reference only', 'staff id', 'employee id', 'employee number', 'employee no', 'staff number', 'staff no', 'id'],
-  fullname: ['full name', 'fullname', 'name', 'employee name', 'staff name'],
+  fullname: ['full name', 'fullname', 'name', 'employee name', 'staff name', 'personnel name'],
+  // Split-name columns, in the order the parts should be joined. HR exports say
+  // "Surname" as often as "Last Name", and Nigerian sheets often use "Other
+  // Names" for the middle.
+  surname: ['surname', 'last name', 'lastname', 'family name', 'last'],
+  firstName: ['first name', 'firstname', 'given name', 'forename', 'first'],
+  middleName: ['middle name', 'other names', 'other name', 'middle'],
   username: ['username', 'user name', 'login', 'login id', 'account name'],
   email: ['email', 'email address', 'e mail', 'e mail address'],
   department: ['department', 'unit', 'team', 'division'],
@@ -291,7 +297,22 @@ export function buildStaffCandidates(rows) {
 
   rows.forEach((row, index) => {
     const rowNumber = row.__sourceRowNumber || index + 2;
-    const fullname = readField(row, COLUMN_ALIASES.fullname);
+    /**
+     * Assemble a name from whatever the sheet provides.
+     *
+     * A single "Full Name" column is the exception, not the rule: HR systems
+     * export Surname and First Name separately. Rejecting those rows with
+     * "missing a full name" would refuse an entire payroll export, so the parts
+     * are joined here. A sheet that has both a full-name column and parts keeps
+     * the full name, because it is the value the author chose to display.
+     */
+    const declaredName = readField(row, COLUMN_ALIASES.fullname);
+    const nameParts = [
+      readField(row, COLUMN_ALIASES.firstName),
+      readField(row, COLUMN_ALIASES.middleName),
+      readField(row, COLUMN_ALIASES.surname)
+    ].filter(Boolean);
+    const fullname = declaredName || nameParts.join(' ').replace(/\s+/g, ' ').trim();
     const emailText = readField(row, COLUMN_ALIASES.email);
     const usernameText = readField(row, COLUMN_ALIASES.username);
     const department = readField(row, COLUMN_ALIASES.department);
