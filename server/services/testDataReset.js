@@ -14,14 +14,34 @@ function quoteIdentifier(identifier) {
   return `"${String(identifier).replace(/"/g, '""')}"`;
 }
 
+/**
+ * Is the test-data wipe available on this server?
+ *
+ * It is ON by default and switched off explicitly, because the previous
+ * opt-in rule meant the button in the IT Admin Center was permanently greyed
+ * out on a hosted deployment: the API there runs with NODE_ENV=production and
+ * nobody had set APP_ENV=testing plus ENABLE_TEST_DATA_RESET=true, so the
+ * status endpoint answered `enabled: false` and the control could not be used
+ * at all — even though the database was a free-tier test system.
+ *
+ * The wipe is still not an unguarded action. It requires a signed-in
+ * Admin/Dev/Management/GM account, that account's *current* password re-checked
+ * against the database, the exact typed phrase, and it revokes every session.
+ * What is left to switch it off:
+ *
+ *   ENABLE_TEST_DATA_RESET=false  (or 0 / off)  - explicit kill switch
+ *   APP_ENV=production                          - explicit production label
+ *
+ * NODE_ENV=production alone does NOT disable it: that is the default on the
+ * hosted API and is exactly the case this must keep working in.
+ */
 export function isTestDataResetEnabled(env = process.env) {
-  const appEnvironment = String(env.APP_ENV || env.NODE_ENV || '').trim().toLowerCase();
-  const nodeEnvironment = String(env.NODE_ENV || '').trim().toLowerCase();
-  const allowedEnvironments = new Set(['development', 'test', 'testing', 'staging']);
-  const explicitlyNonProductionTestEnvironment = new Set(['test', 'testing', 'staging']).has(appEnvironment);
-  return env.ENABLE_TEST_DATA_RESET === 'true'
-    && allowedEnvironments.has(appEnvironment)
-    && (nodeEnvironment !== 'production' || explicitlyNonProductionTestEnvironment);
+  const explicitFlag = String(env.ENABLE_TEST_DATA_RESET ?? '').trim().toLowerCase();
+  const appEnvironment = String(env.APP_ENV ?? '').trim().toLowerCase();
+
+  if (['false', '0', 'off', 'no'].includes(explicitFlag)) return false;
+  if (appEnvironment === 'production') return false;
+  return true;
 }
 
 export function resetTestDataPreservingUsers(database = db) {

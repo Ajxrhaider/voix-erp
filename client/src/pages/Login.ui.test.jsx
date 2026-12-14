@@ -16,6 +16,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  sessionStorage.clear();
 });
 
 function renderLogin(login = vi.fn()) {
@@ -102,6 +103,14 @@ describe('sign-in flow', () => {
     await act(async () => { vi.advanceTimersByTime(30_000); });
     expect(screen.getByRole('alert').textContent).toContain('API request timed out.');
     expect(screen.getByRole('button', { name: 'Sign In' }).disabled).toBe(false);
+  });
+
+  it('shows the test-data reset notice carried across the forced sign-out once', () => {
+    sessionStorage.setItem('voix_reset_notice', 'Test data was cleared. Sign in again with an existing account.');
+    renderLogin();
+    expect(screen.getByRole('status').textContent).toContain('Test data was cleared.');
+    // Consumed on render: a later manual sign-out must not repeat it.
+    expect(sessionStorage.getItem('voix_reset_notice')).toBeNull();
   });
 
   it('recovers when the API sends headers but stalls while sending the body', async () => {
