@@ -300,6 +300,39 @@ describe('invoice settlement', () => {
     expect(await screen.findByText('INV-2026-000001 is now paid in full.')).toBeTruthy();
   });
 
+  it('reverses a received payment after typing a reason, never through a native prompt', async () => {
+    const user = userEvent.setup();
+    let deleted;
+    const authFetch = vi.fn(async (url, options = {}) => {
+      if (url === '/api/crm/customers') return jsonResponse([customer]);
+      if (url.endsWith('/payments/pay-1') && options.method === 'DELETE') {
+        deleted = { url, body: JSON.parse(options.body) };
+        return jsonResponse({ message: 'The payment was reversed.', amount_paid_kobo: 0 });
+      }
+      if (url.endsWith('/payments')) return jsonResponse({ payments: [{ id: 'pay-1', amount_kobo: 5000, paid_on: '2026-11-20', method: 'Transfer' }] });
+      if (url === '/api/accounting/invoices') return jsonResponse([partPaid]);
+      return jsonResponse({ message: 'Unexpected request' }, false);
+    });
+    renderInvoiceGenerator({ authFetch });
+
+    await user.click(await screen.findByRole('button', { name: /payment/i }));
+    const dialog = await screen.findByRole('dialog', { name: /record payment/i });
+    // Opening the dialog fetches the payment list before the rows render.
+    await within(dialog).findByRole('button', { name: /Reverse the NGN 50\.00 payment dated 2026-11-20/ });
+    await user.click(within(dialog).getByRole('button', { name: /Reverse the NGN 50\.00 payment dated 2026-11-20/ }));
+
+    const reason = within(dialog).getByLabelText(/why is this payment being reversed/i);
+    expect(reason).toBeTruthy();
+    await user.type(reason, 'Duplicate recording');
+    await user.click(within(dialog).getByRole('button', { name: /confirm reversal/i }));
+
+    await waitFor(() => expect(deleted).toBeTruthy());
+    expect(deleted.body.reason).toBe('Duplicate recording');
+    expect(deleted.url).toContain('/payments/pay-1');
+    // The row list re-renders without the reversed payment once the server confirms.
+    await waitFor(() => expect(within(dialog).queryByRole('button', { name: /Reverse the NGN 50\.00 payment/ })).toBeNull());
+  });
+
   it('keeps the dialog open with the server message when a payment is refused', async () => {
     const user = userEvent.setup();
     const authFetch = vi.fn(async (url, options = {}) => {
