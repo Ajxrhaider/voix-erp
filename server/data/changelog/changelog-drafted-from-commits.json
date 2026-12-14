@@ -1,0 +1,16 @@
+{
+  "id": "changelog-drafted-from-commits",
+  "title": "Draft changelog entries from commit history",
+  "kind": "Feature",
+  "mergedAt": null,
+  "sequence": 143,
+  "summary": "Writing the changelog was entirely manual, so it drifted: a merged change with no entry is indistinguishable from work nobody did. IT Admin now drafts an entry from real commit history — which files changed, whether tests came with them, how large the change was — and a developer edits and approves it. The draft is a deterministic model over the diff, not a language model, and it reports what it could not confirm rather than inventing an outcome: a commit with no body says the summary is its subject restated, and a change with no tests says so. Saving never overwrites an existing entry, and the validation is the same rulebook the committed-entry test enforces.",
+  "details": [
+    "server/services/changelogWriter.js reads commits and the files they changed",
+    "drafts are review-only; nothing is saved without an explicit approval",
+    "each draft states what it could not confirm instead of inventing detail",
+    "Feature is only inferred when new source files arrive with tests",
+    "saving never overwrites; a taken id is a conflict, not an edit",
+    "one validation rulebook shared by the route and the changelog test"
+  ]
+}

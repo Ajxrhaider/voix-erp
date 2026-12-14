@@ -107,6 +107,46 @@ four places: `detectKind`, the row filter in `buildSheetRows`, the extraction in
 the matching `import*` function, and the footer text in
 `client/src/pages/Customers.jsx`.
 
+## Drafting an entry from commits
+
+IT Admin → Developer changelog → **Draft entry** reads recent commits and
+proposes an entry. `server/services/changelogWriter.js` is a small deterministic
+model over repository history, in the same spirit as `builtinGroupingModel.js`:
+no language model, no network call, and it abstains instead of guessing.
+
+The rule it exists to enforce: **a commit message is a claim, the diff is
+evidence.** A changelog built from messages alone describes what an author meant
+to do. So the draft reports what it can prove — which modules changed, whether
+tests came with the change, how large it was — and says plainly what it could not
+confirm. When a commit has no body, the draft says the summary is the subject
+restated. When no test file changed, it says so rather than implying coverage.
+
+Two implementation notes that cost real time to find:
+
+- **`--numstat` and `--name-status` cannot share one `git log`.** Git prints only
+  one of the two; `--name-status` silently wins and the line counts vanish. They
+  are read in two passes and merged by hash.
+- **Status letters are what make "new file" a fact.** Line counts cannot
+  distinguish a new ten-line file from an edited ten-line file, so `A`/`M`/`D`
+  comes from the `--name-status` pass and `Feature` is only inferred when new
+  source files arrive *with* tests.
+
+The routing rules:
+
+- `POST /draft` returns text and writes nothing.
+- `POST /` saves an entry a person approved, re-validating it because it
+  travelled through a browser. It **never overwrites**: a taken id is a `409`,
+  and an already-recorded pull request is refused.
+- Validation lives in `server/data/changelogEntryRules.js`, shared by the route
+  and the committed-entry test so a saved file cannot be one the build rejects.
+- Over-long text is **refused, not truncated.** Cutting a 400-character title to
+  300 would save an entry ending mid-word while telling the author it was fine.
+
+A saved file appears in the changelog immediately, because the list is read from
+disk rather than from the startup snapshot. Committing it is still the
+developer's job — the route says so in `nextSteps`, since a file the server wrote
+is not a file in the repository.
+
 ## Page access
 
 Pages used to be reachable only through `MODULE_ACCESS_ROLES` — a role-to-page

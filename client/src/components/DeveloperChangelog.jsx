@@ -8,10 +8,11 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookOpen, RefreshCw } from 'lucide-react';
+import ChangelogDrafter from './Admin/ChangelogDrafter.jsx';
 
 const PAGE_SIZE = 10;
 
-export default function DeveloperChangelog({ authFetch }) {
+export default function DeveloperChangelog({ authFetch, canDraft = false }) {
   const [entries, setEntries] = useState([]);
   const [query, setQuery] = useState('');
   const [visible, setVisible] = useState(PAGE_SIZE);
@@ -55,10 +56,12 @@ export default function DeveloperChangelog({ authFetch }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-3"><BookOpen aria-hidden="true" className="h-5 w-5 text-voix-700" /><h3 id="developer-changelog-title" className="text-lg font-bold text-slate-950">Developer changelog</h3></div>
-          <p className="mt-2 text-sm text-slate-600">Records bundled with this build, including historical merged pull request titles. This is not a deployment history or audit log; details and older changes may be missing. Developers must maintain it with each change.</p>
+          <p className="mt-2 text-sm text-slate-600">Records bundled with this build, including historical merged pull request titles. This is not a deployment history or audit log; details and older changes may be missing. Developers must maintain it with each change; the draft tool below reads commits but only saves what a person approves.</p>
         </div>
         <button type="button" disabled={loading} onClick={() => { setVisible(PAGE_SIZE); setRetry((value) => value + 1); }} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw aria-hidden="true" className="h-4 w-4" /> Refresh</button>
       </div>
+      {canDraft && <ChangelogDrafter onSaved={() => setRetry((value) => value + 1)} />}
+
       <label className="mt-4 block text-sm font-semibold text-slate-800" htmlFor="developer-changelog-search">Search changes</label>
       <input id="developer-changelog-search" type="search" value={query} onChange={updateQuery} placeholder="Title, summary, or PR number" className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-voix-600" />
       {loading ? <p role="status" className="mt-4 text-sm text-slate-600">Loading changelog…</p> : error ? <p role="alert" className="mt-4 text-sm font-semibold text-rose-700">{error}</p> : (
