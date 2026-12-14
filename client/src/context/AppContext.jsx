@@ -77,6 +77,10 @@ export function AppProvider({ children }) {
   const [storedSession] = useState(loadStoredSession);
   const [token, setToken] = useState(storedSession.token);
   const [user, setUser] = useState(storedSession.user);
+  // Pages shared with this account beyond its role's defaults. Loaded after
+  // sign-in and refreshed when an administrator changes them, so the sidebar,
+  // the route guards and the API all read from the same list.
+  const [pageGrants, setPageGrants] = useState([]);
   const [realtimeStatus, setRealtimeStatus] = useState(() => storedSession.token ? 'connecting' : 'disconnected');
 
   // Strict boot-loading flag plus observable role-scoped data refresh state.
@@ -157,6 +161,7 @@ export function AppProvider({ children }) {
     lastServerActivitySyncAtRef.current = 0;
     setToken('');
     setUser(null);
+    setPageGrants([]);
     clearCachedData();
     setLoading(false);
     setDataSync({ status: 'idle', failedRequests: 0, lastSyncedAt: null });
@@ -228,6 +233,42 @@ export function AppProvider({ children }) {
       return consumeResponse ? consumeResponse(response) : response;
     });
   }, [logout]);
+
+  /**
+   * Re-read the live session: roles as they are now, and the page grants that
+   * apply to this account. Grants are additive (shared/moduleAccess.js), so a
+   * failure here only withholds extra pages — it never takes away a page the
+   * role already gives.
+   */
+  const refreshSessionAccess = useCallback(async () => {
+    if (!tokenRef.current) return;
+    try {
+      const { res, data } = await authFetch('/api/auth/me', {
+        consumeResponse: async (response) => ({
+          res: response,
+          data: response.ok ? await response.json().catch(() => null) : null
+        })
+      });
+      if (!res.ok || !data) return;
+      if (Array.isArray(data.pageGrants)) setPageGrants(data.pageGrants);
+      if (data.user && Array.isArray(data.user.roles)) {
+        setUser((current) => {
+          if (!current) return current;
+          const rolesChanged = JSON.stringify(current.roles || []) !== JSON.stringify(data.user.roles);
+          const next = { ...current, ...data.user };
+          if (!rolesChanged) return current;
+          return next;
+        });
+      }
+    } catch {
+      // Offline or a transient API error: keep the grants already held.
+    }
+  }, [authFetch]);
+
+  const refreshSessionAccessRef = useRef(null);
+  useEffect(() => {
+    refreshSessionAccessRef.current = refreshSessionAccess;
+  }, [refreshSessionAccess]);
 
   const refreshSystemData = useCallback(async () => {
     const syncToken = tokenRef.current;
@@ -520,6 +561,7 @@ export function AppProvider({ children }) {
     if (lastDataAccessKeyRef.current !== accessKey) {
       lastDataAccessKeyRef.current = accessKey;
       clearCachedData();
+      void refreshSessionAccessRef.current?.().catch(() => {});
       void refreshSystemData().catch(() => {});
     }
   }, [token, user, refreshSystemData, clearCachedData]);
@@ -568,6 +610,7 @@ export function AppProvider({ children }) {
       setRealtimeStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'reconnecting');
     };
     const handleDataChanged = () => {
+      void refreshSessionAccessRef.current?.().catch(() => {});
       void refreshSystemDataRef.current?.().catch(() => {});
     };
     const handleSessionRevoked = () => {
@@ -616,7 +659,8 @@ export function AppProvider({ children }) {
     <AppContext.Provider value={{
       token, user, staff, customers, customerSummary, sales, salesSummary, deployments, deploymentSummary, tickets, teams,
       workOrders, inventory, ledger, revenueSummary, requisitions, loading, dataSync, realtimeStatus,
-      authFetch, refreshSystemData, login, logout, hasRole, hasAssignedRole
+      authFetch, refreshSystemData, refreshSessionAccess, login, logout, hasRole, hasAssignedRole,
+      pageGrants
     }}>
       {children}
     </AppContext.Provider>

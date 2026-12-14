@@ -26,7 +26,7 @@ function getPageTitle(pathname) {
 }
 
 export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, menuButtonRef }) {
-  const { user, logout, authFetch } = useContext(AppContext);
+  const { user, logout, authFetch, pageGrants } = useContext(AppContext);
   const navigate = useNavigate();
   const location = useLocation();
   const [notifications, setNotifications] = useState([]);
@@ -49,7 +49,7 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
   const pageTitle = getPageTitle(location.pathname);
   const primaryRole = (user?.roles || [])[0] || 'User';
   const pageCommands = [
-    ...MODULE_NAV_ITEMS.filter((item) => hasModuleAccess(user?.roles, item.path)),
+    ...MODULE_NAV_ITEMS.filter((item) => hasModuleAccess(user?.roles, item.path, pageGrants, user?.id)),
     ...(hasModuleAccess(user?.roles, '/profile') ? [{ name: 'My account', path: '/profile' }] : [])
   ].map((item) => ({
     id: `page:${item.path}`,

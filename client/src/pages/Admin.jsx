@@ -12,6 +12,7 @@ import { AlertTriangle, Database, LoaderCircle, LockKeyhole, Server, ShieldAlert
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import DeveloperChangelog from '../components/DeveloperChangelog.jsx';
+import PageAccessManager from '../components/Admin/PageAccessManager.jsx';
 
 const RESET_CONFIRMATION = 'WIPE TEST DATA';
 
@@ -126,6 +127,8 @@ export default function Admin() {
           </p>
         </section>
       </div>
+
+      {canUseResetControls && <PageAccessManager />}
 
       {canUseResetControls && <DeveloperChangelog authFetch={authFetch} />}
 

@@ -19,6 +19,8 @@ import { emitSessionRevoked } from '../middleware/socketAuthentication.js';
 import { validateNewPassword } from '../utils/passwordPolicy.js';
 import { logServerError } from '../utils/safeLogger.js';
 import { parseJsonStringArray } from '../../shared/safeJson.js';
+import { loadPageGrants } from '../services/pageAccess.js';
+import { readGrantForRequest } from '../middleware/pageAccessGuard.js';
 
 const router = express.Router();
 const SESSION_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -133,7 +135,11 @@ export const requireRoles = (allowedRoles = []) => {
     const hasAccess = userRoles.some(role => allowedRoles.includes(role))
       || userRoles.includes('Management')
       || userRoles.includes('GM')
-      || userRoles.includes('Dev');
+      || userRoles.includes('Dev')
+      // Last, because it is the only branch that touches the database: a page
+      // shared with this account admits a READ of that page's API and nothing
+      // more. Writes keep the role list above.
+      || Boolean(readGrantForRequest(req));
 
     if (!hasAccess) return res.status(403).json({ message: 'Access denied. Insufficient administrative privileges.' });
     next();
@@ -348,6 +354,30 @@ router.patch('/staff/:id/role', authenticateToken, requireRoles(['GM', 'HR', 'Ma
   emitSessionRevoked(req.io, result.revokedSessionIds);
   req.io?.emit('erp-data-changed');
   return res.json({ message: 'Roles updated.' });
+});
+
+// Live session refresh. The token carries the roles a person had at sign-in;
+// page grants can change while they are signed in, so the client re-reads both
+// from here instead of trusting a stale payload. Roles are re-read from the
+// database too: if an administrator changed them, the API (which checks the
+// database-linked session on every request) is already enforcing the new ones.
+router.get('/me', authenticateToken, (req, res) => {
+  const user = db.prepare('SELECT id, username, fullname, email, roles, department, is_active FROM users WHERE id = ?')
+    .get(req.user.id);
+  if (!user) return res.status(401).json({ message: 'Session expired. Please sign in again.' });
+  if (!user.is_active) return res.status(403).json({ message: 'Profile is deactivated. Contact HR.' });
+
+  res.json({
+    user: {
+      id: user.id,
+      username: user.username,
+      fullname: user.fullname,
+      email: user.email,
+      roles: parseJsonStringArray(user.roles),
+      department: user.department
+    },
+    pageGrants: loadPageGrants()
+  });
 });
 
 router.get('/notifications', authenticateToken, (req, res) => {

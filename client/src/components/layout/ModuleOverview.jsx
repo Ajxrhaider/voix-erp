@@ -179,7 +179,8 @@ export default function ModuleOverview({ pathname }) {
   if (!guide) return null;
 
   const tools = guide.tools
-    .filter((path) => path !== pathname && hasModuleAccess(data.user?.roles, path))
+    .filter((path) => path !== pathname
+      && hasModuleAccess(data.user?.roles, path, data.pageGrants, data.user?.id))
     .map((path) => ({
       path,
       name: path === '/' ? 'Dashboard' : path === '/profile' ? 'My account' : MODULE_NAV_ITEMS.find((item) => item.path === path)?.name

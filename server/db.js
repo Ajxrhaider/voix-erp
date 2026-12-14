@@ -44,6 +44,19 @@ db.exec(`
     is_active INTEGER DEFAULT 1,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
+  -- Page grants: an administrator can open one page to a role or to a person
+  -- without changing their role. Additive only (see shared/moduleAccess.js for
+  -- why); removing a row simply returns that page to its default audience.
+  CREATE TABLE IF NOT EXISTS page_access_grants (
+    id TEXT PRIMARY KEY,
+    subject_type TEXT NOT NULL CHECK(subject_type IN ('role', 'user')),
+    subject TEXT NOT NULL,
+    page TEXT NOT NULL,
+    granted_by TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(subject_type, subject, page)
+  );
+  CREATE INDEX IF NOT EXISTS idx_page_access_grants_subject ON page_access_grants(subject_type, subject);
   CREATE TABLE IF NOT EXISTS user_sessions (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
