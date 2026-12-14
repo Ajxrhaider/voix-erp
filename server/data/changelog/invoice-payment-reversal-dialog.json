@@ -1,0 +1,14 @@
+{
+  "id": "invoice-payment-reversal-dialog",
+  "title": "Payment reversals in the invoice register: inline reason instead of a native prompt",
+  "kind": "Fix",
+  "mergedAt": null,
+  "summary": "The invoice register's per-payment reversal used window.prompt, which is inaccessible, blocks the page, and silently swallows a payment reason; it is now an inline reason field in the payment row that posts through the same audited DELETE.",
+  "details": [
+    "reversePayment no longer calls window.prompt: the operator clicks Reverse on a received payment, types a 3–500 character reason into the row itself, and confirms — cancelling leaves the payment untouched",
+    "the reversed payment row is removed from the list once the server confirms, the record-payment dialog refreshes the outstanding balance in place, and the register reload happens on success",
+    "line-item keys and line-item IDs are handed out from a module counter instead of Date.now()/Math.random() so two rows added in the same millisecond stay distinct",
+    "UI coverage added for the inline reversal flow (typing a reason, confirming, and the DELETE request body)"
+  ],
+  "sequence": 50
+}

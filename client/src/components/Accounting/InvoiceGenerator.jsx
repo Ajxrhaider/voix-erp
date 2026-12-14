@@ -46,8 +46,11 @@ function moneyFromKobo(amountKobo) {
   return formatKoboAmount(amountKobo);
 }
 
+// Line-item keys only need to be stable per render cycle; a counter keeps two
+// rows added in the same millisecond distinct without a random draw.
+let nextLineKey = 1;
 function newLine() {
-  return { key: `${Date.now()}-${Math.random()}`, description: '', quantity: '1', unitPrice: '' };
+  return { key: `line-${nextLineKey++}`, description: '', quantity: '1', unitPrice: '' };
 }
 
 function blankInvoiceForm() {
@@ -102,6 +105,10 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [reversingId, setReversingId] = useState('');
+  // Inline reversal state. A native window.prompt is both inaccessible and
+  // jarring, so the reason is typed into the list row instead.
+  const [reversalFor, setReversalFor] = useState(null);
+  const [reversalReason, setReversalReason] = useState('');
   // Escape closes the newest invoice dialog; saves in flight keep theirs open.
   useEscapeToClose(Boolean(voidTarget), () => setVoidTarget(null), { enabled: !voiding });
   useEscapeToClose(Boolean(paymentTarget), () => setPaymentTarget(null), { enabled: !paymentSaving });
@@ -361,16 +368,11 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
   /**
    * Reverse a payment. A reversal always needs a reason: it is the only record
    * of why money disappeared from an invoice, and a silent delete destroys the
-   * audit trail that makes the ledger defensible.
+   * audit trail that makes the ledger defensible. The reason is typed into the
+   * list row before the reversal runs, never through a native prompt.
    */
-  const reversePayment = async (payment) => {
+  const reversePayment = async (payment, reason) => {
     if (!paymentTarget) return;
-    const reason = window.prompt('Why is this payment being reversed? (3–500 characters)');
-    if (reason === null) return;
-    if (reason.trim().length < 3) {
-      setPaymentError('Enter at least 3 characters explaining the reversal.');
-      return;
-    }
     setPaymentError('');
     setReversingId(payment.id);
     try {
@@ -382,6 +384,8 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
       if (!response.ok) throw new Error(data.message || 'The payment could not be reversed.');
       setNotice('The payment was reversed.');
       setPaymentTargetPayments((current) => current.filter((entry) => entry.id !== payment.id));
+      setReversalFor(null);
+      setReversalReason('');
       await loadData();
       // Refresh the dialog's own invoice copy so the pre-filled amount matches
       // the new balance instead of the one the operator already settled.
@@ -394,6 +398,12 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
     } finally {
       setReversingId('');
     }
+  };
+
+  const startReversal = (payment) => {
+    setPaymentError('');
+    setReversalReason('');
+    setReversalFor(payment);
   };
 
   const issuedCount = invoices.filter((invoice) => invoice.status === 'issued').length;
@@ -831,18 +841,53 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
                   <p className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-600">Already received</p>
                   <ul className="divide-y divide-slate-100">
                     {paymentTargetPayments.map((payment) => (
-                      <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                        <span className="font-mono font-bold text-slate-900">{moneyFromKobo(payment.amount_kobo)}</span>
-                        <span className="text-slate-600">{payment.paid_on}{payment.method ? ` · ${payment.method}` : ''}{payment.reference ? ` · ${payment.reference}` : ''}</span>
-                        <button
-                          type="button"
-                          onClick={() => void reversePayment(payment)}
-                          disabled={reversingId === payment.id}
-                          aria-label={`Reverse the ${moneyFromKobo(payment.amount_kobo)} payment dated ${payment.paid_on}`}
-                          className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-1 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          {reversingId === payment.id ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Undo2 className="h-3 w-3" />} Reverse
-                        </button>
+                      <li key={payment.id} className="px-3 py-2 text-xs">
+                        {reversalFor?.id === payment.id ? (
+                          <div className="space-y-2">
+                            <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-600" htmlFor={`reversal-reason-${payment.id}`}>Why is this payment being reversed? (3–500 chars)</label>
+                            <textarea
+                              id={`reversal-reason-${payment.id}`}
+                              required
+                              minLength={3}
+                              maxLength={500}
+                              value={reversalReason}
+                              onChange={(event) => setReversalReason(event.target.value)}
+                              className="min-h-16 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-950"
+                              placeholder="Reason for reversal"
+                            />
+                            <div className="flex justify-end gap-2">
+                              <button type="button" onClick={() => { setReversalFor(null); setReversalReason(''); setPaymentError(''); }} disabled={reversingId === payment.id} className="inline-flex min-h-8 items-center gap-1 rounded border border-slate-300 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
+                              <button
+                                type="button"
+                                disabled={reversingId === payment.id || reversalReason.trim().length < 3}
+                                onClick={() => {
+                                  if (reversalReason.trim().length < 3) {
+                                    setPaymentError('Enter at least 3 characters explaining the reversal.');
+                                    return;
+                                  }
+                                  void reversePayment(payment, reversalReason);
+                                }}
+                                className="inline-flex min-h-8 items-center gap-1 rounded bg-slate-900 px-3 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                              >
+                                {reversingId === payment.id ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Undo2 className="h-3 w-3" />} Confirm reversal
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono font-bold text-slate-900">{moneyFromKobo(payment.amount_kobo)}</span>
+                            <span className="text-slate-600">{payment.paid_on}{payment.method ? ` · ${payment.method}` : ''}{payment.reference ? ` · ${payment.reference}` : ''}</span>
+                            <button
+                              type="button"
+                              onClick={() => startReversal(payment)}
+                              disabled={reversingId === payment.id}
+                              aria-label={`Reverse the ${moneyFromKobo(payment.amount_kobo)} payment dated ${payment.paid_on}`}
+                              className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-1 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              {reversingId === payment.id ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Undo2 className="h-3 w-3" />} Reverse
+                            </button>
+                          </div>
+                        )}
                       </li>
                     ))}
                   </ul>

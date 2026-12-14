@@ -20,7 +20,10 @@ import { formatKobo, koboToWords, parseNairaToKobo } from '../../../../shared/nu
 import { getBusinessIsoDate } from '../../utils/billingDates.js';
 import { buildPrintFooter, footerText } from '../../../../shared/printDocument.js';
 
-const BLANK_LINE_ITEM = () => ({ id: `line-${Math.random().toString(36).slice(2, 9)}`, description: '', amount: '' });
+// Line-item keys only need to be stable within the session; a counter keeps
+// two rows added in the same millisecond distinct without a random draw.
+let nextLineKey = 1;
+const BLANK_LINE_ITEM = () => ({ id: `line-${nextLineKey++}`, description: '', amount: '' });
 
 /** A blank sheet, with today's date and the requester's name pre-filled. */
 export function createBlankFormC(requester = '') {
