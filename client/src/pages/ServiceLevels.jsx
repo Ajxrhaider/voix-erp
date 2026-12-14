@@ -175,6 +175,7 @@ export default function ServiceLevels() {
 
   return (
     <ModuleLayout
+      print
       title="Service Levels"
       badgeText={`${policy.length} commitments`}
       subtitle="The clock behind every customer query: committed response and restoration windows by priority, with breach reporting that uses business hours."

@@ -312,6 +312,14 @@ async function main() {
 
   browser = await launchBrowser();
   const context = await browser.newContext({ timezoneId: 'UTC', viewport: { width: 1365, height: 900 } });
+  // The header Print control (and every "Print Form" sheet) calls
+  // window.print(). In headless Chromium that opens a native print-preview
+  // window the run cannot close, so the click would hang rather than proving
+  // anything. Stub it before the app loads: pressing Print then succeeds
+  // instantly, and the audit can assert the page and dialog did not error.
+  await context.addInitScript(() => {
+    window.print = () => { window.__voixPrintCalls = (window.__voixPrintCalls || 0) + 1; };
+  });
   const page = await context.newPage();
 
   const pageErrors = [];

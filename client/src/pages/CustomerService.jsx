@@ -471,6 +471,7 @@ export default function CustomerService() {
 
   return (
     <ModuleLayout
+      print
       title="Customer Service & Queries"
       subtitle="Ticketing, Triage, and Official CC Reports"
       icon={<Headset className="w-6 h-6" />}

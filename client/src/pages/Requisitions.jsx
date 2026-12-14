@@ -331,6 +331,7 @@ export default function Requisitions() {
 
   return (
     <ModuleLayout
+      print
       title="Requisitions Pipeline"
       subtitle="Multi-level approval workflow"
       icon={<FileSignature className="w-6 h-6" />}

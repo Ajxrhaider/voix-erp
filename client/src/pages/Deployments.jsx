@@ -125,6 +125,7 @@ export default function Deployments() {
 
   return (
     <ModuleLayout
+      print
       title="Provisioning & Deployments"
       subtitle="Track field installations, capture the initial payment, and activate customer profiles"
       icon={<Server className="w-6 h-6" />}

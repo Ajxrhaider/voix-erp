@@ -278,6 +278,7 @@ export default function FiberKpi() {
 
   return (
     <ModuleLayout
+      print
       title="Fibre Technician KPI"
       subtitle="Daily work-order performance: punctuality, readiness, completion, time, technical skill and customer care"
       icon={<Gauge className="w-6 h-6" />}

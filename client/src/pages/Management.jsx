@@ -46,6 +46,7 @@ export default function Management() {
 
   return (
     <ModuleLayout
+      print
       title="Executive Management"
       subtitle="Corporate oversight, revenue tracking, and operational health"
       icon={<BarChart3 className="w-6 h-6" />}

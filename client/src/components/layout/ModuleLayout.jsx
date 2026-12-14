@@ -8,6 +8,7 @@
  */
 import React from 'react';
 import CsvExportButton from '../CsvExportButton.jsx';
+import PrintButton from '../PrintButton.jsx';
 
 /**
  * Page chrome shared by every module.
@@ -15,11 +16,19 @@ import CsvExportButton from '../CsvExportButton.jsx';
  * `compactKpis` asks for a two-up KPI grid on phones. Modules whose figures are
  * short (counters, percentages, durations) should set it; modules that print
  * long currency values keep one card per row so nothing has to shrink or clip.
+ *
+ * `print` adds a print control to the hero. Pass `true` to print the whole
+ * module ("Print <title>") or an object `{ label, title, beforePrint }` to
+ * override the caption, the Save-as-PDF filename stem, or to validate first.
+ * Pass `false` (or omit) on pages whose printable artefact is a separate sheet
+ * with its own button (Form C, a ticket report), so there is never a second
+ * print control competing with it.
  */
 export default function ModuleLayout({
-  title, badgeText, subtitle, icon, headerActions, csvExport, tabs, activeTab,
+  title, badgeText, subtitle, icon, headerActions, csvExport, print = false, tabs, activeTab,
   onTabChange, kpis, filterBar, compactKpis = false, wide = false, children
 }) {
+  const printOptions = print === true ? {} : (print && typeof print === 'object' ? print : null);
   // `max-w-7xl` (1280px) is right for prose and forms, but wrong for a wide
   // data table: on a 1440px screen it leaves ~150px of dead space on each side
   // while the table clips its last column. Pages with wide tables ask for
@@ -53,13 +62,23 @@ export default function ModuleLayout({
           </div>
         </div>
 
-        {(headerActions || csvExport) && (
+        {(headerActions || csvExport || printOptions) && (
           <div className="module-hero-content flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:max-w-[62%] md:justify-end lg:max-w-none">
             {headerActions}
             {/* The export is placed after the module's primary actions: on a
                 phone the hero wraps, and a CSV download should never be the
                 first button a thumb lands on. */}
             {csvExport && <CsvExportButton {...csvExport} />}
+            {/* Print sits last: it is the quietest action and, when the page
+                has a form, the one a thumb is least likely to hit by accident. */}
+            {printOptions && (
+              <PrintButton
+                title={printOptions.title || title}
+                label={printOptions.label || 'Print'}
+                beforePrint={printOptions.beforePrint}
+                className={printOptions.className || ''}
+              />
+            )}
           </div>
         )}
       </header>

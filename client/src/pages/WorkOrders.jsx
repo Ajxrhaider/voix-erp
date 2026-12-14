@@ -232,6 +232,7 @@ export default function WorkOrders() {
 
   return (
     <ModuleLayout
+      print
       title="Field Work Orders"
       subtitle="Track assigned dispatches and manage material allocations"
       icon={<Wrench className="w-6 h-6" />}

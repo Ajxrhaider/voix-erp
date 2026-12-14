@@ -11,6 +11,14 @@
  * SQLite file, signs in with the synthetic administrator, and touches nothing
  * outside its own temp directories.
  *
+ * It also asks for print media (`page.emulateMedia({ media: 'print' })`) at an
+ * A4 content width and reports the same overflow, so a table that fits on the
+ * laptop but squeezes past the page edge when printed is caught here rather
+ * than on somebody's paper. Print findings are reported as warnings by default
+ * — a table with `whitespace-nowrap` cells is a candidate for a column-width
+ * fix, not an automatic regression — and become failures with
+ * `MOBILE_AUDIT_PRINT_STRICT=1`.
+ *
  * Warning: browsers render wide content as `overflow-x` *inside* a scroll
  * container, which is legitimate (a data table on a phone must scroll). So the
  * check walks up from each offending element looking for an ancestor that
@@ -45,6 +53,12 @@ const viewports = [
   { name: 'phone', width: 390, height: 844 },
   { name: 'laptop', width: 1365, height: 900 }
 ];
+// A4 is 210mm wide; the print stylesheet sets a 12mm page margin, so the
+// printable content box is 186mm = 703 CSS px (96 dpi). Checking the same
+// page-width overflow at that width catches a table or button row that fits
+// the laptop but is clipped on paper — the one thing a print control cannot
+// fix for the user.
+const PRINT_CONTENT_WIDTH = 703;
 
 let apiProcess;
 let clientProcess;
@@ -163,41 +177,46 @@ async function main() {
   await page.waitForURL(`${clientOrigin}/`, { timeout: 30000 });
 
   const findings = [];
+  // One shared measurement: anything whose box spills past the viewport with no
+  // scrollable ancestor is content a user cannot reach.
+  const measureSpills = () => page.evaluate(() => {
+    const viewportWidth = document.documentElement.clientWidth;
+    const scrollable = (node) => {
+      for (let current = node.parentElement; current; current = current.parentElement) {
+        const style = getComputedStyle(current);
+        if (/(auto|scroll)/.test(style.overflowX)) return true;
+      }
+      return false;
+    };
+    const offenders = [];
+    for (const node of document.querySelectorAll('body *')) {
+      if (node.closest('.sr-only') || node.closest('[aria-hidden="true" i]')) continue;
+      // The navigation drawer is parked off-canvas to the left on purpose
+      // (it slides in). It is not overflow, so it must not be reported.
+      if (node.closest('.app-sidebar')) continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      if (rect.right <= viewportWidth + 1 && rect.left >= -1) continue;
+      if (scrollable(node)) continue;
+      offenders.push({
+        tag: node.tagName.toLowerCase(),
+        className: String(node.className || '').slice(0, 120),
+        text: (node.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60),
+        left: Math.round(rect.left),
+        right: Math.round(rect.right)
+      });
+    }
+    return { viewportWidth, offenders: offenders.slice(0, 5) };
+  });
+
   for (const viewport of viewports) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await page.emulateMedia({ media: 'screen' });
     for (const route of routes) {
       await page.goto(`${clientOrigin}${route}`, { waitUntil: 'domcontentloaded' });
       // Let the module fetch its data and settle its layout.
       await page.waitForTimeout(900);
-      const spills = await page.evaluate(() => {
-        const viewportWidth = document.documentElement.clientWidth;
-        const scrollable = (node) => {
-          for (let current = node.parentElement; current; current = current.parentElement) {
-            const style = getComputedStyle(current);
-            if (/(auto|scroll)/.test(style.overflowX)) return true;
-          }
-          return false;
-        };
-        const offenders = [];
-        for (const node of document.querySelectorAll('body *')) {
-          if (node.closest('.sr-only') || node.closest('[aria-hidden="true" i]')) continue;
-          // The navigation drawer is parked off-canvas to the left on purpose
-          // (it slides in). It is not overflow, so it must not be reported.
-          if (node.closest('.app-sidebar')) continue;
-          const rect = node.getBoundingClientRect();
-          if (rect.width === 0 || rect.height === 0) continue;
-          if (rect.right <= viewportWidth + 1 && rect.left >= -1) continue;
-          if (scrollable(node)) continue;
-          offenders.push({
-            tag: node.tagName.toLowerCase(),
-            className: String(node.className || '').slice(0, 120),
-            text: (node.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60),
-            left: Math.round(rect.left),
-            right: Math.round(rect.right)
-          });
-        }
-        return { viewportWidth, offenders: offenders.slice(0, 5) };
-      });
+      const spills = await measureSpills();
       if (spills.offenders.length) {
         findings.push({ viewport: viewport.name, route, ...spills });
       }
@@ -207,6 +226,22 @@ async function main() {
       }
     }
   }
+
+  // Print pass: emulate print media at the A4 content width. A print-only
+  // overflow here means a page prints clipped even though it looks fine on
+  // screen; the 'no-print' hero is hidden so only the sheet content is judged.
+  const printFindings = [];
+  await page.emulateMedia({ media: 'print' });
+  await page.setViewportSize({ width: PRINT_CONTENT_WIDTH, height: 1000 });
+  for (const route of routes) {
+    await page.goto(`${clientOrigin}${route}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(900);
+    const spills = await measureSpills();
+    if (spills.offenders.length) {
+      printFindings.push({ viewport: 'print', route, ...spills });
+    }
+  }
+  await page.emulateMedia({ media: 'screen' });
 
   if (findings.length === 0) {
     console.log(`Mobile overflow audit passed: ${routes.length} routes at ${viewports.map((v) => `${v.width}px`).join(' and ')}.`);
@@ -218,6 +253,20 @@ async function main() {
       }
     }
     process.exitCode = 1;
+  }
+
+  if (printFindings.length) {
+    const strict = process.env.MOBILE_AUDIT_PRINT_STRICT === '1';
+    console.error(`\nPrint-width check (${PRINT_CONTENT_WIDTH}px, A4 content width): ${printFindings.length} route(s) overflow on paper${strict ? '' : ' (warning — set MOBILE_AUDIT_PRINT_STRICT=1 to fail)'}.`);
+    for (const finding of printFindings) {
+      console.error(`  ${finding.route} (${finding.viewportWidth}px)`);
+      for (const offender of finding.offenders) {
+        console.error(`    <${offender.tag}> ${offender.left}→${offender.right} ${offender.className} :: ${offender.text}`);
+      }
+    }
+    if (strict) process.exitCode = 1;
+  } else {
+    console.log(`Print-width check passed at ${PRINT_CONTENT_WIDTH}px across ${routes.length} routes.`);
   }
 
   await context.close();
