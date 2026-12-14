@@ -9,7 +9,7 @@
 import React, { useState, useContext, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
-import { Users, UserPlus, Search, X } from 'lucide-react';
+import { Users, UserPlus, Search, X, KeyRound, ShieldCheck } from 'lucide-react';
 import StaffImport from '../components/StaffImport.jsx';
 import ModuleLayout from '../components/layout/ModuleLayout.jsx';
 import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
@@ -28,11 +28,17 @@ export default function HR() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState(createEmptyStaffForm);
   const [editingRolesFor, setEditingRolesFor] = useState(null);
+  const [resetFor, setResetFor] = useState(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetConfirm, setResetConfirm] = useState('');
+  const [isResetting, setIsResetting] = useState(false);
+  const [resetError, setResetError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Escape closes whichever HR dialog is on top (role editor first if both are open).
   useEscapeToClose(Boolean(editingRolesFor), () => setEditingRolesFor(null));
   useEscapeToClose(isModalOpen, () => { setIsModalOpen(false); setFormData(createEmptyStaffForm()); });
+  useEscapeToClose(Boolean(resetFor), () => { setResetFor(null); setResetPassword(''); setResetConfirm(''); setResetError(''); }, { enabled: !isResetting });
 
   const filteredStaff = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase();
@@ -89,6 +95,38 @@ export default function HR() {
       notify('Staff roles updated.', { type: 'success' });
     } catch (error) {
       notify(error.message || 'Staff roles could not be updated.', { type: 'error' });
+    }
+  };
+
+  // Reset an account's password. The server hashes the new password, revokes
+  // every live session for the target, and writes an audit event. Passwords are
+  // never displayed after entry — the operator hands the new credential over
+  // to the user through whatever channel they trust.
+  const resetPasswordAction = async () => {
+    if (!resetFor || isResetting) return;
+    if (resetPassword !== resetConfirm) {
+      setResetError('Both passwords must match.');
+      return;
+    }
+    if (resetPassword.length < 12) {
+      setResetError('Use at least 12 characters.');
+      return;
+    }
+    setIsResetting(true);
+    setResetError('');
+    try {
+      const response = await authFetch(`/api/auth/staff/${encodeURIComponent(resetFor.id)}/password`, {
+        method: 'POST',
+        body: JSON.stringify({ newPassword: resetPassword })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || 'Password could not be reset.');
+      setResetFor(null); setResetPassword(''); setResetConfirm('');
+      notify(result.message || 'Password reset.', { type: 'success' });
+    } catch (error) {
+      setResetError(error.message || 'Password could not be reset.');
+    } finally {
+      setIsResetting(false);
     }
   };
 
@@ -164,10 +202,13 @@ export default function HR() {
                     {(s.roles || []).map(r => <span key={r} className="px-2 py-0.5 bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-800 rounded shadow-sm">{r}</span>)}
                   </div>
                 </td>
-                <td className="p-3 text-right">
+                <td className="p-3">
                   {hasRole(['HR', 'Management', 'GM', 'Dev'])
                     && (canManagePrivilegedRoles || !(s.roles || []).some((role) => PRIVILEGED_ROLES.has(role))) && (
-                      <button type="button" onClick={() => setEditingRolesFor(s)} className="text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-300 px-3 py-1.5 rounded transition shadow-sm">Edit Roles</button>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <button type="button" onClick={() => setEditingRolesFor(s)} className="text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-300 px-3 py-1.5 rounded transition shadow-sm">Edit Roles</button>
+                        <button type="button" onClick={() => { setResetFor(s); setResetPassword(''); setResetConfirm(''); setResetError(''); }} aria-label={`Reset password for ${s.fullname}`} className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 px-3 py-1.5 rounded transition shadow-sm"><KeyRound aria-hidden="true" className="h-3.5 w-3.5" /> Reset password</button>
+                      </div>
                     )}
                 </td>
               </tr>
@@ -197,6 +238,58 @@ export default function HR() {
               <button type="button" onClick={() => setEditingRolesFor(null)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
               <button type="button" onClick={() => saveRoles(editingRolesFor.id)} className="px-4 py-2.5 sm:py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Save Roles</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reset Password Modal — an administrative act, so its text says exactly what it does: the new credential is not shown anywhere, and every live session for the target is revoked. */}
+      {resetFor && (
+        <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
+          <div role="dialog" aria-modal="true" aria-labelledby="hr-reset-title" aria-busy={isResetting} className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+            <div className="flex items-center gap-2 mb-4 border-b border-slate-200 pb-2">
+              <KeyRound aria-hidden="true" className="h-5 w-5 text-amber-600" />
+              <h3 id="hr-reset-title" className="font-bold text-lg text-slate-900">Reset password — {resetFor.fullname}</h3>
+            </div>
+            <p className="mb-4 text-sm text-slate-700">Choose a new password for this account. Live sign-in sessions will be signed out; the new password is never shown or stored here.</p>
+            {resetError && <p role="alert" className="mb-3 text-sm font-semibold text-red-800">{resetError}</p>}
+            <form onSubmit={(e) => { e.preventDefault(); resetPasswordAction(); }} className="space-y-4" aria-busy={isResetting}>
+              <div>
+                <label htmlFor="hr-reset-password" className="block text-[10px] font-bold mb-1 text-slate-900">New password</label>
+                <input
+                  id="hr-reset-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  required
+                  disabled={isResetting}
+                  placeholder="Use at least 12 characters"
+                  aria-describedby="hr-reset-password-help"
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                  className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400"
+                />
+                <p id="hr-reset-password-help" className="mt-1 text-xs text-slate-500">At least 12 characters; the password must fit bcrypt’s 72-byte limit.</p>
+              </div>
+              <div>
+                <label htmlFor="hr-reset-password-confirm" className="block text-[10px] font-bold mb-1 text-slate-900">Confirm new password</label>
+                <input
+                  id="hr-reset-password-confirm"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  required
+                  disabled={isResetting}
+                  placeholder="Re-enter the new password"
+                  value={resetConfirm}
+                  onChange={(e) => setResetConfirm(e.target.value)}
+                  className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400"
+                />
+              </div>
+              <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2 border-t border-slate-200 mt-2">
+                <button type="button" disabled={isResetting} onClick={() => { setResetFor(null); setResetPassword(''); setResetConfirm(''); setResetError(''); }} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
+                <button type="submit" disabled={isResetting} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm disabled:opacity-60">{isResetting ? 'Resetting…' : 'Reset password'}</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

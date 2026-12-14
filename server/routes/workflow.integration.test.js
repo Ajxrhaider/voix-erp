@@ -1881,3 +1881,73 @@ test('sales summary returns safe JSON when its database query fails', async () =
     db.exec('ALTER TABLE sales_pipeline_unavailable_for_test RENAME TO sales_pipeline');
   }
 });
+
+test('HR and Dev can reset non-privileged staff passwords; privileged targets stay management-only', async () => {
+  const fiberId = 'EMP-RESET-FIBER-001';
+  const devId = 'EMP-RESET-DEV-001';
+  const oldFiberHash = await bcrypt.hash('Old.password-123', 10);
+  db.prepare(`
+    INSERT INTO users (id, username, password, fullname, roles, department, is_active)
+    VALUES (?, ?, ?, ?, ?, ?, 1)
+  `).run(fiberId, 'reset-fiber-fixture', oldFiberHash, 'Synthetic Fiber Target', JSON.stringify(['Fiber']), 'Field Operations');
+  db.prepare(`
+    INSERT INTO users (id, username, password, fullname, roles, department, is_active)
+    VALUES (?, ?, ?, ?, ?, ?, 1)
+  `).run(devId, 'reset-dev-fixture', oldFiberHash, 'Synthetic Dev Target', JSON.stringify(['Dev']), 'Information Technology');
+
+  const hrToken = createTestToken({ id: 'EMP-000', username: 'hr.reset-desk', roles: ['HR'], fullname: 'HR Reset Desk' });
+  const devToken = createTestToken({ id: 'EMP-000', username: 'dev.reset-desk', roles: ['Dev'], fullname: 'Dev Reset Desk' });
+  const targetSessionId = createTestToken({ id: fiberId, username: 'reset-fiber-fixture', roles: ['Fiber'], fullname: 'Synthetic Fiber Target' });
+  const targetSession = jwt.verify(targetSessionId, process.env.JWT_SECRET).sid;
+
+  // NOC is not an allowed role for a password reset.
+  assert.equal((await api(`/api/auth/staff/${fiberId}/password`, {
+    method: 'POST', authToken: nocToken, body: { newPassword: 'Reset.password-456' }
+  })).status, 403);
+
+  // Unknown target 404s.
+  assert.equal((await api('/api/auth/staff/EMP-NO-SUCH/password', {
+    method: 'POST', authToken: hrToken, body: { newPassword: 'Reset.password-456' }
+  })).status, 404);
+
+  // Short passwords and re-using the old password are refused.
+  assert.equal((await api(`/api/auth/staff/${fiberId}/password`, {
+    method: 'POST', authToken: hrToken, body: { newPassword: 'short' }
+  })).status, 400);
+  assert.equal((await api(`/api/auth/staff/${fiberId}/password`, {
+    method: 'POST', authToken: hrToken, body: { newPassword: 'Old.password-123' }
+  })).status, 400);
+
+  // HR cannot reset a privileged (Dev) target; Dev can.
+  assert.equal((await api(`/api/auth/staff/${devId}/password`, {
+    method: 'POST', authToken: hrToken, body: { newPassword: 'Reset.password-456' }
+  })).status, 403);
+  const devReset = await api(`/api/auth/staff/${devId}/password`, {
+    method: 'POST', authToken: devToken, body: { newPassword: 'Reset.password-456' }
+  });
+  assert.equal(devReset.status, 200);
+  assert.equal((await devReset.json()).target.fullname, 'Synthetic Dev Target');
+
+  // HR resets the non-privileged target: the password changes, sessions die,
+  // and an audit event is written. HR may not read the new password.
+  const hrReset = await api(`/api/auth/staff/${fiberId}/password`, {
+    method: 'POST', authToken: hrToken, body: { newPassword: 'Reset.password-456' }
+  });
+  assert.equal(hrReset.status, 200);
+  assert.equal((await hrReset.json()).otherSessionsRevoked, 1);
+  const changedHash = db.prepare('SELECT password FROM users WHERE id = ?').get(fiberId).password;
+  assert.notEqual(changedHash, oldFiberHash);
+  assert.equal(await bcrypt.compare('Reset.password-456', changedHash), true);
+  assert.ok(db.prepare('SELECT revoked_at FROM user_sessions WHERE id = ?').get(targetSession).revoked_at);
+  const audit = db.prepare("SELECT action, actor_label, new_value_json FROM audit_logs WHERE entity_type = 'user_security' AND entity_id = ? AND action = 'password_reset_by_admin'").get(fiberId);
+  assert.ok(audit, 'expected audit row');
+  assert.equal(audit.actor_label, 'HR Reset Desk');
+  assert.deepEqual(JSON.parse(audit.new_value_json), { otherSessionsRevoked: 1 });
+  assert.doesNotMatch(JSON.stringify(audit), /Reset\\.password-456/);
+  assert.equal((await api('/api/auth/login', {
+    method: 'POST', authToken: '', body: { username: 'reset-fiber-fixture', password: 'Old.password-123' }
+  })).status, 401);
+  assert.equal((await api('/api/auth/login', {
+    method: 'POST', authToken: '', body: { username: 'reset-fiber-fixture', password: 'Reset.password-456' }
+  })).status, 200);
+});

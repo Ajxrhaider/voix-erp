@@ -107,6 +107,21 @@ const passwordChangeRateLimiter = createLoginRateLimiter({
   }
 });
 
+// A reset is an administrative act, not a second password guess: its own
+// bucket, keyed on the operator so an admin can reset a whole directory without
+// racing a self-service lockout, while a scripted loop still gets throttled.
+const adminPasswordResetLimiter = createLoginRateLimiter({
+  maxAttemptsPerAccount: 30,
+  maxAttemptsPerIp: 100,
+  windowMs: 15 * 60 * 1000,
+  message: 'Too many password-reset attempts. Try again shortly.',
+  getKeys: (req) => {
+    const ipAddress = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 128);
+    const userId = String(req.user?.id || 'unknown').slice(0, 128);
+    return [`reset-ip:${ipAddress}`, `reset-account:${userId}`];
+  }
+});
+
 export const authenticateToken = (req, res, next) => {
   const authHeader = req.headers['authorization'];
   const token = typeof authHeader === 'string' ? authHeader.split(' ')[1] : '';
@@ -626,6 +641,79 @@ router.post('/change-password', authenticateToken, passwordChangeRateLimiter.mid
     return res.json({
       message: 'Password updated. Other active sessions have been signed out.',
       otherSessionsRevoked: result.revokedSessions
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// Admin password reset. A staff account is a security object: when HR or Dev
+// resets one, every live session for the account must die (the person holds a
+// credential nothing can verify), the action must be audited with the actor's
+// identity, and a privilege-gated target may only be reset by someone
+// entitled to grant that role. The target's own client never learns the new
+// password; the operator hands it over out of band.
+router.post('/staff/:id/password', authenticateToken, adminPasswordResetLimiter.middleware, requireRoles(['GM', 'Management', 'HR', 'Dev']), async (req, res, next) => {
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ message: 'Provide a new password.' });
+  }
+  const newPassword = body.newPassword;
+  const passwordError = validateNewPassword(newPassword);
+  if (passwordError) return res.status(400).json({ message: passwordError });
+
+  try {
+    const targetId = String(req.params.id || '').trim().slice(0, 160);
+    if (!targetId) return res.status(400).json({ message: 'Provide a staff ID.' });
+    const target = db.prepare('SELECT id, fullname, roles FROM users WHERE id = ?').get(targetId);
+    if (!target) return res.status(404).json({ message: 'Staff account not found.' });
+
+    const targetRoles = parseJsonStringArray(target.roles);
+    if (targetRoles.some((role) => PRIVILEGED_STAFF_ROLES.has(role))
+      && !canManagePrivilegedStaffRoles(req.user)) {
+      return res.status(403).json({ message: 'Only management, GM or Dev can reset privileged staff passwords.' });
+    }
+
+    const storedHash = db.prepare('SELECT password FROM users WHERE id = ?').get(targetId).password;
+    if (await bcrypt.compare(newPassword, storedHash)) {
+      return res.status(400).json({ message: 'Choose a password you have not used for this account.' });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const actorLabel = req.user.fullname || req.user.username || 'Staff';
+    const selfReset = req.user.id === targetId;
+    const revokedSessionIds = selfReset
+      ? db.prepare(`
+        SELECT id FROM user_sessions
+        WHERE user_id = ? AND id <> ? AND revoked_at IS NULL
+      `).all(targetId, req.user.sid).map((session) => session.id)
+      : db.prepare(`
+        SELECT id FROM user_sessions
+        WHERE user_id = ? AND revoked_at IS NULL
+      `).all(targetId).map((session) => session.id);
+
+    const reset = db.transaction(() => {
+      db.prepare('UPDATE users SET password = ? WHERE id = ?').run(passwordHash, targetId);
+      if (revokedSessionIds.length) {
+        const placeholders = revokedSessionIds.map(() => '?').join(', ');
+        db.prepare(`UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`).run(...revokedSessionIds);
+      }
+      writeAuditLog({
+        actorUserId: req.user.id,
+        actorLabel,
+        entityType: 'user_security',
+        entityId: targetId,
+        action: 'password_reset_by_admin',
+        newValue: { otherSessionsRevoked: revokedSessionIds.length }
+      });
+    });
+    reset.immediate();
+    adminPasswordResetLimiter.clearAttempts(req);
+    emitSessionRevoked(req.io, revokedSessionIds);
+    return res.json({
+      message: `Password reset for ${target.fullname}. Live sign-in sessions have been revoked.`,
+      otherSessionsRevoked: revokedSessionIds.length,
+      target: { id: target.id, fullname: target.fullname }
     });
   } catch (error) {
     return next(error);
