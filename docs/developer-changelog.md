@@ -107,6 +107,39 @@ four places: `detectKind`, the row filter in `buildSheetRows`, the extraction in
 the matching `import*` function, and the footer text in
 `client/src/pages/Customers.jsx`.
 
+## Button audit
+
+`npm run test:buttons` (`scripts/button-audit.js`) presses every enabled button
+on every routed page and reports any that produce a server error, a JavaScript
+exception, or a request to an endpoint that does not exist.
+
+Why "every button" needs a script rather than care: the e2e smoke test walks the
+paths somebody wrote down. A button that was never in a test is exactly the one
+that silently rots — wired to an endpoint that was renamed, or to nothing at all.
+
+How it stays honest:
+
+- **It seeds a record of each kind first.** An empty database has no rows, so no
+  edit/delete/assign buttons exist to press, and the audit reports a clean run by
+  having tested nothing. One inventory item, sales lead, customer, ticket,
+  deployment and staff account are created through the API before the sweep.
+- **It presses revealed buttons too.** Tabs and dialogs are only reachable after
+  a click, so after pressing a button that changes what is on screen, the audit
+  re-enters that state and presses what appeared.
+- **`400`/`422` are not failures.** Pressing Save on an empty form must be refused
+  by the API; that is correct. `404` and `405` are failures — the button is wired
+  to something that is not there — as is anything `5xx` and any `pageerror`.
+- **Destructive and session-ending buttons are skipped by name** and covered by
+  the smoke test instead, where the expected outcome is known.
+
+The static half of the check runs in CI: `server/routes/apiContract.test.js`
+reads every `/api/...` literal out of the client bundle and requires each one to
+resolve to a router mounted in `server/server.js` and a route declared in that
+router. A literal client segment may not be satisfied by a server `:param` —
+otherwise a typo would match `router.get('/:id')` and pass. A client template
+placeholder such as `${action}` may stand in for a literal, because a handful of
+calls pick between two real endpoints at runtime.
+
 ## Drafting an entry from commits
 
 IT Admin → Developer changelog → **Draft entry** reads recent commits and

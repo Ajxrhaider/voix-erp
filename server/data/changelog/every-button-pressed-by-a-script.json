@@ -1,0 +1,18 @@
+{
+  "id": "every-button-pressed-by-a-script",
+  "title": "Audit every button with a script, and pin the API contract in CI",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "No button on the interface was known to be broken, and no test could have proved it: the browser suite walks the paths somebody remembered to write down, so a button wired to a renamed endpoint was invisible. A script now presses every enabled button on all 19 routed pages — as an administrator and as each desk role — and reports any that produce a 404, 405, a 5xx or a JavaScript exception. It creates one record of each kind first, because an empty database turns the audit into a clean run that tested nothing. 244 buttons were pressed as administrator and 231 more across Customer Service, Accounting, NOC, Fiber, Sales and HR; nothing failed. The static half runs in CI: every `/api` path in the client bundle must resolve to a mounted router and a declared route.",
+  "details": [
+    "scripts/button-audit.js presses every enabled button on 19 routes against a disposable database",
+    "buttons that only appear after a click (tabs, dialogs) are reached by re-entering that state and pressed too",
+    "seeds an inventory item, sales lead, customer, ticket, deployment and staff account so row actions exist",
+    "signed in as a desk role, not just the override administrator, to find buttons the API then refuses",
+    "400 and 422 are not findings: refusing an empty form is the API working",
+    "server/routes/apiContract.test.js fails when a client calls an endpoint that does not exist",
+    "a literal client segment cannot be satisfied by a server :param, so a typo cannot pass",
+    "findings now exit non-zero, so the audit can gate a release"
+  ],
+  "sequence": 49
+}
