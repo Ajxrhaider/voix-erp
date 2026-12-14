@@ -48,12 +48,30 @@ describe('selectTicketsNeedingAttention', () => {
   });
 
   it('orders breaches before at-risk work and overall by remaining time', () => {
+    // The ordering is the contract, so assert it directly. Picking a date that
+    // is "surely at risk" makes this test depend on the weekday and the hour it
+    // runs at: a Medium ticket received yesterday is still inside its window on
+    // a Monday morning and past it on a Saturday, and the assertion then fails
+    // for a reason that has nothing to do with sorting.
     const selection = selectTicketsNeedingAttention([
       ticket('TKT-RISK-LOW', { priority: 'Medium', date_received: day(1) }),
       ticket('TKT-BREACHED', { date_received: day(9) })
     ], { limit: 5 });
-    expect(selection.total).toBe(2);
+
     expect(selection.rows[0].ticket.id).toBe('TKT-BREACHED');
+    expect(selection.rows[0].sla.state).toBe('breached');
+
+    const rank = (state) => (state === 'breached' ? 0 : state === 'at_risk' ? 1 : 2);
+    const ranks = selection.rows.map((row) => rank(row.sla.state));
+    expect(ranks).toEqual([...ranks].sort((left, right) => left - right));
+
+    // And within the same rank, the least time left comes first.
+    for (let index = 1; index < selection.rows.length; index += 1) {
+      const previous = selection.rows[index - 1];
+      const current = selection.rows[index];
+      if (rank(previous.sla.state) !== rank(current.sla.state)) continue;
+      expect(previous.sla.remaining_minutes).toBeLessThanOrEqual(current.sla.remaining_minutes);
+    }
   });
 
   it('restricts the preview to the requested limit', () => {

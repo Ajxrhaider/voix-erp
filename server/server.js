@@ -38,6 +38,7 @@ import fieldOpsRoutes from './routes/fieldOps.js';
 import inventoryRoutes from './routes/inventory.js';
 import accountingRoutes from './routes/accounting.js';
 import paymentWebhookRoutes from './routes/paymentWebhooks.js';
+import pageAccessRoutes from './routes/pageAccess.js';
 import testDataResetRoutes from './routes/testDataReset.js';
 import developerChangelogRoutes from './routes/developerChangelog.js';
 import workspaceRoutes from './routes/workspaces.js';
@@ -121,6 +122,7 @@ app.use('/api/accounting', accountingRoutes);
 app.use('/api/webhooks/payments', paymentWebhookRoutes);
 app.use('/api/admin/test-data-reset', testDataResetRoutes);
 app.use('/api/admin/developer-changelog', developerChangelogRoutes);
+app.use('/api/admin/page-access', pageAccessRoutes);
 
 // Health endpoints expose only liveness/readiness and never leak database details.
 app.use(createHealthRouter(db));

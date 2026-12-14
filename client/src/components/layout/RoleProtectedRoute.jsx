@@ -12,11 +12,11 @@ import { AppContext } from '../../context/AppContext';
 import { hasModuleAccess, hasRoleWorkspaceAccess } from '../../utils/moduleAccess.js';
 
 export default function RoleProtectedRoute({ modulePath, workspaceRole, children }) {
-  const { user } = useContext(AppContext);
+  const { user, pageGrants } = useContext(AppContext);
   // This improves navigation UX; the API must independently enforce authorization.
   const allowed = workspaceRole
     ? hasRoleWorkspaceAccess(user?.roles, workspaceRole)
-    : hasModuleAccess(user?.roles, modulePath);
+    : hasModuleAccess(user?.roles, modulePath, pageGrants, user?.id);
   if (!allowed) return <Navigate to="/" replace />;
   return children;
 }

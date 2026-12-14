@@ -107,6 +107,42 @@ four places: `detectKind`, the row filter in `buildSheetRows`, the extraction in
 the matching `import*` function, and the footer text in
 `client/src/pages/Customers.jsx`.
 
+## Page access
+
+Pages used to be reachable only through `MODULE_ACCESS_ROLES` — a role-to-page
+map in `shared/moduleAccess.js`. That map is the *default audience*, and it stays
+in code: it is what each seeded role means. `page_access_grants` adds one page to
+one role, or to one person, on top of it.
+
+Four rules keep this from becoming a permission system nobody can reason about:
+
+1. **Grants only add.** A share can open a page the role map would have refused.
+   There is no revoke, because a revoke needs a rule for "what if the desk that
+   owns the page loses it" and the honest answer is "another administrator, who
+   may be the one locked out". "Remove" therefore means *return to default*,
+   which is always reachable.
+2. **A share buys reads, not writes.** `hasGrantedPageAccess` is what the API
+   asks. It ignores the default map and the management override, so a shared
+   Accounting tab loads the ledger and cannot post to it: every write keeps its
+   own `requireRoles` list.
+3. **The default map still applies to routes that are narrower than the page.**
+   `/api/tickets` refuses Admin and Sales although both can open `/cs` — the
+   ticket list is not theirs to enumerate. An earlier version of this feature
+   admitted anybody who could open the page, which quietly overruled every such
+   decision and was caught by `readAccess.integration.test.js`.
+4. **Everybody's pages are not shareable.** Dashboard, notifications and My
+   account are open to all, so a checkbox for them would be a lie.
+
+`server/middleware/pageAccessGuard.js` maps an API path to the page it backs
+(`PAGE_API_PREFIXES`). Adding a page means adding its prefix there; a prefix that
+is missing simply cannot be reached through a share, which is the safe default.
+`/api/auth` and `/api/admin` are deliberately absent — staff records and access
+control are not shareable pages.
+
+Grants are read from the database on the request that needs them and cached per
+payload on the client, so a sidebar that asks about every nav item on every
+render does not turn into a query storm.
+
 ## Local setup
 
 `node_modules` is gitignored, so pulling a commit that bumps Vite or Tailwind leaves an older tree on disk. The symptom is misleading — the dev server reports the *old* version and then fails on a package the new commit added (`Cannot find package '@tailwindcss/postcss' imported from client/postcss.config.js`), which reads like a project bug rather than a missing install.

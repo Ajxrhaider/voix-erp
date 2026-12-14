@@ -39,7 +39,7 @@ function FunctionCard({ icon: Icon, title, description, detail }) {
 
 export default function RoleWorkspace() {
   const { slug = '' } = useParams();
-  const { authFetch, user } = useContext(AppContext);
+  const { authFetch, user, pageGrants } = useContext(AppContext);
   const [responseData, setResponseData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -93,7 +93,7 @@ export default function RoleWorkspace() {
   const userRoles = normalizeRoles(user?.roles);
   const tools = Array.isArray(responseData?.workspace?.tools)
     ? responseData.workspace.tools
-    : catalogWorkspace.tools.filter((tool) => hasModuleAccess(userRoles, tool.path));
+    : catalogWorkspace.tools.filter((tool) => hasModuleAccess(userRoles, tool.path, pageGrants, user?.id));
   const metrics = Array.isArray(responseData?.metrics) ? responseData.metrics : [];
   const actualDepartment = responseData?.actualDepartment || user?.department || 'Not assigned';
   const generatedAt = responseData?.generatedAt ? new Date(responseData.generatedAt) : null;

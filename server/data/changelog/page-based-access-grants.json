@@ -1,0 +1,16 @@
+{
+  "id": "page-based-access-grants",
+  "title": "Share individual pages with a role or one person",
+  "kind": "Feature",
+  "mergedAt": null,
+  "sequence": 142,
+  "summary": "Pages could only be opened by role, and the only way to widen that was to give somebody the whole role. An administrator can now share one page — with a desk, or with one person — from IT Admin. The share is additive: the page opens and its data loads, but approvals and money stages still require the role that owns them, so a shared Accounting tab cannot post to the ledger. Removing a share returns the page to its default audience rather than revoking it, which means no desk can be locked out of its own workspace from this screen.",
+  "details": [
+    "page_access_grants table: one row per page per role or person",
+    "IT Admin panel with a by-role and by-person matrix, audited on every change",
+    "shares are additive: the page and its reads open, writes keep their role gate",
+    "removal returns a page to its default audience, so a desk cannot be locked out",
+    "/api/auth/me returns live roles and grants, so changes apply without re-login",
+    "dashboard, notifications and My account are never shareable — everybody already has them"
+  ]
+}

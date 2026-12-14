@@ -87,7 +87,8 @@ export default function Dashboard() {
     workOrders,
     ledger,
     revenueSummary,
-    hasRole
+    hasRole,
+    pageGrants
   } = useContext(AppContext);
 
   const kpis = {
@@ -110,8 +111,8 @@ export default function Dashboard() {
   const isExecutive = hasRole(['GM', 'Management', 'HR', 'Accounting', 'Sales']);
   // Only roles that can open the Service Levels report get its headline strip;
   // showing a warning about a page somebody cannot open would be a dead end.
-  const canSeeSla = hasModuleAccess(user?.roles, '/sla');
-  const canOpen = (path) => hasModuleAccess(user?.roles, path);
+  const canSeeSla = hasModuleAccess(user?.roles, '/sla', pageGrants, user?.id);
+  const canOpen = (path) => hasModuleAccess(user?.roles, path, pageGrants, user?.id);
   const currentDate = new Date().toLocaleDateString('en-NG', {
     weekday: 'long',
     month: 'long',
@@ -122,7 +123,7 @@ export default function Dashboard() {
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const firstName = String(user?.fullname || '').trim().split(/\s+/)[0] || 'there';
   const quickLinks = MODULE_NAV_ITEMS
-    .filter((item) => item.path !== '/' && hasModuleAccess(user?.roles, item.path))
+    .filter((item) => item.path !== '/' && hasModuleAccess(user?.roles, item.path, pageGrants, user?.id))
     .slice(0, 6);
   const activeAssignments = (workOrders || [])
     .filter((workOrder) => workOrder.status === 'Assigned' || workOrder.status === 'On Site')

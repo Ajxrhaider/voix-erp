@@ -10,7 +10,10 @@ export {
   MODULE_ACCESS_ROLES,
   MODULE_NAV_ITEMS,
   OVERRIDE_ROLES,
+  hasGrantedPageAccess,
   hasModuleAccess,
+  isGrantablePage,
+  normalizePageGrants,
   hasRoleWorkspaceAccess,
   normalizeRoles
 } from '../../../shared/moduleAccess.js';

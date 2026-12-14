@@ -51,8 +51,8 @@ const NAV_ICONS = {
 
 export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen, closeButtonRef }) {
   const location = useLocation();
-  const { user } = useContext(AppContext);
-  const allowedLinks = MODULE_NAV_ITEMS.filter((item) => hasModuleAccess(user?.roles, item.path));
+  const { user, pageGrants } = useContext(AppContext);
+  const allowedLinks = MODULE_NAV_ITEMS.filter((item) => hasModuleAccess(user?.roles, item.path, pageGrants, user?.id));
   const closeMobileMenu = () => setIsMobileMenuOpen?.(false);
   const displayName = user?.fullname || user?.username || 'Voix user';
   const primaryRole = (user?.roles || [])[0] || 'Workspace member';
