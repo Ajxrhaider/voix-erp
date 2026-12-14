@@ -63,7 +63,7 @@ test('typed money parses into kobo', () => {
 
 test('kobo format back for printing', () => {
   assert.equal(formatKobo(1250050), '12,500.50');
-  assert.equal(formatKobo(1250050, { withSymbol: true }), '₦12,500.50');
+  assert.equal(formatKobo(1250050, { withSymbol: true }), 'NGN 12,500.50');
   assert.equal(formatKobo(0), '0.00');
   assert.equal(formatKobo('nonsense'), '0.00');
 });

@@ -9,6 +9,7 @@
 import React, { useState, useContext, useMemo, useRef } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { PackageSearch, Plus, ArrowRightSquare, Search, X, ClipboardCheck, LoaderCircle } from 'lucide-react';
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
@@ -38,6 +39,10 @@ export default function Inventory() {
   const adjustmentUnknownRef = useRef(false);
   const [adjustmentUnknown, setAdjustmentUnknown] = useState(false);
   const [issuingRequisitionIds, setIssuingRequisitionIds] = useState(() => new Set());
+  // Escape closes the count and procurement dialogs unless a save is in flight
+  // or an outcome is unknown and needs the operator's explicit acknowledgement.
+  useEscapeToClose(Boolean(adjustingItem), () => { setAdjustingItem(null); setErrorMessage(''); }, { enabled: !isAdjusting && !adjustmentUnknown });
+  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isAddingItem && !procurementUnknown });
   const [formData, setFormData] = useState(blankInventoryForm);
   const [errorMessage, setErrorMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -250,7 +255,7 @@ export default function Inventory() {
       )}
       headerActions={
         hasRole(['Accounting', 'Admin']) && (
-          <button onClick={openProcurementModal} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Add Stock (Auto-Expense)</button>
+          <button type="button" onClick={openProcurementModal} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Add Stock (Auto-Expense)</button>
         )
       }
     >

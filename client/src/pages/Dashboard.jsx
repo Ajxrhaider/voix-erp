@@ -22,6 +22,7 @@ import RoleWorkspaceBar from '../components/RoleWorkspaceBar.jsx';
 import AttentionPanel from '../components/ServiceLevels/AttentionPanel.jsx';
 import { MODULE_NAV_ITEMS, hasModuleAccess } from '../utils/moduleAccess.js';
 import { formatMoney } from '../utils/money.js';
+import { buildPendingWork, pendingWorkTotal } from '../utils/pendingWork.js';
 
 const isActiveTicket = (ticket) => !['closed', 'resolved', 'converted to work order'].includes(String(ticket.status || '').trim().toLowerCase());
 const isActiveWorkOrder = (workOrder) => !['fulfilled', 'closed', 'cancelled', 'canceled'].includes(String(workOrder.status || '').trim().toLowerCase());
@@ -85,6 +86,7 @@ export default function Dashboard() {
     deploymentSummary,
     tickets,
     workOrders,
+    requisitions,
     ledger,
     revenueSummary,
     hasRole,
@@ -128,6 +130,18 @@ export default function Dashboard() {
   const activeAssignments = (workOrders || [])
     .filter((workOrder) => workOrder.status === 'Assigned' || workOrder.status === 'On Site')
     .slice(0, 4);
+  // "All pending tasks on the dashboard" from the requirements checklist: one
+  // role-scoped strip of everything still waiting on somebody, with a link to
+  // the page where each item is acted on. Only pages the account can open are
+  // offered, so the section never becomes a dead end.
+  const pendingCards = buildPendingWork({
+    tickets,
+    workOrders,
+    deployments,
+    requisitions,
+    canOpen
+  }).filter((card) => card.count > 0);
+  const pendingTotal = pendingWorkTotal(pendingCards);
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 pb-10">
@@ -164,6 +178,45 @@ export default function Dashboard() {
       <RoleWorkspaceBar />
 
       {canSeeSla && <AttentionPanel tickets={tickets || []} />}
+
+      {pendingCards.length > 0 && (
+        <section aria-labelledby="pending-work-title" className="space-y-3">
+          <div className="flex flex-wrap items-end justify-between gap-2 px-1">
+            <div>
+              <h2 id="pending-work-title" className="text-base font-extrabold tracking-tight text-slate-950">Pending work</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Everything still waiting on a person, scoped to the pages you can open</p>
+            </div>
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-900">
+              {pendingTotal.toLocaleString('en-NG')} open item{pendingTotal === 1 ? '' : 's'}
+            </span>
+          </div>
+          <div className="erp-readable-list grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {pendingCards.map((card, index) => {
+              const Icon = card.href === '/deployments' ? Server
+                : card.href === '/work-orders' ? Wrench
+                  : card.href === '/cs' ? Headset : FileSignature;
+              return (
+                <Link
+                  key={card.id}
+                  to={card.href}
+                  style={{ '--stagger-index': index }}
+                  className="app-stagger-item group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md focus-visible:ring-2 focus-visible:ring-voix-500"
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${card.tone}`}>
+                      <Icon aria-hidden="true" className="h-4 w-4" />
+                    </span>
+                    <ArrowUpRight aria-hidden="true" className="h-4 w-4 text-slate-300 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-voix-600" />
+                  </span>
+                  <span className="mt-3 block text-2xl font-black tracking-tight text-slate-950">{card.count.toLocaleString('en-NG')}</span>
+                  <span className="mt-0.5 block text-xs font-bold text-slate-700">{card.title}</span>
+                  <span className="mt-1 block text-[11px] leading-snug text-slate-500">{card.detail}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {isExecutive && (
         <section aria-labelledby="executive-snapshot-title" className="space-y-3">

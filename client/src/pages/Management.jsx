@@ -13,7 +13,7 @@ import { BarChart3, TrendingUp, Network, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import AttentionPanel from '../components/ServiceLevels/AttentionPanel.jsx';
 import { getBusinessIsoDate } from '../utils/billingDates.js';
-import { formatMoney } from '../utils/money.js';
+import { formatMoney, toAmount } from '../utils/money.js';
 
 export default function Management() {
   const { ledger, sales, deployments, customers, tickets } = useContext(AppContext);
@@ -21,9 +21,11 @@ export default function Management() {
   // The KPIs and the export share one calculation so the CSV can never disagree
   // with what management just read on screen.
   const figures = useMemo(() => {
-    const income = ledger.filter(l => l.type === 'Income').reduce((sum, l) => sum + (l.gross_amount || 0), 0);
-    const expenses = ledger.filter(l => l.type === 'Expense').reduce((sum, l) => sum + (l.gross_amount || 0), 0);
-    const pipeline = sales.filter(s => s.stage !== 'Closing/Won' && s.stage !== 'Lost').reduce((sum, s) => sum + (s.amount || 0), 0);
+    // Amounts arriving from imports or legacy rows may be strings; toAmount()
+    // normalises them so the KPIs and export can never show "NaN".
+    const income = ledger.filter(l => l.type === 'Income').reduce((sum, l) => sum + toAmount(l.gross_amount), 0);
+    const expenses = ledger.filter(l => l.type === 'Expense').reduce((sum, l) => sum + toAmount(l.gross_amount), 0);
+    const pipeline = sales.filter(s => s.stage !== 'Closing/Won' && s.stage !== 'Lost').reduce((sum, s) => sum + toAmount(s.amount), 0);
     const activeDeployments = deployments.filter(row => String(row.status || '').toLowerCase() !== 'completed').length;
     return { income, expenses, pipeline, activeDeployments };
   }, [ledger, sales, deployments]);

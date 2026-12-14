@@ -13,6 +13,7 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 import CsvExportButton from '../components/CsvExportButton.jsx';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import {
@@ -129,6 +130,8 @@ export default function FiberKpi() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [draft, setDraft] = useState(() => blankDraft());
+  // Escape closes the scorecard dialog unless a score is being saved.
+  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isSaving });
   const requestGeneration = useRef(0);
 
   /** Technicians that can be scored: active staff with a field-facing role. */

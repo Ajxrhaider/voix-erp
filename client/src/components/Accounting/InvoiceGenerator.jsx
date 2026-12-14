@@ -7,6 +7,7 @@
  * describes how the client, server and shared modules fit together.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEscapeToClose } from '../../hooks/useEscapeToClose.js';
 import { Ban, Download, FilePlus2, FileText, LoaderCircle, Plus, Trash2, Undo2, Wallet, X } from 'lucide-react';
 import { getBusinessIsoDate } from '../../utils/billingDates.js';
 import CsvExportButton from '../CsvExportButton.jsx';
@@ -101,6 +102,10 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [reversingId, setReversingId] = useState('');
+  // Escape closes the newest invoice dialog; saves in flight keep theirs open.
+  useEscapeToClose(Boolean(voidTarget), () => setVoidTarget(null), { enabled: !voiding });
+  useEscapeToClose(Boolean(paymentTarget), () => setPaymentTarget(null), { enabled: !paymentSaving });
+  useEscapeToClose(formOpen, () => setFormOpen(false), { enabled: !saving });
 
   // Both requests share one signal so closing the tab or unmounting the panel
   // cannot leave a state update behind; a failure is retryable in place.

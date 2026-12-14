@@ -1,0 +1,21 @@
+{
+  "id": "escape-dialogs-pending-work-and-print-fit",
+  "title": "Escape closes every dialog, a dashboard pending-work strip, and print fits the page",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "A broad pass over accessibility, print and dashboard gaps. Every modal dialog now closes on Escape through a shared, stack-aware hook and exposes role=dialog/aria-modal with a labelled heading, while a dialog that is mid-save ignores Escape until the request settles. The dashboard gains a role-scoped Pending work strip (requisitions, installations, work orders, open tickets) that only links to pages the account can open. On phones the header notification panel no longer opens off the left of the screen. The accounting day book prints inside the 703px A4 width instead of clipping its last columns, HR uses the shared ModuleLayout header, shared numberToWords writes NGN instead of the naira glyph, and 49 untyped buttons are pinned to type=button so they cannot submit an enclosing form.",
+  "details": [
+    "new useEscapeToClose hook with a module-level dialog stack; only the top-most dialog closes and event.defaultPrevented is respected",
+    "Escape wired into 20 pages and components (Accounting, Admin, Customer Service, Customers, Deployments, Fiber, Fiber KPI, HR, Inventory, NOC, Requisitions, Sales, Tickets, Work Orders and the accounting/CRM modals), disabled while a save is in flight",
+    "role=dialog, aria-modal and aria-labelledby added to the nine remaining modals in Customer Service, Deployments, Fiber, Tickets and HR",
+    "49 untyped non-form buttons pinned to type=button across 12 files",
+    "new pendingWork helper with unit tests; dashboard Pending work strip filtered by module access, plus a Dashboard UI test for the Customer Service role",
+    "Header notification panel is fixed to the header box below sm and anchored to the bell from sm up, verified from 320px to 1365px",
+    "accounting day-book print columns no longer overflow the A4 content width; print pass clean on all 19 routes",
+    "Accounting and Management totals use toAmount and parseInt now always passes radix 10; several JSON responses fall back to {} on malformed bodies",
+    "HR now uses ModuleLayout for its header, CSV export and Print button",
+    "shared numberToWords formatKobo(withSymbol) writes NGN instead of the naira glyph, matching client money helpers",
+    "docs/feature-audit.md updated with the new behaviours"
+  ],
+  "sequence": 49
+}

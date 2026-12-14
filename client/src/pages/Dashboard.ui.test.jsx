@@ -82,6 +82,47 @@ describe('executive dashboard aggregate values', () => {
     expect(screen.getAllByText('NGN 0').length).toBeGreaterThanOrEqual(2);
   });
 
+  it('shows the pending-work strip only for pages the role can open', () => {
+    // Customer Service can open /cs and /work-orders but not /deployments, so
+    // the pending cards must skip the installation count for that role.
+    const roles = ['Customer Service'];
+    const contextValue = {
+      user: { fullname: 'Synthetic CS Viewer', roles },
+      customers: [],
+      customerSummary: { active_subscribers: 0 },
+      sales: [],
+      salesSummary: { pipeline_value: 0 },
+      deployments: [{ id: 'DEP-1', status: 'Pending' }],
+      deploymentSummary: { pending_count: 1 },
+      tickets: [
+        { id: 'TKT-1', status: 'Open', created_at: '2026-01-01T00:00:00.000Z' },
+        { id: 'TKT-2', status: 'Resolved', created_at: '2026-01-01T00:00:00.000Z' }
+      ],
+      workOrders: [{ id: 'WO-1', status: 'Assigned' }, { id: 'WO-2', status: 'Fulfilled' }],
+      requisitions: [{ id: 'REQ-1', approval_stage: 'Pending GM' }],
+      ledger: [],
+      revenueSummary: { gross_income_kobo: 0 },
+      hasRole: (allowedRoles = []) => allowedRoles.some((role) => roles.includes(role))
+    };
+
+    render(
+      <MemoryRouter>
+        <AppContext.Provider value={contextValue}>
+          <Dashboard />
+        </AppContext.Provider>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('heading', { name: 'Pending work' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Open service tickets/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Work orders in progress/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Installations pending/ })).toBeNull();
+    // Three open items for this role: one ticket, one work order and one
+    // requisition. Installations are excluded because /deployments is closed.
+    expect(screen.getByRole('link', { name: /Requisitions awaiting action/ })).toBeTruthy();
+    expect(screen.getByText('3 open items')).toBeTruthy();
+  });
+
   it('sums only finite ledger amounts when no revenue summary is available', () => {
     const roles = ['Accounting'];
     const contextValue = {

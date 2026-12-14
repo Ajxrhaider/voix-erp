@@ -9,6 +9,7 @@
 import React, { useContext, useMemo, useState } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 import TicketActivityModal from '../components/TicketActivityModal.jsx';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { canEscalateTicket, isDispatchableTicket, isTechnicalTicket } from '../utils/ticketFilters.js';
@@ -28,6 +29,8 @@ export default function NOC() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [activityTicket, setActivityTicket] = useState(null);
+  // Escape closes the dispatch dialog unless the work order is being created.
+  useEscapeToClose(Boolean(convertTicket), () => { setConvertTicket(null); setErrorMessage(''); }, { enabled: !isDispatching });
 
   const canEscalateTickets = typeof hasRole === 'function' && hasRole(['NOC', 'HOD NOC']);
   const networkTickets = useMemo(

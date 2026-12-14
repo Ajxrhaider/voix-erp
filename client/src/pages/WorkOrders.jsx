@@ -13,6 +13,7 @@ import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { Wrench, CheckSquare, PackagePlus, Trash2, Search, X } from 'lucide-react';
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
 import RequisitionRecovery, { isDefiniteRequisitionRejection, useRequisitionRecovery } from '../components/RequisitionRecovery.jsx';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 
 const parseMaterials = (value) => parseJsonObjectArray(value);
 
@@ -32,6 +33,9 @@ export default function WorkOrders() {
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [requestStatus, setRequestStatus] = useState('');
   const [isFulfillSubmitting, setIsFulfillSubmitting] = useState(false);
+  // Escape closes the materials / completion dialogs unless a request is in flight.
+  useEscapeToClose(isMatReqModalOpen, () => { setErrorMessage(''); setIsMatReqModalOpen(false); }, { enabled: !isReqSubmitting && !checkingStatus });
+  useEscapeToClose(isFulfillModalOpen, () => { setErrorMessage(''); setIsFulfillModalOpen(false); }, { enabled: !isFulfillSubmitting });
   const [activeWO, setActiveWO] = useState(null);
   
   const [reqData, setReqData] = useState({ type: 'Materials', purpose: '', materials_list: [], work_order_id: '' });
@@ -298,9 +302,9 @@ export default function WorkOrders() {
               
               {wo.status !== 'Fulfilled' && (
                 <div className="flex flex-col xl:flex-row gap-2 mt-4 pt-4 border-t border-slate-200">
-                  <button disabled={Boolean(pendingKey)} onClick={() => handleOpenReq(wo)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 px-3 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 w-full shadow-sm"><PackagePlus className="w-3.5 h-3.5"/> Request Materials</button>
+                  <button type="button" disabled={Boolean(pendingKey)} onClick={() => handleOpenReq(wo)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 px-3 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 w-full shadow-sm"><PackagePlus className="w-3.5 h-3.5"/> Request Materials</button>
                   {canCompleteWorkOrders && (
-                  <button onClick={() => handleOpenFulfill(wo)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 w-full shadow-sm"><CheckSquare className="w-3.5 h-3.5"/> Mark Fulfilled</button>
+                  <button type="button" onClick={() => handleOpenFulfill(wo)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2.5 sm:py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 w-full shadow-sm"><CheckSquare className="w-3.5 h-3.5"/> Mark Fulfilled</button>
                   )}
                 </div>
               )}

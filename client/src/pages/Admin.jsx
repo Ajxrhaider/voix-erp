@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Database, LoaderCircle, LockKeyhole, Server, ShieldAlert, Trash2, UserRoundPlus } from 'lucide-react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 import DeveloperChangelog from '../components/DeveloperChangelog.jsx';
 import PageAccessManager from '../components/Admin/PageAccessManager.jsx';
 
@@ -67,6 +68,8 @@ export default function Admin() {
     setCurrentPassword('');
     setResetError('');
   };
+  // Escape dismisses the confirmation dialog without running the reset.
+  useEscapeToClose(resetDialogOpen, closeResetDialog, { enabled: !resetting });
 
   const submitReset = async (event) => {
     event.preventDefault();

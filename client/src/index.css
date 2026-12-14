@@ -346,6 +346,19 @@ body {
     font-size: 11px;
   }
 
+  /* The screen rule below sets every `text-xs`/`text-[11px]` cell to 0.875rem
+     and, because `:is()` carries the specificity of its most specific
+     argument, it beat the 11px table size above. On paper that made the
+     accounting day book overflow the 703px A4 content box and clip its last
+     columns. Repeating the selector later in the cascade restores the compact
+     print size without touching screen typography. */
+  .erp-readable-table :is(
+    [class*="text-xs"], [class*="text-[9px]"], [class*="text-[10px]"],
+    [class*="text-[11px]"], [class*="text-[12px]"], [class*="text-[13px]"]
+  ) {
+    font-size: 10px;
+  }
+
   .erp-readable-table tr {
     break-inside: avoid;
   }

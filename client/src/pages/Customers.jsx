@@ -11,6 +11,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { AlertTriangle, CreditCard, LoaderCircle, MapPin, Plus, Search, Upload, Users, X } from 'lucide-react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 import CustomerProfileModal from '../components/CRM/CustomerProfileModal';
 import { addMonthsClamped, getBusinessIsoDate } from '../utils/billingDates.js';
 import { EMPTY_CUSTOMER_FILTERS, filterAndSortCustomers } from '../utils/customerFilters.js';
@@ -119,6 +120,13 @@ export default function Customers() {
   const [groupAssignmentsPending, setGroupAssignmentsPending] = useState({});
   const groupAssignmentsInFlight = useRef(new Set());
   const [isImporting, setIsImporting] = useState(false);
+
+  // Escape closes the customer form, payment sheet and group dialog one at a
+  // time (newest on top). Saves in flight keep their dialog open; the legacy
+  // import confirmation keeps its own listener because it also traps Tab.
+  useEscapeToClose(isGroupModalOpen, () => setIsGroupModalOpen(false));
+  useEscapeToClose(isPaymentModalOpen, () => setIsPaymentModalOpen(false), { enabled: !isPaymentSaving });
+  useEscapeToClose(isCustomerModalOpen, () => cancelCustomerModal(), { enabled: !isCustomerSaving });
   const [pendingImportFiles, setPendingImportFiles] = useState([]);
   const [importAcknowledged, setImportAcknowledged] = useState(false);
   const [customerForm, setCustomerForm] = useState(blankCustomer);
@@ -206,7 +214,9 @@ export default function Customers() {
     authFetch('/api/crm/customers/payment-due')
       .then(async (response) => {
         if (!response.ok) return null;
-        const data = await response.json();
+        // A proxy error page or empty body is not JSON; treat it as "no
+        // preference found" rather than an unhandled rejection.
+        const data = await response.json().catch(() => ({}));
         if (isCurrent && Number.isInteger(data.notice_days)) {
           setPaymentReminderDays(data.notice_days);
         }
@@ -728,17 +738,17 @@ export default function Customers() {
       }}
       headerActions={canManageCustomers && (
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-          <button onClick={() => openPaymentModal()} className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-600 sm:w-auto">
+          <button type="button" onClick={() => openPaymentModal()} className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-600 sm:w-auto">
             <CreditCard className="h-4 w-4" /> Record payment
           </button>
-          <button onClick={() => { setFormError(''); setGroupForm({ name: '', group_type: 'line', parent_id: '' }); setIsGroupModalOpen(true); }} className="flex w-full items-center justify-center gap-2 rounded-lg bg-violet-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-violet-600 sm:w-auto">
+          <button type="button" onClick={() => { setFormError(''); setGroupForm({ name: '', group_type: 'line', parent_id: '' }); setIsGroupModalOpen(true); }} className="flex w-full items-center justify-center gap-2 rounded-lg bg-violet-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-violet-600 sm:w-auto">
             <MapPin className="h-4 w-4" /> Location groups
           </button>
-          <button onClick={openCustomerModal} className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-500 sm:w-auto">
+          <button type="button" onClick={openCustomerModal} className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-500 sm:w-auto">
             <Plus className="h-4 w-4" /> Add customer
           </button>
           <input ref={fileInputRef} type="file" disabled={isImporting} accept=".csv,.xlsx,.xls,.html,.htm" multiple onChange={selectImportFiles} className="hidden" />
-          <button ref={importButtonRef} onClick={() => fileInputRef.current?.click()} disabled={isImporting} title="Download Google Sheets as Excel files first; this imports a snapshot and does not sync changes." className="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60 sm:w-auto">
+          <button type="button" ref={importButtonRef} onClick={() => fileInputRef.current?.click()} disabled={isImporting} title="Download Google Sheets as Excel files first; this imports a snapshot and does not sync changes." className="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60 sm:w-auto">
             <Upload className="h-4 w-4" /> {isImporting ? 'Importing…' : 'Import legacy sheets'}
           </button>
         </div>
@@ -747,7 +757,7 @@ export default function Customers() {
       {message && (
         <div role="status" className={`mb-4 flex items-start justify-between gap-3 rounded-xl border p-3 text-sm ${message.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>
           <p>{message.text}</p>
-          <button onClick={() => setMessage(null)} aria-label="Dismiss message" className="rounded p-0.5 opacity-70 hover:opacity-100"><X className="h-4 w-4" /></button>
+          <button type="button" onClick={() => setMessage(null)} aria-label="Dismiss message" className="rounded p-0.5 opacity-70 hover:opacity-100"><X className="h-4 w-4" /></button>
         </div>
       )}
 
@@ -1012,7 +1022,7 @@ export default function Customers() {
                   </td>
                   <td className="whitespace-nowrap p-3 text-right font-mono font-bold text-slate-900">{formatMoney(customer.outstanding_balance, { maximumFractionDigits: 0 })}</td>
                   <td className="p-3 text-right">
-                    <button
+                    <button type="button"
                       onClick={() => loadProfile(customer)}
                       aria-label={`View full profile for ${customer.name}`}
                       title="View full profile"
@@ -1079,7 +1089,7 @@ export default function Customers() {
                 <h2 id="payment-modal-title" className="flex items-center gap-2 text-lg font-black text-slate-900"><CreditCard className="h-5 w-5 text-emerald-700" /> Record subscription payment</h2>
                 <p className="mt-1 text-xs text-slate-500">Payment and profile balance are saved together with an accounting ledger record.</p>
               </div>
-              <button onClick={() => setIsPaymentModalOpen(false)} disabled={isPaymentSaving} aria-label="Close payment dialog" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setIsPaymentModalOpen(false)} disabled={isPaymentSaving} aria-label="Close payment dialog" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50"><X className="h-4 w-4" /></button>
             </div>
 
             {formError && <p role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{formError}</p>}
@@ -1223,7 +1233,7 @@ export default function Customers() {
                 <h2 id="customer-create-title" className="text-lg font-black text-slate-900">Create customer profile</h2>
                 <p className="mt-1 text-xs text-slate-500">Keep service, contact and billing data together in one account.</p>
               </div>
-              <button onClick={cancelCustomerModal} disabled={isCustomerSaving} aria-label="Close customer form" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={cancelCustomerModal} disabled={isCustomerSaving} aria-label="Close customer form" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50"><X className="h-4 w-4" /></button>
             </div>
 
             {formError && <p role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">{formError}</p>}
@@ -1279,7 +1289,7 @@ export default function Customers() {
                 <h2 id="customer-groups-title" className="text-lg font-black text-slate-900">Network location groups</h2>
                 <p className="mt-1 text-xs text-slate-500">Build Main 1 → line → estate → house. Estates can also sit directly under Main 1.</p>
               </div>
-              <button onClick={() => setIsGroupModalOpen(false)} aria-label="Close location group manager" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setIsGroupModalOpen(false)} aria-label="Close location group manager" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
             </div>
 
             <div className="mb-4 flex flex-wrap gap-2 text-[10px] font-bold text-slate-700">

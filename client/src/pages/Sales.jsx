@@ -9,6 +9,7 @@
 import React, { useState, useContext, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { TrendingUp, Plus, MapPin, Search, X, LoaderCircle } from 'lucide-react';
 import { formatMoney } from '../utils/money.js';
@@ -29,6 +30,8 @@ export default function Sales() {
   const { confirm, notify } = useFeedback();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // Escape closes the new-lead dialog unless the lead is being saved.
+  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isSaving });
   const [updatingDealId, setUpdatingDealId] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -128,7 +131,7 @@ export default function Sales() {
         ]
       }}
       headerActions={hasRole(['Sales', 'Management', 'GM', 'Dev']) && (
-        <button onClick={() => { setErrorMessage(''); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Log New Deal</button>
+        <button type="button" onClick={() => { setErrorMessage(''); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Log New Deal</button>
       )}
       kpis={kpis}
       filterBar={(

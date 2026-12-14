@@ -14,6 +14,7 @@ import { FileSignature, Plus, CheckCircle, Clock, PackagePlus, Trash2, XCircle, 
 import { parseJsonObjectArray } from '../../../shared/safeJson.js';
 import RequisitionRecovery, { isDefiniteRequisitionRejection, useRequisitionRecovery } from '../components/RequisitionRecovery.jsx';
 import { canApproveRequisitionStage, describeRequisitionAction } from '../../../shared/requisitionPolicy.js';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 import { formatMoney } from '../utils/money.js';
 
 function parseMoneyMinorUnits(value) {
@@ -42,6 +43,8 @@ export default function Requisitions() {
   const inventoryRows = Array.isArray(inventory) ? inventory : [];
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
+  // Escape closes the request dialog unless a submission is in flight.
+  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isSubmittingRequest });
   const createRequestPendingRef = useRef(false);
   const createOutcomeUnknownRef = useRef(false);
   const [createOutcomeUnknown, setCreateOutcomeUnknown] = useState(false);
@@ -67,7 +70,7 @@ export default function Requisitions() {
   const cashAmountMinorUnits = formData.type === 'Cash' ? parseMoneyMinorUnits(formData.amount) : null;
 
   const readDecisionResponse = async (response) => {
-    const body = await response.json();
+    const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       const error = new Error(body?.message || 'The decision could not be saved.');
       error.definiteRejection = response.status >= 400 && response.status < 500 && response.status !== 408;
@@ -207,7 +210,7 @@ export default function Requisitions() {
     try {
       const body = await authFetch(`/api/inventory/requisitions/${encodeURIComponent(id)}/status`, {
         consumeResponse: async (response) => {
-          const data = await response.json();
+          const data = await response.json().catch(() => ({}));
           if (!response.ok || data?.id !== id || typeof data.approval_stage !== 'string' || !data.approval_stage.trim()) throw new Error('Status unavailable');
           return data;
         }
@@ -369,7 +372,7 @@ export default function Requisitions() {
         </div>
       )}
       headerActions={
-        <button disabled={Boolean(pendingKey)} onClick={() => { setErrorMessage(''); setFormData({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' }); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> New Request</button>
+        <button type="button" disabled={Boolean(pendingKey)} onClick={() => { setErrorMessage(''); setFormData({ type: 'Cash', purpose: '', amount: '', materials_list: [], work_order_id: '' }); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> New Request</button>
       }
     >
       {pendingKey && !isModalOpen && <RequisitionRecovery pendingKey={pendingKey} authFetch={authFetch} onAcknowledge={forget} />}

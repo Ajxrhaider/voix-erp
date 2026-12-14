@@ -18,6 +18,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { LoaderCircle, Receipt, X } from 'lucide-react';
 import { getBusinessIsoDate } from '../../utils/billingDates.js';
 import { formatMoney } from '../../utils/money.js';
+import { useEscapeToClose } from '../../hooks/useEscapeToClose.js';
 
 /** Headings from the workbook's expense sections, offered as pick suggestions. */
 export const EXPENSE_CATEGORY_SUGGESTIONS = [
@@ -56,6 +57,8 @@ function blankExpense() {
 export default function ExpenseEntryModal({ authFetch, onClose, onSaved, approverName = '' }) {
   const [form, setForm] = useState(blankExpense);
   const [isSaving, setIsSaving] = useState(false);
+  // Escape dismisses the voucher unless it is being posted.
+  useEscapeToClose(true, onClose, { enabled: !isSaving });
   const [error, setError] = useState('');
   const submitting = useRef(false);
   const dialogRef = useRef(null);

@@ -9,6 +9,7 @@
 import React, { useMemo, useState, useContext } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 import CustomerGroupScopeSelect from '../components/CRM/CustomerGroupScopeSelect';
 import DowntimeCreditReviewModal from '../components/CRM/DowntimeCreditReviewModal.jsx';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
@@ -43,6 +44,10 @@ export default function Tickets() {
   const [convertingTicket, setConvertingTicket] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  // Escape closes the top-most ticket dialog; a save in flight keeps it open.
+  useEscapeToClose(isModalOpen, () => { setIsModalOpen(false); setFormData(blankTicketForm()); setErrorMessage(''); }, { enabled: !isSaving });
+  useEscapeToClose(Boolean(closingTicket), () => { setClosingTicket(null); setErrorMessage(''); }, { enabled: !isSaving });
+  useEscapeToClose(Boolean(convertingTicket), () => { setConvertingTicket(null); setErrorMessage(''); }, { enabled: !isSaving });
   const [ticketSearch, setTicketSearch] = useState('');
   const [ticketStatusFilter, setTicketStatusFilter] = useState('active');
 
@@ -199,7 +204,7 @@ export default function Tickets() {
         ]
       }}
       headerActions={hasRole(['NOC', 'Management', 'GM', 'Dev', 'Customer Service']) && (
-        <button onClick={() => { setErrorMessage(''); setFormData(blankTicketForm()); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Log New Query</button>
+        <button type="button" onClick={() => { setErrorMessage(''); setFormData(blankTicketForm()); setIsModalOpen(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Log New Query</button>
       )}
     >
       {errorMessage && !isModalOpen && !closingTicket && !convertingTicket && (
@@ -267,19 +272,19 @@ export default function Tickets() {
                 <td className="p-3 text-right whitespace-nowrap">
                   <div className="flex items-center justify-end gap-1.5">
                     {isDispatchableTicket(t) && hasRole(['NOC', 'Management', 'Dev', 'HOD NOC', 'HOD Fiber']) && (
-                      <button onClick={() => { setErrorMessage(''); setConvertingTicket(t); setWoData({ team_id: '', objective: t.description || t.query_type || '', location: t.location || '' }); }} disabled={isSaving} className="bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1.5 rounded text-[10px] font-bold shadow-sm transition disabled:opacity-50" title="Convert to Work Order">Convert WO</button>
+                      <button type="button" onClick={() => { setErrorMessage(''); setConvertingTicket(t); setWoData({ team_id: '', objective: t.description || t.query_type || '', location: t.location || '' }); }} disabled={isSaving} className="bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1.5 rounded text-[10px] font-bold shadow-sm transition disabled:opacity-50" title="Convert to Work Order">Convert WO</button>
                     )}
                     {canEscalateTicket(t) && hasRole(['NOC', 'Management', 'Dev', 'HOD NOC']) && (
-                      <button onClick={() => handleEscalate(t.id)} disabled={isSaving} className="bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 px-2.5 py-1.5 rounded text-[10px] font-bold shadow-sm transition disabled:opacity-50" title="Escalate Ticket">Escalate</button>
+                      <button type="button" onClick={() => handleEscalate(t.id)} disabled={isSaving} className="bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 px-2.5 py-1.5 rounded text-[10px] font-bold shadow-sm transition disabled:opacity-50" title="Escalate Ticket">Escalate</button>
                     )}
                     {t.is_full_outage === 1
                       && ['Resolved', 'Closed'].includes(t.status)
                       && Number(t.downtime_record_count || 0) > Number(t.downtime_credit_applied_count || 0)
                       && hasRole(['Customer Service', 'Accounting', 'Admin', 'NOC', 'HOD NOC', 'HOD Fiber', 'Management', 'GM', 'Dev']) && (
-                        <button onClick={() => setReviewingDowntimeTicket(t)} disabled={isSaving} className="bg-violet-700 hover:bg-violet-600 text-white px-2.5 py-1.5 rounded text-[10px] font-bold shadow-sm transition disabled:opacity-50" title="Review subscription-cycle totals before applying audited due-date extensions">Review downtime</button>
+                        <button type="button" onClick={() => setReviewingDowntimeTicket(t)} disabled={isSaving} className="bg-violet-700 hover:bg-violet-600 text-white px-2.5 py-1.5 rounded text-[10px] font-bold shadow-sm transition disabled:opacity-50" title="Review subscription-cycle totals before applying audited due-date extensions">Review downtime</button>
                     )}
                     {t.status !== 'Closed' && (t.status === 'Resolved' || canOverrideTicketStatus) && (
-                      <button disabled={isSaving} onClick={() => {
+                      <button type="button" disabled={isSaving} onClick={() => {
                         setErrorMessage('');
                         setClosingTicket({
                           ...t,
@@ -314,8 +319,8 @@ export default function Tickets() {
       {/* NEW QUERY MODAL */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-3xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
-            <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Log Customer Query</h3>
+          <div role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="ticket-create-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-3xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+            <h3 id="ticket-create-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Log Customer Query</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCreateTicket} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-sm">
               <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Customer Name (Optional)</label><input type="text" placeholder="Customer Name" onChange={e => setFormData({...formData, customer_name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
@@ -357,8 +362,8 @@ export default function Tickets() {
       {/* CLOSE QUERY MODAL */}
       {closingTicket && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
-            <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Close Ticket: {closingTicket.id}</h3>
+          <div role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="ticket-close-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+            <h3 id="ticket-close-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Close Ticket: {closingTicket.id}</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCloseTicket} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-sm">
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Query Status</label><select required disabled={!canOverrideTicketStatus} value={closingTicket.status} onChange={e => setClosingTicket({...closingTicket, status: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold">{canOverrideTicketStatus ? <><option value="Resolved">Resolved</option><option value="Closed">Closed</option></> : <option value="Closed">Closed</option>}</select></div>
@@ -396,8 +401,8 @@ export default function Tickets() {
       {/* CONVERT TO WO MODAL */}
       {convertingTicket && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
-            <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Dispatch Work Order for {convertingTicket.id}</h3>
+          <div role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="ticket-dispatch-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+            <h3 id="ticket-dispatch-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Dispatch Work Order for {convertingTicket.id}</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleConvertToWO} className="space-y-4">
               <div>

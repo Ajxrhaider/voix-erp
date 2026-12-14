@@ -7,6 +7,7 @@
  * describes how the client, server and shared modules fit together.
  */
 import React, { useEffect, useState } from 'react';
+import { useEscapeToClose } from '../../hooks/useEscapeToClose.js';
 import { CalendarClock, CheckCircle2, Clock3, LoaderCircle, X } from 'lucide-react';
 import { formatDowntimeDate, formatDowntimeDateTime, formatDowntimeDuration } from '../../utils/downtime.js';
 
@@ -23,6 +24,8 @@ export default function DowntimeCreditReviewModal({ ticket, authFetch, onClose, 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [refreshWarning, setRefreshWarning] = useState('');
+  // Escape dismisses the review only when it is not mid-apply.
+  useEscapeToClose(true, onClose, { enabled: !saving });
 
   useEffect(() => {
     let cancelled = false;
