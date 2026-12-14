@@ -18,6 +18,16 @@ export default function Login() {
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [retryAfterSeconds, setRetryAfterSeconds] = useState(0);
+  // Set by the IT Admin test-data wipe, which signs the user out mid-request.
+  const [notice] = useState(() => {
+    try {
+      const message = sessionStorage.getItem('voix_reset_notice') || '';
+      if (message) sessionStorage.removeItem('voix_reset_notice');
+      return message;
+    } catch {
+      return '';
+    }
+  });
   const { login } = useContext(AppContext) || {};
 
   useEffect(() => {
@@ -119,6 +129,12 @@ export default function Login() {
               <h1 id="login-title" className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Sign in to Voix ERP</h1>
               <p className="mt-2 text-sm text-slate-400">Use your work account to continue.</p>
             </div>
+
+            {notice && !error && (
+              <div role="status" aria-live="polite" className="mb-5 rounded-xl border border-emerald-400/25 bg-emerald-500/10 p-3.5 text-sm leading-relaxed text-emerald-200">
+                {notice}
+              </div>
+            )}
 
             {error && (
               <div role="alert" aria-live="assertive" className="mb-5 rounded-xl border border-rose-400/25 bg-rose-500/10 p-3.5 text-sm leading-relaxed text-rose-200">

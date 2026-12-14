@@ -15,6 +15,12 @@ import DeveloperChangelog from '../components/DeveloperChangelog.jsx';
 import PageAccessManager from '../components/Admin/PageAccessManager.jsx';
 
 const RESET_CONFIRMATION = 'WIPE TEST DATA';
+// The server revokes every session — including this one — before it answers the
+// wipe request, so the socket logs this tab out while the request is still in
+// flight and the success panel here never gets to render. The notice is left in
+// sessionStorage (which survives the sign-out) so the login screen can say what
+// just happened instead of silently bouncing the user there.
+const RESET_NOTICE_STORAGE_KEY = 'voix_reset_notice';
 
 export default function Admin() {
   const { user, authFetch, hasRole, logout } = useContext(AppContext);
@@ -67,12 +73,16 @@ export default function Admin() {
     setResetError('');
     setResetting(true);
     try {
+      sessionStorage.setItem(RESET_NOTICE_STORAGE_KEY, 'Test data was cleared. Sign in again with an existing account.');
       const response = await authFetch('/api/admin/test-data-reset/wipe', {
         method: 'POST',
-        body: JSON.stringify({ confirmationText, currentPassword })
+        body: JSON.stringify({ confirmationText: confirmationText.trim(), currentPassword })
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message || 'Test data could not be reset.');
+      if (!response.ok) {
+        sessionStorage.removeItem(RESET_NOTICE_STORAGE_KEY);
+        throw new Error(data.message || 'Test data could not be reset.');
+      }
       setResetDialogOpen(false);
       setResetComplete(true);
       setConfirmationText('');
@@ -170,11 +180,11 @@ export default function Admin() {
           ) : statusLoading ? (
             <p className="text-slate-600">Checking whether the server has enabled test reset…</p>
           ) : resetStatus?.enabled ? (
-            <p className="font-semibold text-emerald-800">Enabled for this development/test environment.</p>
+            <p className="font-semibold text-emerald-800">Enabled. It asks for your current password and the exact typed phrase before clearing anything.</p>
           ) : (
             <p className="text-slate-700">
-              Disabled on the server. For a disposable test deployment, set <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs">APP_ENV=testing</code> and
-              {' '}<code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs">ENABLE_TEST_DATA_RESET=true</code>, then restart/redeploy the API.
+              Disabled on the server. It is switched off by <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs">ENABLE_TEST_DATA_RESET=false</code> or by
+              {' '}<code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs">APP_ENV=production</code>; remove that setting and restart the API to enable it.
             </p>
           )}
         </div>
@@ -211,6 +221,7 @@ export default function Admin() {
                   autoComplete="off"
                   value={confirmationText}
                   onChange={(event) => setConfirmationText(event.target.value)}
+                  aria-invalid={confirmationText.trim() !== '' && confirmationText.trim().toUpperCase() !== RESET_CONFIRMATION}
                   className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-950 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-200"
                   required
                 />
@@ -234,7 +245,7 @@ export default function Admin() {
                 <button type="button" onClick={closeResetDialog} disabled={resetting} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">Cancel</button>
                 <button
                   type="submit"
-                  disabled={resetting || confirmationText !== RESET_CONFIRMATION || !currentPassword}
+                  disabled={resetting || confirmationText.trim().toUpperCase() !== RESET_CONFIRMATION || !currentPassword}
                   className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-rose-700 px-4 py-2 text-sm font-bold text-white hover:bg-rose-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-200 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
                 >
                   {resetting ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}

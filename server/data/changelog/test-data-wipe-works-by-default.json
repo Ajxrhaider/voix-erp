@@ -1,0 +1,17 @@
+{
+  "id": "test-data-wipe-works-by-default",
+  "title": "Make the test-data wipe button work by default and report it on the way out",
+  "kind": "Fix",
+  "mergedAt": null,
+  "summary": "The wipe button in the IT Admin Center was permanently greyed out on the hosted app. The endpoint behind it worked — it cleared the database and kept users — but the server only enabled it when both APP_ENV=testing and ENABLE_TEST_DATA_RESET=true were set. The hosted API runs with NODE_ENV=production and had set neither, so the status call answered enabled: false and the button could never be pressed. The reset is now on by default and switched off by an explicit ENABLE_TEST_DATA_RESET=false or APP_ENV=production label; NODE_ENV=production alone no longer disables it. The guards are unchanged: an authorized role re-read from the database, the account's current password and the exact typed phrase, and all sessions are revoked. A successful wipe now leaves a notice on the login screen, because the session revocation used to replace the success message before it could be read, and the typed phrase is trimmed and accepted in any case.",
+  "details": [
+    "the button was disabled because the server reported enabled: false, not because the wipe failed",
+    "on by default; ENABLE_TEST_DATA_RESET=false or APP_ENV=production switches it off",
+    "NODE_ENV=production alone no longer disables the reset, since that is the hosted default",
+    "a successful wipe leaves a notice on the login screen instead of a silent redirect",
+    "the confirmation phrase is trimmed and matched case-insensitively",
+    "server/services/testDataResetJournal.test.js pins the availability rule",
+    "verified in a browser with no reset variables set: the button opens, wipes and re-signs in"
+  ],
+  "sequence": 49
+}

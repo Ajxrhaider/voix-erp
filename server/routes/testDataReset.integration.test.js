@@ -241,7 +241,7 @@ test('test reset is opt-in, privileged, preserves all users, and clears imported
   assert.equal(revokedTokenResponse.status, 401, 'the reset revokes all sessions, including the caller');
 });
 
-test('test reset remains disabled unless explicitly enabled for a test environment', async () => {
+test('test reset is on by default and switched off only by an explicit flag or APP_ENV=production', async () => {
   const previousEnabled = process.env.ENABLE_TEST_DATA_RESET;
   const previousEnvironment = process.env.APP_ENV;
   const previousNodeEnvironment = process.env.NODE_ENV;
@@ -253,33 +253,35 @@ test('test reset remains disabled unless explicitly enabled for a test environme
     const unauthorized = await api('/api/admin/test-data-reset/status', { token: '' });
     assert.equal(unauthorized.status, 401);
 
-    process.env.ENABLE_TEST_DATA_RESET = 'true';
-    process.env.APP_ENV = '';
-    process.env.NODE_ENV = '';
-    const unknownEnvironment = await api('/api/admin/test-data-reset/status', { token: freshAdminToken });
-    assert.equal(unknownEnvironment.status, 200);
-    assert.equal((await unknownEnvironment.json()).enabled, false);
+    // A hosted API runs with NODE_ENV=production and no reset variables set.
+    // That is the deployment this control has to work on, so it stays enabled.
+    delete process.env.ENABLE_TEST_DATA_RESET;
+    delete process.env.APP_ENV;
+    process.env.NODE_ENV = 'production';
+    const hostedDefault = await api('/api/admin/test-data-reset/status', { token: freshAdminToken });
+    assert.equal(hostedDefault.status, 200);
+    assert.equal((await hostedDefault.json()).enabled, true, 'NODE_ENV=production alone must not disable the reset');
 
-    process.env.ENABLE_TEST_DATA_RESET = 'true';
+    process.env.ENABLE_TEST_DATA_RESET = 'false';
+    const explicitlyOff = await api('/api/admin/test-data-reset/status', { token: freshAdminToken });
+    assert.equal(explicitlyOff.status, 200);
+    assert.equal((await explicitlyOff.json()).enabled, false, 'the flag is the kill switch');
+
+    process.env.ENABLE_TEST_DATA_RESET = '0';
+    assert.equal((await (await api('/api/admin/test-data-reset/status', { token: freshAdminToken })).json()).enabled, false);
+
+    delete process.env.ENABLE_TEST_DATA_RESET;
+    process.env.APP_ENV = 'production';
+    const productionLabel = await api('/api/admin/test-data-reset/status', { token: freshAdminToken });
+    assert.equal(productionLabel.status, 200);
+    assert.equal((await productionLabel.json()).enabled, false, 'an explicit production label disables it');
+
     process.env.APP_ENV = 'development';
-    process.env.NODE_ENV = 'production';
-    const productionRuntimeDevelopmentFlag = await api('/api/admin/test-data-reset/status', { token: freshAdminToken });
-    assert.equal(productionRuntimeDevelopmentFlag.status, 200);
-    assert.equal((await productionRuntimeDevelopmentFlag.json()).enabled, false, 'a production runtime cannot be mislabeled as development');
-
-    process.env.APP_ENV = 'staging';
-    process.env.NODE_ENV = 'production';
-    const remoteStagingStatus = await api('/api/admin/test-data-reset/status', { token: freshAdminToken });
-    assert.equal(remoteStagingStatus.status, 200);
-    assert.equal((await remoteStagingStatus.json()).enabled, true, 'explicit staging allows use on a remote backend running with NODE_ENV=production');
+    process.env.ENABLE_TEST_DATA_RESET = 'true';
+    assert.equal((await (await api('/api/admin/test-data-reset/status', { token: freshAdminToken })).json()).enabled, true);
 
     process.env.ENABLE_TEST_DATA_RESET = 'false';
     process.env.APP_ENV = 'production';
-    process.env.NODE_ENV = 'test';
-    const productionStatus = await api('/api/admin/test-data-reset/status', { token: freshAdminToken });
-    assert.equal(productionStatus.status, 200);
-    assert.equal((await productionStatus.json()).enabled, false);
-
     const blocked = await api('/api/admin/test-data-reset/wipe', {
       method: 'POST', token: freshAdminToken,
       body: { currentPassword: 'admin123', confirmationText: 'WIPE TEST DATA' }

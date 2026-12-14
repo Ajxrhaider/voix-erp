@@ -25,8 +25,8 @@ router.get('/status', authenticateToken, requireRoles(CAN_RESET), (_req, res) =>
     freshAdminResetEnabled: false,
     confirmationText: RESET_CONFIRMATION,
     message: enabled
-      ? 'Test-data reset is enabled for this development/test/staging environment.'
-      : 'Test-data reset is disabled. Use APP_ENV=testing/staging on a production-mode test service (or development/test/testing on a non-production runtime) and set ENABLE_TEST_DATA_RESET=true.'
+      ? 'Test-data reset is enabled. It requires an authorized role, your current password and the exact confirmation phrase.'
+      : 'Test-data reset is disabled on this server. Remove ENABLE_TEST_DATA_RESET=false (or APP_ENV=production) and restart the API to enable it.'
   });
 });
 
@@ -35,7 +35,10 @@ router.post('/wipe', authenticateToken, requireRoles(CAN_RESET), (req, res) => {
     return res.status(403).json({ message: 'Test-data reset is disabled for this environment.' });
   }
 
-  const confirmationText = String(req.body?.confirmationText || '');
+  // Trim and compare case-insensitively: the phrase is a deliberate act, not a
+  // typing test. "wipe test data " from autocomplete or a phone keyboard used to
+  // be refused with a message that looked like the press had failed.
+  const confirmationText = String(req.body?.confirmationText || '').trim().toUpperCase();
   const currentPassword = String(req.body?.currentPassword || '');
   if (confirmationText !== RESET_CONFIRMATION) {
     return res.status(400).json({ message: `Type ${RESET_CONFIRMATION} exactly to confirm.` });

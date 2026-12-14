@@ -112,11 +112,13 @@ The API disables Express fingerprinting and applies anti-sniffing, framing, refe
 
 **Persistence warning:** SQLite is a local file. Render free web services use ephemeral storage, so data can be lost on a restart or redeploy. Treat the free-tier setup as a test system only; before storing production customer/payment data, move SQLite onto a persistent disk on a plan that supports it or migrate the backend to a managed persistent database. Configure the encrypted daily backup below on a persistent backup volume and copy it off-host; backups on the same ephemeral disk do not protect production data. Do not commit customer spreadsheets or database files to Git.
 
-### Development/test data reset
+### Test data reset
 
-The IT Admin Center includes a destructive test-data reset. It is disabled unless `ENABLE_TEST_DATA_RESET=true` and `APP_ENV` is `development`, `test`, `testing`, or `staging`. The active action clears application records, imported-source archives, audit history, and active sessions while preserving all user accounts and roles. It requires an authorized Admin/Dev/Management/GM session, the current password, and the exact confirmation phrase shown in the UI. Existing encrypted backup files are not deleted. The separate “full reset + fresh admin” action is intentionally disabled until explicitly requested.
+The IT Admin Center includes a destructive test-data reset. It is **enabled by default** so the control works on a hosted test deployment (the API there runs with `NODE_ENV=production`, which deliberately does not switch the reset off). It is switched off only by setting `ENABLE_TEST_DATA_RESET=false` (or `0`/`off`) or by labelling the instance `APP_ENV=production`.
 
-For a remote test deployment, set both variables on the **backend service connected to the disposable test database** (for example, the Render web service), then redeploy/restart the API; setting them only on a Vercel frontend does not enable the reset. Use `APP_ENV=testing` (or `staging`) and `ENABLE_TEST_DATA_RESET=true` during the test phase, then remove the flag or set it to `false` when testing ends. Never enable it on a database containing production data.
+The wipe still requires all of: a signed-in Admin/Dev/Management/GM account, that account's current password re-checked against the database, the exact typed phrase `WIPE TEST DATA`, and an authorised role that is re-read from the database rather than trusted from the token. On success it clears application records, imported-source archives, audit history and every active session — so everyone, including the person who pressed it, must sign in again — while preserving all user accounts and roles. Existing encrypted backup files are not deleted. The separate “full reset + fresh admin” action is intentionally disabled.
+
+Never leave the reset enabled on an instance holding production customer or payment data: set `ENABLE_TEST_DATA_RESET=false` there, or set `APP_ENV=production`, and restart the API. The setting lives on the **backend** service; changing it only on the Vercel frontend does nothing.
 
 ## Customer records and payment reminders
 
