@@ -14,6 +14,5 @@
     "a literal client segment cannot be satisfied by a server :param, so a typo cannot pass",
     "findings now exit non-zero, so the audit can gate a release"
   ],
-  "sequence": 49,
   "pullRequest": 130
 }
