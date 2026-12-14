@@ -707,6 +707,7 @@ export default function Customers() {
 
   return (
     <ModuleLayout
+      print
       title="Customer Profiles"
       subtitle="Subscriber accounts, support history, subscription payments and due reminders"
       wide

@@ -72,6 +72,7 @@ export default function Profile() {
 
   return (
     <ModuleLayout
+      print
       title="My Account Profile"
       subtitle="Manage your personal details and security credentials"
       icon={<UserCircle className="w-6 h-6" />}

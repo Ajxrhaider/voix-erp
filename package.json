@@ -38,7 +38,7 @@
     "jwt-decode": "^4.0.0",
     "lucide-react": "^1.91.0",
     "multer": "^2.5.0",
-    "nodemailer": "^10.6.6",
+    "nodemailer": "^10.6.7",
     "pdfkit": "^0.21.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -64,12 +64,12 @@
     "@vitejs/plugin-react": "^6.3.1",
     "autoprefixer": "^10.7.1",
     "concurrently": "^10.1.0",
-    "jsdom": "^31.2.0",
+    "jsdom": "^31.3.0",
     "nodemon": "^3.1.14",
     "playwright-core": "^1.66.0",
     "postcss": "^8.5.35",
     "tailwindcss": "^4.3.5",
-    "vite": "^8.4.2",
+    "vite": "^8.4.3",
     "vitest": "^5.1.2"
   }
 }

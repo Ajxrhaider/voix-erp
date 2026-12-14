@@ -18,7 +18,7 @@ process.env.NODE_ENV = 'test';
 process.env.PAYMENT_DUE_NOTICE_DAYS = '7';
 
 const { default: db } = await import('../db.js');
-const { getPaymentReminderDays, syncUpcomingPaymentNotifications } = await import('./paymentReminders.js');
+const { formatPaymentNoticeAmount, getPaymentReminderDays, notifyPaymentReceived, syncUpcomingPaymentNotifications } = await import('./paymentReminders.js');
 const { getBusinessDateIso } = await import('../utils/businessDate.js');
 
 function dateOffset(days) {
@@ -255,5 +255,33 @@ test('unread payment reminders advance from due soon to overdue without changing
     assert.equal(events.length, 3);
   } finally {
     db.exec('ROLLBACK TO reminder_progress; RELEASE reminder_progress');
+  }
+});
+
+test('payment-recorded notices spell amounts in NGN with two decimals, never a bare naira sign', () => {
+  // A finance user reads these in the notification feed; the naira sign is
+  // missing from some system fonts, so the message must use the ISO code.
+  assert.equal(formatPaymentNoticeAmount(12500), 'NGN 12,500.00');
+  assert.equal(formatPaymentNoticeAmount('12,500'), 'NGN 12,500.00');
+  assert.equal(formatPaymentNoticeAmount(12500.5), 'NGN 12,500.50');
+  assert.equal(formatPaymentNoticeAmount(null), 'NGN 0.00');
+  assert.equal(formatPaymentNoticeAmount('not-a-number'), 'NGN 0.00');
+  assert.ok(!formatPaymentNoticeAmount(12500).includes('\u20a6'), 'no naira glyph in a notification message');
+
+  try {
+    db.prepare('UPDATE users SET is_active = 0').run();
+    db.prepare("INSERT INTO users (id, username, password, fullname, roles, is_active) VALUES (?, ?, 'synthetic', ?, ?, 1)")
+      .run('EMP-NOTICE-FORMAT', 'notice.format', 'Notice Format', JSON.stringify(['Accounting']));
+    notifyPaymentReceived({
+      customer: { id: 'CUST-NOTICE-FORMAT', name: 'Notice Format Co', voix_no: 'VN-NOTICE-1' },
+      amount: 12500,
+      invoiceNumber: 'NOTICE-FORMAT-001'
+    });
+    const stored = db.prepare("SELECT message FROM notifications WHERE reference_id = ? AND type = 'Payment'").get('CUST-NOTICE-FORMAT');
+    assert.ok(stored, 'accounting receives a payment notification');
+    assert.equal(stored.message, 'NGN 12,500.00 payment recorded for Notice Format Co (VN-NOTICE-1).');
+  } finally {
+    db.prepare("DELETE FROM notifications WHERE reference_id = ?").run('CUST-NOTICE-FORMAT');
+    db.prepare("DELETE FROM users WHERE id = ?").run('EMP-NOTICE-FORMAT');
   }
 });

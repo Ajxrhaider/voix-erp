@@ -195,6 +195,7 @@ export default function Notifications() {
 
   return (
     <ModuleLayout
+      print
       title="Notifications"
       subtitle="Review, search, and export your recent alerts. Financial notices are only shown to roles authorized to view them."
       icon={<Bell aria-hidden="true" className="h-6 w-6" />}

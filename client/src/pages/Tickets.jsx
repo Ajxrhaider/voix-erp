@@ -173,6 +173,7 @@ export default function Tickets() {
 
   return (
     <ModuleLayout
+      print
       title="NOC Support Desk"
       subtitle="Manage network alerts, detailed queries, and field dispatches"
       icon={<AlertCircle className="w-6 h-6" />}

@@ -143,6 +143,7 @@ export default function NOC() {
 
   return (
     <ModuleLayout
+      print
       title="NOC Operations"
       subtitle="Monitor dispatchable network faults, review ticket history, and coordinate field response"
       icon={<Activity aria-hidden="true" className="h-6 w-6" />}

@@ -441,6 +441,7 @@ export default function Accounting() {
 
   return (
     <ModuleLayout
+      print
       title="Accounting & Revenue"
       subtitle="ISP Revenue Ledger • 7.5% Auto-VAT • Subscription Expirations"
       csvExport={csvExport}

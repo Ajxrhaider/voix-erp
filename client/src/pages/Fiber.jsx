@@ -235,6 +235,7 @@ export default function Fiber() {
 
   return (
     <ModuleLayout
+      print
       title="Field Operations"
       subtitle="Dynamic routing teams & Official splicing reports"
       icon={<Users className="w-6 h-6" />}

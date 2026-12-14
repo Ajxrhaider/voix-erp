@@ -100,6 +100,7 @@ export default function Admin() {
 
   return (
     <ModuleLayout
+      print
       title="IT Admin Center"
       subtitle="System configuration, access controls, and development tools"
       icon={<Server className="w-6 h-6" />}

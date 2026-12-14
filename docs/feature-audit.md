@@ -48,7 +48,7 @@ Automated server and utility tests, targeted jsdom interaction coverage, and a P
 ## Validation snapshot
 
 - Dependencies installed from the lockfile with lifecycle scripts skipped, then `better-sqlite3` was rebuilt from source for Node 24.13.0.
-- `npm test` passed end to end under Node 24.13.0: 115 Node/server and utility tests, 6 XLSX security/compatibility tests, 122 UI tests across 33 files, and the full synthetic Chromium browser smoke flow.
+- `npm test` passed end to end: Node/server and utility tests (`node --test`), the 6 XLSX security/compatibility tests, jsdom UI tests across 51 files (`vitest`), and the full synthetic Chromium browser smoke flow. Read the live counts from the test run rather than quoting a number here — this line went stale once already.
 - The browser smoke flow runs against a disposable SQLite database and covers the all-role Notification Center, CRM, legacy CSV import, accounting, customer service, outage credits, NOC-to-Fiber work orders/materials/reports, Sales-to-provisioning, and HR role management. Navigation selectors and updated confirmation/toast interactions were brought in sync with the current UI.
 - `npm run build` succeeded under Node 24; `git diff --check` passed.
 - `npm audit --audit-level=moderate` reports 0 known vulnerabilities. This does not replace dependency-provenance review.

@@ -138,10 +138,29 @@ export function syncUpcomingPaymentNotifications(io, now = new Date()) {
   return inserted;
 }
 
+/**
+ * Format a payment amount the way every screen and document spells it.
+ *
+ * The notification used to build `₦12,500` inline. The naira sign is missing
+ * from some Windows/mobile fonts (it renders as a blank box) and the same rule
+ * that moved every screen to `NGN` — the ISO code — applies to a message a
+ * finance user reads in the notification feed. Two decimals also matter here:
+ * a payment is money, and `12,500` reads like an estimate next to `NGN 12,500.00`
+ * on the ledger.
+ */
+export function formatPaymentNoticeAmount(amount) {
+  // A caller may hand over a string that still carries thousands separators
+  // ("12,500"); Number() would turn that into NaN and print NGN 0.00 for a
+  // real payment, so strip separators before parsing.
+  const numeric = typeof amount === 'string' ? Number(amount.replace(/[\s,]/g, '')) : Number(amount);
+  const safe = Number.isFinite(numeric) ? numeric : 0;
+  return `NGN ${safe.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 export function notifyPaymentReceived({ customer, amount, invoiceNumber }, io) {
   const recipients = db.prepare('SELECT id, roles FROM users WHERE is_active = 1').all()
     .filter((staff) => canViewCustomerPaymentNotifications(staff.roles));
-  const message = `₦${Number(amount || 0).toLocaleString('en-NG')} payment recorded for ${customer.name}${customer.voix_no ? ` (${customer.voix_no})` : ''}.`;
+  const message = `${formatPaymentNoticeAmount(amount)} payment recorded for ${customer.name}${customer.voix_no ? ` (${customer.voix_no})` : ''}.`;
   const insertNotification = db.prepare(`
     INSERT OR IGNORE INTO notifications
       (user_id, dedupe_key, reference_id, title, message, type, is_read)

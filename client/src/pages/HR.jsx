@@ -11,6 +11,7 @@ import { AppContext } from '../context/AppContext';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { Users, UserPlus, Search, X } from 'lucide-react';
 import CsvExportButton from '../components/CsvExportButton.jsx';
+import PrintButton from '../components/PrintButton.jsx';
 import StaffImport from '../components/StaffImport.jsx';
 
 const AVAILABLE_ROLES = ['GM', 'Management', 'HR', 'Accounting', 'HOD NOC', 'NOC', 'HOD Fiber', 'Fiber', 'Customer Service', 'Sales', 'Inventory', 'Dev', 'Admin'];
@@ -109,6 +110,7 @@ export default function HR() {
             ]}
             className="w-full md:w-auto"
           />
+          <PrintButton title="Staff directory" className="w-full md:w-auto" />
           {hasRole(['HR', 'Management', 'GM', 'Dev']) && (
             <button onClick={() => setIsModalOpen(true)} className="bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 md:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full md:w-auto shadow-sm transition">
               <UserPlus className="w-4 h-4"/> Add Staff

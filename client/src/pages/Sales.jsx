@@ -108,6 +108,7 @@ export default function Sales() {
 
   return (
     <ModuleLayout
+      print
       title="Sales Pipeline"
       subtitle="Track leads, surveys, and closed CRM deals"
       icon={<TrendingUp className="w-6 h-6" />}

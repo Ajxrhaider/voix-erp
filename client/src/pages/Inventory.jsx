@@ -226,6 +226,7 @@ export default function Inventory() {
 
   return (
     <ModuleLayout
+      print
       title="Master Inventory"
       subtitle="Stock control & Operations"
       icon={<PackageSearch className="w-6 h-6" />}
