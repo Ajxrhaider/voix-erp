@@ -23,6 +23,7 @@
     "test:all": "npm test && npm run test:layout",
     "test:e2e": "node scripts/e2e-browser-smoke.js",
     "test:layout": "node scripts/mobile-overflow-audit.js",
+    "test:buttons": "node scripts/button-audit.js",
     "test:ui": "vitest run --config vitest.config.js"
   },
   "dependencies": {
