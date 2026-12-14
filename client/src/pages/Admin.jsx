@@ -130,7 +130,7 @@ export default function Admin() {
 
       {canUseResetControls && <PageAccessManager />}
 
-      {canUseResetControls && <DeveloperChangelog authFetch={authFetch} />}
+      {canUseResetControls && <DeveloperChangelog authFetch={authFetch} canDraft />}
 
       <section className="mt-5 rounded-2xl border border-rose-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="test-data-reset-title">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
