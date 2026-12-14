@@ -21,6 +21,7 @@ import { Headset, Plus, AlertTriangle, FileText, Printer, Trash2, CreditCard, Hi
 import { parseJsonObject, parseJsonObjectArray } from '../../../shared/safeJson.js';
 import { evaluateTicketSla, formatSlaDuration } from '../../../shared/sla.js';
 import { formatMoney } from '../utils/money.js';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 
 const CC_REPORT_ACCESS_ROLES = ['Customer Service', 'Management', 'GM', 'Dev'];
 
@@ -60,6 +61,12 @@ export default function CustomerService() {
   const [ccReportsLoading, setCcReportsLoading] = useState(false);
   const [ticketCountsLoading, setTicketCountsLoading] = useState(false);
   const [viewingReport, setViewingReport] = useState(null);
+  // Escape closes the top-most support dialog; saves in flight keep their sheet
+  // open so a half-saved payment or ticket can never be dismissed by accident.
+  useEscapeToClose(Boolean(viewingReport), () => setViewingReport(null));
+  useEscapeToClose(Boolean(closingTicket), () => { setClosingTicket(null); setErrorMessage(''); }, { enabled: !ticketSaving });
+  useEscapeToClose(isPaymentModalOpen, () => setIsPaymentModalOpen(false), { enabled: !paymentSaving });
+  useEscapeToClose(isModalOpen, () => { setIsModalOpen(false); setErrorMessage(''); }, { enabled: !ticketSaving });
   const [reportSearch, setReportSearch] = useState('');
   const [reportFrom, setReportFrom] = useState('');
   const [reportTo, setReportTo] = useState('');
@@ -561,8 +568,8 @@ export default function CustomerService() {
       headerActions={
         activeTab === 'queries' && hasRole(['NOC', 'Customer Service', 'Management', 'Dev']) && (
           <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
-            <button onClick={() => { setPaymentOutcomeUnknown(false); setErrorMessage(''); setIsPaymentModalOpen(true); }} className="bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><CreditCard className="w-4 h-4"/> Record Subscription Payment</button>
-            <button onClick={() => { setFormData(blankTicketForm()); setErrorMessage(''); setTicketOutcomeUnknown(false); setIsModalOpen(true); }} className="bg-emerald-500 hover:bg-emerald-400 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Log New Query</button>
+            <button type="button" onClick={() => { setPaymentOutcomeUnknown(false); setErrorMessage(''); setIsPaymentModalOpen(true); }} className="bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><CreditCard className="w-4 h-4"/> Record Subscription Payment</button>
+            <button type="button" onClick={() => { setFormData(blankTicketForm()); setErrorMessage(''); setTicketOutcomeUnknown(false); setIsModalOpen(true); }} className="bg-emerald-500 hover:bg-emerald-400 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Plus className="w-4 h-4"/> Log New Query</button>
           </div>
         )
       }
@@ -621,16 +628,16 @@ export default function CustomerService() {
                   <History aria-hidden="true" className="h-3.5 w-3.5" /> History
                 </button>
                 {canEscalateTicket(t) && (
-                  <button onClick={() => handleEscalate(t.id)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition flex items-center justify-center gap-1 shadow-sm w-full sm:w-auto"><AlertTriangle className="w-3.5 h-3.5"/> Escalate</button>
+                  <button type="button" onClick={() => handleEscalate(t.id)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition flex items-center justify-center gap-1 shadow-sm w-full sm:w-auto"><AlertTriangle className="w-3.5 h-3.5"/> Escalate</button>
                 )}
                 {t.is_full_outage === 1
                   && ['Resolved', 'Closed'].includes(t.status)
                   && Number(t.downtime_record_count || 0) > Number(t.downtime_credit_applied_count || 0)
                   && hasRole(['Customer Service', 'Accounting', 'Admin', 'NOC', 'HOD NOC', 'HOD Fiber', 'Management', 'GM', 'Dev']) && (
-                    <button onClick={() => setReviewingDowntimeTicket(t)} className="bg-violet-700 hover:bg-violet-600 text-white font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition shadow-sm w-full sm:w-auto">Review downtime credits</button>
+                    <button type="button" onClick={() => setReviewingDowntimeTicket(t)} className="bg-violet-700 hover:bg-violet-600 text-white font-bold px-4 py-2.5 sm:py-2 rounded-lg text-xs transition shadow-sm w-full sm:w-auto">Review downtime credits</button>
                 )}
                 {t.status !== 'Closed' && (t.status === 'Resolved' || hasRole(['Management', 'Dev'])) && (
-                  <button onClick={() => {
+                  <button type="button" onClick={() => {
                     setErrorMessage('');
                     setClosingTicket({
                       ...t,
@@ -799,7 +806,7 @@ export default function CustomerService() {
               <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Reference / Receipt No.</label><input type="text" placeholder="Auto-generated if blank" value={paymentData.reference} onChange={e => setPaymentData({...paymentData, reference: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono" /></div>
               <div>
                 <label className="text-[10px] font-bold text-slate-900 block mb-1">Duration Cycle</label>
-                <select value={paymentData.durationMonths} onChange={e => setPaymentData({...paymentData, durationMonths: parseInt(e.target.value)})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
+                <select value={paymentData.durationMonths} onChange={e => setPaymentData({...paymentData, durationMonths: parseInt(e.target.value, 10)})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
                   <option value={1}>1 Month (Monthly)</option>
                   <option value={3}>3 Months (Quarterly)</option>
                   <option value={6}>6 Months (Bi-Annual)</option>
@@ -1047,8 +1054,8 @@ export default function CustomerService() {
       {/* CLOSE QUERY MODAL */}
       {closingTicket && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
-            <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Close Ticket: {closingTicket.id}</h3>
+          <div role="dialog" aria-modal="true" aria-busy={ticketSaving} aria-labelledby="cs-close-ticket-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+            <h3 id="cs-close-ticket-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Close Ticket: {closingTicket.id}</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCloseTicket} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-sm">
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Query Status</label><select required disabled={!canOverrideTicketClosure} value={closingTicket.status} onChange={e => setClosingTicket({...closingTicket, status: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold">{canOverrideTicketClosure ? <><option value="Resolved">Resolved</option><option value="Closed">Closed</option></> : <option value="Closed">Closed</option>}</select></div>
@@ -1086,13 +1093,13 @@ export default function CustomerService() {
       {/* VIEW / PRINT DAILY REPORT MODAL */}
       {viewingReport && canViewCustomerCareReports && (
         <div className="fixed inset-0 bg-slate-900/80 flex items-center justify-center p-2 sm:p-6 z-[100] print:p-0 print:bg-white">
-          <div className="bg-white rounded-xl w-full max-w-4xl max-h-[90vh] sm:max-h-[85vh] flex flex-col overflow-hidden shadow-2xl print:shadow-none print:max-h-none print:h-auto print:rounded-none">
+          <div role="dialog" aria-modal="true" aria-labelledby="cc-report-viewer-title" className="bg-white rounded-xl w-full max-w-4xl max-h-[90vh] sm:max-h-[85vh] flex flex-col overflow-hidden shadow-2xl print:shadow-none print:max-h-none print:h-auto print:rounded-none">
             
             <div className="p-4 sm:p-6 border-b border-slate-200 flex flex-col sm:flex-row justify-between sm:items-center gap-3 bg-slate-50 no-print shrink-0">
-              <h2 className="font-bold text-xl text-slate-900 flex items-center gap-2"><FileText className="text-blue-700"/> Document Viewer</h2>
+              <h2 id="cc-report-viewer-title" className="font-bold text-xl text-slate-900 flex items-center gap-2"><FileText className="text-blue-700"/> Document Viewer</h2>
               <div className="flex gap-2">
-                <button onClick={() => window.print()} className="bg-slate-800 hover:bg-slate-700 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Printer className="w-4 h-4"/> Print</button>
-                <button onClick={() => setViewingReport(null)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Close</button>
+                <button type="button" onClick={() => window.print()} className="bg-slate-800 hover:bg-slate-700 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><Printer className="w-4 h-4"/> Print</button>
+                <button type="button" onClick={() => setViewingReport(null)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Close</button>
               </div>
             </div>
 

@@ -51,7 +51,7 @@ export default function AccountingRequisitionQueue({ authFetch, refreshSystemDat
     try {
       const response = await authFetch('/api/inventory/requisitions', signal ? { signal } : undefined);
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || 'Requisitions could not be loaded.');
-      const data = await response.json();
+      const data = await response.json().catch(() => []);
       if (signal?.aborted) return;
       setRows(Array.isArray(data) ? data : []);
     } catch (loadError) {

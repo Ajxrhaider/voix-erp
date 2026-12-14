@@ -20,6 +20,7 @@ import * as XLSX from 'xlsx';
 import { Download, LoaderCircle, RefreshCw } from 'lucide-react';
 import { addMonthsClamped, getBusinessIsoDate } from '../utils/billingDates.js';
 import { formatKoboAmount, formatMoney, toAmount } from '../utils/money.js';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 
 const INCOME_CATEGORIES = [
   "Monthly Bandwidth Subscription",
@@ -66,6 +67,8 @@ export default function Accounting() {
   const [statementError, setStatementError] = useState('');
   const canViewFinancialReports = hasRole(['Accounting', 'Management', 'GM', 'Dev']);
   const canExportFinancialRecords = hasRole(['Accounting', 'Management', 'GM', 'Dev']);
+  // Escape closes the income dialog unless a save is in flight.
+  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isSavingIncome });
   const canDownloadReceipts = hasRole(['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev']);
 
   // The aged-receivables fetch aborts when the tab is left or refreshed, so a
@@ -233,10 +236,13 @@ export default function Accounting() {
   }, [incomeRecords, searchQuery, customerTypeFilter, vatFilter, startDate, endDate]);
 
   const totals = useMemo(() => {
+    // toAmount() coerces legacy/imported strings ("12,500.50") and drops
+    // null/undefined/malformed cells to 0, so a single bad row can never turn
+    // the totals row into "NaN".
     return filteredRecords.reduce((acc, r) => {
-      acc.gross += r.gross_amount || 0;
-      acc.vat += r.vat_amount || 0;
-      acc.net += r.net_amount || 0;
+      acc.gross += toAmount(r.gross_amount);
+      acc.vat += toAmount(r.vat_amount);
+      acc.net += toAmount(r.net_amount);
       if (r.customer_type === 'FTTH') acc.ftthCount++;
       if (r.customer_type === 'Enterprise') acc.enterpriseCount++;
       return acc;
@@ -248,15 +254,15 @@ export default function Accounting() {
   }, [incomeRecords, selectedMonth]);
 
   const monthlySummaryData = useMemo(() => {
-    const totalGross = monthlyRecords.reduce((s, r) => s + (r.gross_amount || 0), 0);
-    const totalVat = monthlyRecords.reduce((s, r) => s + (r.vat_amount || 0), 0);
-    const totalNet = monthlyRecords.reduce((s, r) => s + (r.net_amount || 0), 0);
+    const totalGross = monthlyRecords.reduce((s, r) => s + toAmount(r.gross_amount), 0);
+    const totalVat = monthlyRecords.reduce((s, r) => s + toAmount(r.vat_amount), 0);
+    const totalNet = monthlyRecords.reduce((s, r) => s + toAmount(r.net_amount), 0);
 
     const categoryBreakdown = INCOME_CATEGORIES.map((cat, idx) => {
       const catRecs = monthlyRecords.filter(r => r.category === cat);
-      const gross = catRecs.reduce((s, r) => s + (r.gross_amount || 0), 0);
-      const vat = catRecs.reduce((s, r) => s + (r.vat_amount || 0), 0);
-      const net = catRecs.reduce((s, r) => s + (r.net_amount || 0), 0);
+      const gross = catRecs.reduce((s, r) => s + toAmount(r.gross_amount), 0);
+      const vat = catRecs.reduce((s, r) => s + toAmount(r.vat_amount), 0);
+      const net = catRecs.reduce((s, r) => s + toAmount(r.net_amount), 0);
       const percentage = totalGross > 0 ? ((gross / totalGross) * 100).toFixed(1) : "0.0";
 
       return { id: idx + 1, category: cat, count: catRecs.length, gross, vat, net, percentage: parseFloat(percentage) };
@@ -447,9 +453,9 @@ export default function Accounting() {
       csvExport={csvExport}
       headerActions={!['invoices', 'audit-log', 'statements', 'requisitions'].includes(activeTab) && hasRole(['Accounting', 'Management', 'GM', 'Dev']) && (
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
-          <button onClick={() => setIsModalOpen(true)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">+ Post Income Entry</button>
-          <button onClick={() => setIsExpenseModalOpen(true)} className="bg-rose-700 hover:bg-rose-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">− Post Expense</button>
-          <button onClick={exportToExcel} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">Export Excel (.xlsx)</button>
+          <button type="button" onClick={() => setIsModalOpen(true)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">+ Post Income Entry</button>
+          <button type="button" onClick={() => setIsExpenseModalOpen(true)} className="bg-rose-700 hover:bg-rose-600 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">− Post Expense</button>
+          <button type="button" onClick={exportToExcel} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center shadow-sm transition w-full sm:w-auto">Export Excel (.xlsx)</button>
         </div>
       )}
     >
@@ -457,15 +463,15 @@ export default function Accounting() {
           scrollbar looks like missing tabs, and the last one here is the Invoice
           Generator. Role-gated tabs simply are not rendered. */}
       <div className="bg-white p-2 rounded-xl border border-slate-200 flex flex-wrap gap-2 text-xs font-bold mb-6 w-full">
-        <button onClick={() => setActiveTab('requisitions')} aria-label="Requisitions awaiting accounting" className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'requisitions' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>✍️ Requisition Approvals</button>
-        <button onClick={() => setActiveTab('excel-grid')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'excel-grid' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📊 Income Day Book</button>
-        <button onClick={() => setActiveTab('due-register')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'due-register' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>⏰ Renewal Register</button>
-        <button onClick={() => setActiveTab('monthly')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'monthly' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📅 Monthly VAT Summary</button>
-        {canViewFinancialReports && <button onClick={() => setActiveTab('trends')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'trends' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📈 Growth Trends</button>}
-        {canViewFinancialReports && <button onClick={() => setActiveTab('aging')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'aging' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📉 Aged Receivables</button>}
-        {canViewFinancialReports && <button onClick={() => setActiveTab('statements')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'statements' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>⚖️ Financial Statements</button>}
-        {canViewFinancialReports && <button onClick={() => setActiveTab('audit-log')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'audit-log' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>🧾 Audit Trail</button>}
-        {hasRole(['Accounting', 'Admin', 'Management', 'GM', 'Dev']) && <button onClick={() => setActiveTab('invoices')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'invoices' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>🧾 Invoice Generator</button>}
+        <button type="button" onClick={() => setActiveTab('requisitions')} aria-label="Requisitions awaiting accounting" className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'requisitions' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>✍️ Requisition Approvals</button>
+        <button type="button" onClick={() => setActiveTab('excel-grid')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'excel-grid' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📊 Income Day Book</button>
+        <button type="button" onClick={() => setActiveTab('due-register')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'due-register' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>⏰ Renewal Register</button>
+        <button type="button" onClick={() => setActiveTab('monthly')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'monthly' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📅 Monthly VAT Summary</button>
+        {canViewFinancialReports && <button type="button" onClick={() => setActiveTab('trends')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'trends' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📈 Growth Trends</button>}
+        {canViewFinancialReports && <button type="button" onClick={() => setActiveTab('aging')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'aging' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>📉 Aged Receivables</button>}
+        {canViewFinancialReports && <button type="button" onClick={() => setActiveTab('statements')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'statements' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>⚖️ Financial Statements</button>}
+        {canViewFinancialReports && <button type="button" onClick={() => setActiveTab('audit-log')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'audit-log' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>🧾 Audit Trail</button>}
+        {hasRole(['Accounting', 'Admin', 'Management', 'GM', 'Dev']) && <button type="button" onClick={() => setActiveTab('invoices')} className={`px-4 py-2.5 sm:py-2 rounded-lg whitespace-nowrap transition ${activeTab === 'invoices' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>🧾 Invoice Generator</button>}
       </div>
 
       {activeTab === 'requisitions' ? (
@@ -754,8 +760,8 @@ export default function Accounting() {
 
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-xl max-h-[90vh] overflow-y-auto custom-scrollbar">
-            <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Post Income Payment Receipt</h3>
+          <div role="dialog" aria-modal="true" aria-busy={isSavingIncome} aria-labelledby="income-entry-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-xl max-h-[90vh] overflow-y-auto custom-scrollbar">
+            <h3 id="income-entry-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Post Income Payment Receipt</h3>
             <form onSubmit={handleAddIncome} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Payment Date</label><input type="date" required value={formData.date} onChange={e => setFormData({...formData, date: e.target.value})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 text-slate-900" /></div>
@@ -792,7 +798,7 @@ export default function Accounting() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[10px] font-bold text-slate-900 block mb-1">Duration Cycle</label>
-                    <select value={formData.durationMonths} onChange={e => setFormData({...formData, durationMonths: parseInt(e.target.value)})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 font-bold"><option value={1}>1 Month (Monthly)</option><option value={3}>3 Months (Quarterly)</option><option value={6}>6 Months (Bi-Annual)</option><option value={12}>12 Months (1 Year)</option><option value={0}>One-off / Non-recurring</option><option value={-1}>Custom Months</option></select>
+                    <select value={formData.durationMonths} onChange={e => setFormData({...formData, durationMonths: parseInt(e.target.value, 10)})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 font-bold"><option value={1}>1 Month (Monthly)</option><option value={3}>3 Months (Quarterly)</option><option value={6}>6 Months (Bi-Annual)</option><option value={12}>12 Months (1 Year)</option><option value={0}>One-off / Non-recurring</option><option value={-1}>Custom Months</option></select>
                   </div>
                   {formData.durationMonths === -1 ? (
                     <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Number of Months</label><input type="number" min="1" max="120" step="1" required placeholder="e.g. 5" value={formData.customMonths} onChange={e => setFormData({...formData, customMonths: e.target.value})} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900" /></div>

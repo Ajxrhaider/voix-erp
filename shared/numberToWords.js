@@ -122,11 +122,18 @@ export function parseNairaToKobo(value) {
   return Number.isSafeInteger(kobo) && kobo > 0 ? kobo : null;
 }
 
-/** Format kobo for the form and the printed sheet: "12,500.50". */
+/**
+ * Format kobo for the form and the printed sheet: "12,500.50".
+ *
+ * `withSymbol` prefixes the ISO code `NGN ` rather than the naira sign `₦`:
+ * the sign (U+20A6) is missing from several Windows/mobile system fonts, so a
+ * printed requisition or invoice showed a bare number with no currency at all.
+ * This keeps the shared helper aligned with `client/src/utils/money.js`.
+ */
 export function formatKobo(kobo, { withSymbol = false } = {}) {
   // A malformed value must print as zero, never as "NaN" on a signed form.
   const numeric = Number(kobo);
   const amount = (Number.isFinite(numeric) ? numeric : 0) / 100;
   const text = amount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return withSymbol ? `₦${text}` : text;
+  return withSymbol ? `NGN ${text}` : text;
 }

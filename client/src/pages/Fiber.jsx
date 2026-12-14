@@ -10,6 +10,7 @@ import React, { useState, useContext, useEffect, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import { getBusinessIsoDate } from '../utils/billingDates.js';
 import ModuleLayout from '../components/layout/ModuleLayout';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 import { Users, FileText, UserPlus, SplitSquareHorizontal, Search, X, CircleAlert, CircleCheck } from 'lucide-react';
 import { parseJsonObjectArray, parseJsonStringArray } from '../../../shared/safeJson.js';
 import {
@@ -36,6 +37,11 @@ export default function Fiber() {
   const [isReportModal, setIsReportModal] = useState(false);
   const [isReportSubmitting, setIsReportSubmitting] = useState(false);
   const [splittingTeam, setSplittingTeam] = useState(null);
+  // Escape closes the team / split / report dialogs; a report submission in
+  // flight keeps its dialog open.
+  useEscapeToClose(Boolean(splittingTeam), () => setSplittingTeam(null));
+  useEscapeToClose(isTeamModal, () => setIsTeamModal(false));
+  useEscapeToClose(isReportModal, () => setIsReportModal(false), { enabled: !isReportSubmitting });
   const [fiberReports, setFiberReports] = useState([]);
   const [reportSearch, setReportSearch] = useState('');
   const [reportReviewFilter, setReportReviewFilter] = useState('all');
@@ -309,8 +315,8 @@ export default function Fiber() {
       )}
       headerActions={hasRole(['HOD Fiber', 'Management', 'GM', 'Dev']) && (
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
-          <button onClick={() => {setErrorMessage(''); setTeamData({ name: '', leader_id: '', member_ids: [], assigned_vehicle: '' }); setIsTeamModal(true);}} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><UserPlus className="w-4 h-4"/> Mobilize Team</button>
-          <button onClick={() => { setErrorMessage(''); setReportData(blankReportData()); setReportAttempted(false); setSelectedLeftoverItem(''); setSelectedLeftoverQty(''); setIsReportModal(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><FileText className="w-4 h-4"/> Submit Report</button>
+          <button type="button" onClick={() => {setErrorMessage(''); setTeamData({ name: '', leader_id: '', member_ids: [], assigned_vehicle: '' }); setIsTeamModal(true);}} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><UserPlus className="w-4 h-4"/> Mobilize Team</button>
+          <button type="button" onClick={() => { setErrorMessage(''); setReportData(blankReportData()); setReportAttempted(false); setSelectedLeftoverItem(''); setSelectedLeftoverQty(''); setIsReportModal(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm transition"><FileText className="w-4 h-4"/> Submit Report</button>
         </div>
       )}
     >
@@ -323,7 +329,7 @@ export default function Fiber() {
                 <div className="flex justify-between items-start mb-2">
                   <h3 className="font-bold text-slate-900 text-lg">{t.name}</h3>
                   {hasRole(['HOD Fiber', 'Management', 'GM', 'Dev']) && (
-                    <button onClick={() => { setSplittingTeam(t); setTeamData({ name: `${t.name} (Sub)`, leader_id: '', member_ids: [], assigned_vehicle: '' }); }} className="text-slate-500 hover:text-blue-700 transition p-1.5 bg-slate-100 hover:bg-blue-50 rounded" title="Split Team"><SplitSquareHorizontal className="w-5 h-5"/></button>
+                    <button type="button" onClick={() => { setSplittingTeam(t); setTeamData({ name: `${t.name} (Sub)`, leader_id: '', member_ids: [], assigned_vehicle: '' }); }} className="text-slate-500 hover:text-blue-700 transition p-1.5 bg-slate-100 hover:bg-blue-50 rounded" title="Split Team"><SplitSquareHorizontal className="w-5 h-5"/></button>
                   )}
                 </div>
                 <p className="text-[11px] sm:text-xs text-slate-500 font-mono mb-4">{t.id} • {t.assigned_vehicle}</p>
@@ -418,8 +424,8 @@ export default function Fiber() {
       {/* TEAM CREATION MODAL */}
       {isTeamModal && !splittingTeam && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar">
-            <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Mobilize Daily Team</h3>
+          <div role="dialog" aria-modal="true" aria-labelledby="fiber-team-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar">
+            <h3 id="fiber-team-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Mobilize Daily Team</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCreateTeam} className="space-y-4">
               <div>
@@ -456,8 +462,8 @@ export default function Fiber() {
       {/* TEAM SPLITTING MODAL */}
       {splittingTeam && (
          <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-         <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar">
-           <h3 className="font-bold text-lg mb-2 border-b border-slate-200 pb-2 text-slate-900">Split Team: {splittingTeam.name}</h3>
+         <div role="dialog" aria-modal="true" aria-labelledby="fiber-split-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar">
+           <h3 id="fiber-split-title" className="font-bold text-lg mb-2 border-b border-slate-200 pb-2 text-slate-900">Split Team: {splittingTeam.name}</h3>
            {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
            <p className="text-[11px] sm:text-xs text-slate-600 mb-4 font-medium">Select members to detach and form a new temporary sub-team.</p>
            <form onSubmit={handleSplitTeam} className="space-y-4">

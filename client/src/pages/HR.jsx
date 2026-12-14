@@ -10,9 +10,9 @@ import React, { useState, useContext, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { Users, UserPlus, Search, X } from 'lucide-react';
-import CsvExportButton from '../components/CsvExportButton.jsx';
-import PrintButton from '../components/PrintButton.jsx';
 import StaffImport from '../components/StaffImport.jsx';
+import ModuleLayout from '../components/layout/ModuleLayout.jsx';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
 
 const AVAILABLE_ROLES = ['GM', 'Management', 'HR', 'Accounting', 'HOD NOC', 'NOC', 'HOD Fiber', 'Fiber', 'Customer Service', 'Sales', 'Inventory', 'Dev', 'Admin'];
 const PRIVILEGED_ROLES = new Set(['GM', 'Management', 'Dev', 'Admin']);
@@ -29,6 +29,10 @@ export default function HR() {
   const [formData, setFormData] = useState(createEmptyStaffForm);
   const [editingRolesFor, setEditingRolesFor] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Escape closes whichever HR dialog is on top (role editor first if both are open).
+  useEscapeToClose(Boolean(editingRolesFor), () => setEditingRolesFor(null));
+  useEscapeToClose(isModalOpen, () => { setIsModalOpen(false); setFormData(createEmptyStaffForm()); });
 
   const filteredStaff = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase();
@@ -89,35 +93,32 @@ export default function HR() {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-10">
-      <header className="bg-slate-900 text-white p-6 rounded-2xl shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center space-x-3">
-          <div className="bg-emerald-600 p-2.5 rounded-lg"><Users className="w-6 h-6 text-white" /></div>
-          <div>
-            <h1 className="text-xl font-bold flex items-center gap-2">Human Resources</h1>
-            <p className="text-xs text-slate-400">Manage directory, EMP IDs, and system role access</p>
-          </div>
-        </div>
-        <div className="flex w-full flex-col gap-2 sm:flex-row md:w-auto">
-          <CsvExportButton
-            filename="staff-directory"
-            rows={filteredStaff}
-            columns={[
-              { label: 'Staff ID', key: 'id' },
-              { label: 'Full name', key: 'fullname' },
-              { label: 'Email', key: 'email' },
-              { label: 'Roles', value: (person) => (person.roles || []).join('; ') }
-            ]}
-            className="w-full md:w-auto"
-          />
-          <PrintButton title="Staff directory" className="w-full md:w-auto" />
-          {hasRole(['HR', 'Management', 'GM', 'Dev']) && (
-            <button onClick={() => setIsModalOpen(true)} className="bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 md:py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 w-full md:w-auto shadow-sm transition">
-              <UserPlus className="w-4 h-4"/> Add Staff
-            </button>
-          )}
-        </div>
-      </header>
+    // HR previously carried its own hand-rolled dark header while every other
+    // module used ModuleLayout, so its hero, CSV export and print control did
+    // not match the rest of the app (and its heading sat inside a card instead
+    // of the documented module hero). It now uses the shared layout so the
+    // directory gets the same header, export and print behaviour as CRM.
+    <ModuleLayout
+      title="Human Resources"
+      subtitle="Manage the staff directory, employee IDs, and system role access."
+      icon={<Users aria-hidden="true" className="h-6 w-6" />}
+      csvExport={{
+        filename: 'staff-directory',
+        rows: filteredStaff,
+        columns: [
+          { label: 'Staff ID', key: 'id' },
+          { label: 'Full name', key: 'fullname' },
+          { label: 'Email', key: 'email' },
+          { label: 'Roles', value: (person) => (person.roles || []).join('; ') }
+        ]
+      }}
+      print={{ title: 'Staff directory' }}
+      headerActions={hasRole(['HR', 'Management', 'GM', 'Dev']) && (
+        <button type="button" onClick={() => setIsModalOpen(true)} className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-500 sm:w-auto">
+          <UserPlus aria-hidden="true" className="h-4 w-4" /> Add Staff
+        </button>
+      )}
+    >
 
       {hasRole(['HR', 'Management', 'GM', 'Dev']) && <StaffImport authFetch={authFetch} refreshSystemData={refreshSystemData} />}
 
@@ -166,7 +167,7 @@ export default function HR() {
                 <td className="p-3 text-right">
                   {hasRole(['HR', 'Management', 'GM', 'Dev'])
                     && (canManagePrivilegedRoles || !(s.roles || []).some((role) => PRIVILEGED_ROLES.has(role))) && (
-                      <button onClick={() => setEditingRolesFor(s)} className="text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-300 px-3 py-1.5 rounded transition shadow-sm">Edit Roles</button>
+                      <button type="button" onClick={() => setEditingRolesFor(s)} className="text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-300 px-3 py-1.5 rounded transition shadow-sm">Edit Roles</button>
                     )}
                 </td>
               </tr>
@@ -179,8 +180,8 @@ export default function HR() {
       {/* Role Assignment Modal */}
       {editingRolesFor && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
-            <h3 className="font-bold text-lg mb-4 text-slate-900 border-b border-slate-200 pb-2">Edit Roles for {editingRolesFor.fullname}</h3>
+          <div role="dialog" aria-modal="true" aria-labelledby="hr-roles-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+            <h3 id="hr-roles-title" className="font-bold text-lg mb-4 text-slate-900 border-b border-slate-200 pb-2">Edit Roles for {editingRolesFor.fullname}</h3>
             <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-lg border border-slate-300 h-48 overflow-y-auto custom-scrollbar">
               {assignableRoles.map(role => (
                 <label key={role} className="flex items-center gap-2 text-[11px] sm:text-xs font-bold text-slate-900 cursor-pointer">
@@ -193,8 +194,8 @@ export default function HR() {
               ))}
             </div>
             <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-4">
-              <button onClick={() => setEditingRolesFor(null)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
-              <button onClick={() => saveRoles(editingRolesFor.id)} className="px-4 py-2.5 sm:py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Save Roles</button>
+              <button type="button" onClick={() => setEditingRolesFor(null)} className="bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold px-4 py-2.5 sm:py-2 rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
+              <button type="button" onClick={() => saveRoles(editingRolesFor.id)} className="px-4 py-2.5 sm:py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Save Roles</button>
             </div>
           </div>
         </div>
@@ -203,8 +204,8 @@ export default function HR() {
       {/* Add Staff Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
-            <h3 className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Register New Staff</h3>
+          <div role="dialog" aria-modal="true" aria-labelledby="hr-register-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+            <h3 id="hr-register-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Register New Staff</h3>
             <form onSubmit={handleRegister} className="space-y-4">
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Full Name</label><input type="text" required placeholder="Full Name" onChange={e => setFormData({...formData, fullname: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Username</label><input type="text" required placeholder="Username" onChange={e => setFormData({...formData, username: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
@@ -247,6 +248,6 @@ export default function HR() {
           </div>
         </div>
       )}
-    </div>
+    </ModuleLayout>
   );
 }

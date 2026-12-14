@@ -7,6 +7,7 @@
  * describes how the client, server and shared modules fit together.
  */
 import React, { useCallback, useEffect } from 'react';
+import { useEscapeToClose } from '../../hooks/useEscapeToClose.js';
 import { formatDowntimeDateTime, formatDowntimeDuration } from '../../utils/downtime.js';
 import { formatMoney as formatMoneyUtil } from '../../utils/money.js';
 import {
@@ -91,6 +92,8 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
   const [reminderConsentSource, setReminderConsentSource] = React.useState('');
   const [reminderPreferenceError, setReminderPreferenceError] = React.useState('');
   const [reminderPreferenceMessage, setReminderPreferenceMessage] = React.useState('');
+  // Escape closes the profile sheet unless an identity action is in flight.
+  useEscapeToClose(true, onClose, { enabled: !identitySaving && !identityVerifying });
   const canManageIdentity = Boolean(hasRole?.(['Customer Service', 'HR', 'Admin', 'Management', 'GM', 'Dev']));
   const canManagePaymentReminders = Boolean(hasRole?.(['Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']));
   const canViewReceipts = Boolean(hasRole?.(['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev']));
@@ -107,7 +110,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
     setIdentityError('');
     try {
       const response = await request(`/api/crm/customers/${encodeURIComponent(customerId)}/nin`);
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || 'NIN status could not be loaded.');
       setIdentity(data);
     } catch (error) {
@@ -131,7 +134,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
     setReminderPreferenceError('');
     try {
       const response = await request(`/api/crm/customers/${encodeURIComponent(customerId)}/payment-reminder-preferences`);
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || 'Payment reminder preferences could not be loaded.');
       setReminderPreferences(data);
       setReminderEnabledDraft(data.email_reminders_enabled === true);
@@ -173,7 +176,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
           consent_source: reminderConsentSource
         })
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || 'Payment reminder preference could not be saved.');
       setReminderPreferences(data.preferences);
       setReminderEnabledDraft(data.preferences.email_reminders_enabled === true);
@@ -207,7 +210,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ nin: normalized, consent: true })
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || 'NIN could not be saved.');
       setIdentityDraft('');
       setIdentityConsent(false);
@@ -236,7 +239,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ consent: true })
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || 'NIMC verification could not be completed.');
       setIdentityVerificationConsent(false);
       setIdentityMessage(data.message || 'NIMC verification completed.');
@@ -348,7 +351,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
             </div>
           </div>
           <div className="flex shrink-0 gap-2">
-            <button onClick={() => onRecordPayment(profile)} className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 sm:flex-none sm:px-4 sm:text-sm">
+            <button type="button" onClick={() => onRecordPayment(profile)} className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 sm:flex-none sm:px-4 sm:text-sm">
               <CreditCard className="h-4 w-4" /> Record payment
             </button>
             {canDownloadStatement && (
@@ -363,7 +366,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
                 {statementDownloading ? 'Preparing…' : 'Statement'}
               </button>
             )}
-            <button onClick={onClose} aria-label="Close customer profile" className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900">
+            <button type="button" onClick={onClose} aria-label="Close customer profile" className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900">
               <X className="h-4 w-4" />
             </button>
           </div>

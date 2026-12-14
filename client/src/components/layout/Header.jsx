@@ -355,7 +355,15 @@ export default function Header({ setIsMobileMenuOpen, isMobileMenuOpen = false, 
             role="dialog"
             aria-label="Notifications"
             hidden={!notificationsOpen}
-            className={`${notificationsOpen ? 'floating-panel-enter ' : ''}absolute right-0 top-full z-50 mt-3 w-[min(25rem,calc(100vw-1.25rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/10`}
+            // On phone widths `absolute right-0` anchored the panel to the bell
+            // button — which sits ~130px from the right edge because of the
+            // search and account controls — so a 400px panel started at a
+            // negative x and was clipped off the left of the screen. Below the
+            // `sm` breakpoint the panel is `fixed` to the header box (the header
+            // establishes a containing block through `backdrop-blur`), keeping
+            // it inside the viewport; from `sm` up there is room to anchor it to
+            // the bell again.
+            className={`${notificationsOpen ? 'floating-panel-enter ' : ''}fixed right-3 top-full z-50 mt-3 w-[min(25rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/10 sm:absolute sm:right-0 sm:w-[min(25rem,calc(100vw-1.25rem))]`}
           >
               <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5">
                 <div className="min-w-0">
