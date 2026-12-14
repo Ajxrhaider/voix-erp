@@ -2,7 +2,7 @@
   "id": "shared-print-control-and-ngn-notices",
   "title": "Give every module a print control, print-safe layout check, and NGN payment notices",
   "kind": "Improvement",
-  "mergedAt": null,
+  "mergedAt": "2026-12-14T15:13:56Z",
   "summary": "Every module header now carries a Print button next to the CSV export, the layout audit also checks pages at A4 print width, and the payment-received notification spells amounts as NGN with two decimals instead of a naira glyph some fonts lack. Dependencies are refreshed to jsdom 31.3.0, nodemailer 10.6.7 and vite 8.4.3.",
   "details": [
     "shared PrintButton prints the on-screen module with the chrome hidden by the existing print stylesheet",
@@ -13,5 +13,5 @@
     "notifyPaymentReceived now formats amounts as NGN 12,500.00 using a tested helper",
     "PrintButton and ModuleLayout UI tests added; feature-audit counts no longer quote a stale total"
   ],
-  "sequence": 49
+  "pullRequest": 134
 }
