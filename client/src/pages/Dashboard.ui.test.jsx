@@ -7,10 +7,18 @@
  * node) with synthetic data, so it must never depend on a real database.
  */
 import React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 import { MemoryRouter } from 'react-router-dom';
 import { AppContext } from '../context/AppContext.jsx';
+import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
 import Dashboard from './Dashboard.jsx';
 
 afterEach(() => cleanup());
@@ -36,7 +44,9 @@ describe('executive dashboard aggregate values', () => {
     render(
       <MemoryRouter>
         <AppContext.Provider value={contextValue}>
-          <Dashboard />
+          <FeedbackProvider>
+            <Dashboard />
+          </FeedbackProvider>
         </AppContext.Provider>
       </MemoryRouter>
     );
@@ -72,7 +82,9 @@ describe('executive dashboard aggregate values', () => {
     render(
       <MemoryRouter>
         <AppContext.Provider value={contextValue}>
-          <Dashboard />
+          <FeedbackProvider>
+            <Dashboard />
+          </FeedbackProvider>
         </AppContext.Provider>
       </MemoryRouter>
     );
@@ -108,7 +120,9 @@ describe('executive dashboard aggregate values', () => {
     render(
       <MemoryRouter>
         <AppContext.Provider value={contextValue}>
-          <Dashboard />
+          <FeedbackProvider>
+            <Dashboard />
+          </FeedbackProvider>
         </AppContext.Provider>
       </MemoryRouter>
     );
@@ -148,7 +162,9 @@ describe('executive dashboard aggregate values', () => {
     render(
       <MemoryRouter>
         <AppContext.Provider value={contextValue}>
-          <Dashboard />
+          <FeedbackProvider>
+            <Dashboard />
+          </FeedbackProvider>
         </AppContext.Provider>
       </MemoryRouter>
     );
@@ -156,5 +172,93 @@ describe('executive dashboard aggregate values', () => {
     // Only the valid income row counts; expenses and junk are excluded.
     expect(screen.getByText('NGN 2,500')).toBeTruthy();
     expect(screen.queryByText(/NaN/)).toBeNull();
+  });
+
+  it('downloads the operating brief for executive roles', async () => {
+    const user = userEvent.setup();
+    const roles = ['GM'];
+    const blob = new Blob(['%PDF-synthetic'], { type: 'application/pdf' });
+    const createObjectURL = vi.fn(() => 'blob:synthetic-brief');
+    const revokeObjectURL = vi.fn();
+    class DownloadUrl extends URL {}
+    DownloadUrl.createObjectURL = createObjectURL;
+    DownloadUrl.revokeObjectURL = revokeObjectURL;
+    vi.stubGlobal('URL', DownloadUrl);
+    const downloadedNames = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+      downloadedNames.push(this.download);
+    });
+    const authFetch = vi.fn(async (url) => {
+      expect(url).toBe('/api/dashboard/brief.pdf');
+      return { ok: true, blob: async () => blob };
+    });
+
+    const contextValue = {
+      user: { fullname: 'Synthetic Executive', roles },
+      customers: [],
+      customerSummary: { active_subscribers: 1 },
+      sales: [],
+      salesSummary: { pipeline_value: 100 },
+      deployments: [],
+      deploymentSummary: { pending_count: 0 },
+      tickets: [],
+      workOrders: [],
+      ledger: [],
+      revenueSummary: { gross_income_kobo: 100000 },
+      authFetch,
+      hasRole: (allowedRoles = []) => allowedRoles.some((role) => roles.includes(role))
+    };
+
+    render(
+      <MemoryRouter>
+        <AppContext.Provider value={contextValue}>
+          <FeedbackProvider>
+            <Dashboard />
+          </FeedbackProvider>
+        </AppContext.Provider>
+      </MemoryRouter>
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Download the operating brief as a PDF' }));
+
+    await waitFor(() => expect(authFetch).toHaveBeenCalledWith('/api/dashboard/brief.pdf'), { timeout: 5000 });
+    await waitFor(() => expect(downloadedNames).toHaveLength(1), { timeout: 5000 });
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(downloadedNames[0]).toMatch(/^operating-brief-2026-/);
+    // Let the deferred revoke timer fire while the stub is still in place, so
+    // it never touches the real URL implementation after teardown.
+    await new Promise((resolve) => window.setTimeout(resolve, 1100));
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:synthetic-brief');
+    expect(screen.getByText('The operating brief is downloading.')).toBeTruthy();
+  });
+
+  it('does not show the brief button to roles without executive access', () => {
+    const roles = ['Fiber'];
+    const contextValue = {
+      user: { fullname: 'Synthetic Field Lead', roles },
+      customers: [],
+      customerSummary: null,
+      sales: [],
+      salesSummary: null,
+      deployments: [],
+      deploymentSummary: null,
+      tickets: [],
+      workOrders: [],
+      ledger: [],
+      revenueSummary: null,
+      hasRole: (allowedRoles = []) => allowedRoles.some((role) => roles.includes(role))
+    };
+
+    render(
+      <MemoryRouter>
+        <AppContext.Provider value={contextValue}>
+          <FeedbackProvider>
+            <Dashboard />
+          </FeedbackProvider>
+        </AppContext.Provider>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByRole('button', { name: 'Download the operating brief as a PDF' })).toBeNull();
   });
 });
