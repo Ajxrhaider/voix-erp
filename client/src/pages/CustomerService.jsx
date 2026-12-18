@@ -63,10 +63,15 @@ export default function CustomerService() {
   const [viewingReport, setViewingReport] = useState(null);
   // Escape closes the top-most support dialog; saves in flight keep their sheet
   // open so a half-saved payment or ticket can never be dismissed by accident.
+  // The containerRef each dialog passes focuses the first editable field on
+  // open and returns focus to the opener when the dialog closes.
+  const paymentDialogRef = useRef(null);
+  const queryDialogRef = useRef(null);
+  const closeTicketDialogRef = useRef(null);
   useEscapeToClose(Boolean(viewingReport), () => setViewingReport(null));
-  useEscapeToClose(Boolean(closingTicket), () => { setClosingTicket(null); setErrorMessage(''); }, { enabled: !ticketSaving });
-  useEscapeToClose(isPaymentModalOpen, () => setIsPaymentModalOpen(false), { enabled: !paymentSaving });
-  useEscapeToClose(isModalOpen, () => { setIsModalOpen(false); setErrorMessage(''); }, { enabled: !ticketSaving });
+  useEscapeToClose(Boolean(closingTicket), () => { setClosingTicket(null); setErrorMessage(''); }, { enabled: !ticketSaving, containerRef: closeTicketDialogRef });
+  useEscapeToClose(isPaymentModalOpen, () => setIsPaymentModalOpen(false), { enabled: !paymentSaving, containerRef: paymentDialogRef });
+  useEscapeToClose(isModalOpen, () => { setIsModalOpen(false); setErrorMessage(''); }, { enabled: !ticketSaving, containerRef: queryDialogRef });
   const [reportSearch, setReportSearch] = useState('');
   const [reportFrom, setReportFrom] = useState('');
   const [reportTo, setReportTo] = useState('');
@@ -776,14 +781,14 @@ export default function CustomerService() {
       {/* RECORD PAYMENT MODAL */}
       {isPaymentModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-labelledby="cs-payment-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={paymentDialogRef} role="dialog" aria-modal="true" aria-labelledby="cs-payment-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="cs-payment-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900 flex items-center gap-2"><CreditCard className="w-5 h-5 text-emerald-600"/> Record Subscription Payment</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleRecordPayment} aria-busy={paymentSaving} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
               <fieldset disabled={paymentSaving} className="contents">
               <div className="sm:col-span-2">
-                <label className="text-[10px] font-bold text-slate-900 block mb-1">Search Customer Profile</label>
-                <input list="pay-customers" required placeholder="Type customer name or Voix No..." value={paymentData.customer_name} onChange={e => {
+                <label htmlFor="pages-customerservice-1" className="text-[10px] font-bold text-slate-900 block mb-1">Search Customer Profile</label>
+                <input id="pages-customerservice-1" list="pay-customers" required placeholder="Type customer name or Voix No..." value={paymentData.customer_name} onChange={e => {
                   const match = resolveCustomerSelection(customers, e.target.value);
                   setPaymentData({...paymentData, customer_name: e.target.value, customer_id: match?.id || '', expected_customer_name: match?.name || '', expected_voix_no: match?.voix_no ?? null });
                 }} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 placeholder-slate-400 font-bold" />
@@ -791,10 +796,10 @@ export default function CustomerService() {
                 <p className="mt-1 break-words text-xs text-slate-600">{customers.find((item) => item.id === paymentData.customer_id) ? `Selected: ${customerSelectionLabel(customers.find((item) => item.id === paymentData.customer_id))}` : 'Select a unique customer; use a listed name and ID when names or Voix numbers are shared.'}</p>
               </div>
 
-              <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Payment Date</label><input type="date" required value={paymentData.date} onChange={e => setPaymentData({...paymentData, date: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold" /></div>
+              <div><label htmlFor="pages-customerservice-2" className="text-[10px] font-bold text-slate-900 block mb-1">Payment Date</label><input id="pages-customerservice-2" type="date" required value={paymentData.date} onChange={e => setPaymentData({...paymentData, date: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold" /></div>
               <div>
-                <label className="text-[10px] font-bold text-slate-900 block mb-1">Payment Method</label>
-                <select value={paymentData.method} onChange={e => setPaymentData({...paymentData, method: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
+                <label htmlFor="pages-customerservice-3" className="text-[10px] font-bold text-slate-900 block mb-1">Payment Method</label>
+                <select id="pages-customerservice-3" value={paymentData.method} onChange={e => setPaymentData({...paymentData, method: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
                   <option value="Bank Transfer">Bank Transfer</option>
                   <option value="Card Payment">Card Payment</option>
                   <option value="Direct Debit">Direct Debit</option>
@@ -803,10 +808,10 @@ export default function CustomerService() {
                 </select>
               </div>
               
-              <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Reference / Receipt No.</label><input type="text" placeholder="Auto-generated if blank" value={paymentData.reference} onChange={e => setPaymentData({...paymentData, reference: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono" /></div>
+              <div><label htmlFor="pages-customerservice-4" className="text-[10px] font-bold text-slate-900 block mb-1">Reference / Receipt No.</label><input id="pages-customerservice-4" type="text" placeholder="Auto-generated if blank" value={paymentData.reference} onChange={e => setPaymentData({...paymentData, reference: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400 font-mono" /></div>
               <div>
-                <label className="text-[10px] font-bold text-slate-900 block mb-1">Duration Cycle</label>
-                <select value={paymentData.durationMonths} onChange={e => setPaymentData({...paymentData, durationMonths: parseInt(e.target.value, 10)})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
+                <label htmlFor="pages-customerservice-5" className="text-[10px] font-bold text-slate-900 block mb-1">Duration Cycle</label>
+                <select id="pages-customerservice-5" value={paymentData.durationMonths} onChange={e => setPaymentData({...paymentData, durationMonths: parseInt(e.target.value, 10)})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
                   <option value={1}>1 Month (Monthly)</option>
                   <option value={3}>3 Months (Quarterly)</option>
                   <option value={6}>6 Months (Bi-Annual)</option>
@@ -817,19 +822,19 @@ export default function CustomerService() {
               </div>
 
               {paymentData.durationMonths === -1 && (
-                <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Custom Months</label><input type="number" min="1" max="120" step="1" required value={paymentData.customMonths} onChange={e => setPaymentData({...paymentData, customMonths: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold" /></div>
+                <div><label htmlFor="pages-customerservice-6" className="text-[10px] font-bold text-slate-900 block mb-1">Custom Months</label><input id="pages-customerservice-6" type="number" min="1" max="120" step="1" required value={paymentData.customMonths} onChange={e => setPaymentData({...paymentData, customMonths: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold" /></div>
               )}
 
               <div className={paymentData.durationMonths === -1 ? '' : 'sm:col-span-2'}>
-                <label className="text-[10px] font-bold text-slate-900 block mb-1">Next Due Date (Auto-Calculated)</label>
-                <input type="date" readOnly value={calculatedDueDate} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-200 text-slate-800 font-bold" />
+                <label htmlFor="pages-customerservice-7" className="text-[10px] font-bold text-slate-900 block mb-1">Next Due Date (Auto-Calculated)</label>
+                <input id="pages-customerservice-7" type="date" readOnly value={calculatedDueDate} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-200 text-slate-800 font-bold" />
               </div>
 
               <div className="sm:col-span-2 bg-amber-50 border border-amber-200 p-3.5 rounded-xl space-y-3 mt-2">
                 <div className="flex items-center justify-between"><span className="text-[11px] sm:text-xs font-bold text-amber-900">💰 Amount & Auto-VAT Engine</span><label className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={paymentData.isVatExempt} onChange={e => setPaymentData({...paymentData, isVatExempt: e.target.checked})} className="rounded text-emerald-600 border-slate-400" /><span className="text-[11px] font-bold text-slate-900">VAT Exempt</span></label></div>
                 <div className="grid grid-cols-2 gap-3">
-                  <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Gross amount (NGN)</label><input type="number" required placeholder="0.00" value={paymentData.amount} onChange={e => setPaymentData({...paymentData, amount: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 font-mono font-bold placeholder-slate-400" /></div>
-                  <div><label className="text-[10px] font-bold text-slate-900 block mb-1">Calculation Type</label><select disabled={paymentData.isVatExempt} value={paymentData.vatCalculationType} onChange={e => setPaymentData({...paymentData, vatCalculationType: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white disabled:bg-slate-100 text-slate-900 font-bold"><option value="INCLUSIVE">Inclusive (7.5% Inside Total)</option><option value="EXCLUSIVE">Exclusive (+7.5% Added)</option></select></div>
+                  <div><label htmlFor="pages-customerservice-8" className="text-[10px] font-bold text-slate-900 block mb-1">Gross amount (NGN)</label><input id="pages-customerservice-8" type="number" required placeholder="0.00" value={paymentData.amount} onChange={e => setPaymentData({...paymentData, amount: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 font-mono font-bold placeholder-slate-400" /></div>
+                  <div><label htmlFor="pages-customerservice-9" className="text-[10px] font-bold text-slate-900 block mb-1">Calculation Type</label><select id="pages-customerservice-9" disabled={paymentData.isVatExempt} value={paymentData.vatCalculationType} onChange={e => setPaymentData({...paymentData, vatCalculationType: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white disabled:bg-slate-100 text-slate-900 font-bold"><option value="INCLUSIVE">Inclusive (7.5% Inside Total)</option><option value="EXCLUSIVE">Exclusive (+7.5% Added)</option></select></div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-amber-200 font-mono text-[10px] sm:text-xs text-slate-900 whitespace-nowrap">
                   <div className="font-bold">Gross: {formatMoney(calculatedTax.gross)}</div>
@@ -839,8 +844,8 @@ export default function CustomerService() {
               </div>
 
               <div className="sm:col-span-2">
-                <label className="text-[10px] font-bold text-slate-900 block mb-1">Received By</label>
-                <input type="text" required value={paymentData.receivedBy} onChange={e => setPaymentData({...paymentData, receivedBy: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 font-bold" />
+                <label htmlFor="pages-customerservice-10" className="text-[10px] font-bold text-slate-900 block mb-1">Received By</label>
+                <input id="pages-customerservice-10" type="text" required value={paymentData.receivedBy} onChange={e => setPaymentData({...paymentData, receivedBy: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 font-bold" />
               </div>
 
               <div className="sm:col-span-2 flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
@@ -865,8 +870,8 @@ export default function CustomerService() {
           <form onSubmit={handleSubmitCCReport} className="space-y-6 text-sm">
             <div className="flex gap-4">
               <div>
-                <label className="text-xs font-bold block mb-1 text-slate-900">Report Date</label>
-                <input type="date" required value={reportData.report_date} onChange={e => setReportData({...reportData, report_date: e.target.value})} className="border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" />
+                <label htmlFor="pages-customerservice-11" className="text-xs font-bold block mb-1 text-slate-900">Report Date</label>
+                <input id="pages-customerservice-11" type="date" required value={reportData.report_date} onChange={e => setReportData({...reportData, report_date: e.target.value})} className="border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" />
               </div>
             </div>
 
@@ -884,12 +889,12 @@ export default function CustomerService() {
                    <p className="font-bold text-[11px] text-slate-800 uppercase mb-2 border-b pb-1">{ch.replace('_', ' ')}</p>
                    <div className="grid grid-cols-2 gap-2">
                      <div>
-                       <label className="text-[9px] font-bold text-slate-600 block mb-1">Successful</label>
-                       <input type="number" min="0" value={reportData.channels[ch].success} onChange={e => handleUpdateChannel(ch, 'success', e.target.value)} className="w-full border border-slate-300 p-2 rounded text-xs bg-slate-50 text-slate-900" />
+                       <label htmlFor="pages-customerservice-12" className="text-[9px] font-bold text-slate-600 block mb-1">Successful</label>
+                       <input id="pages-customerservice-12" type="number" min="0" value={reportData.channels[ch].success} onChange={e => handleUpdateChannel(ch, 'success', e.target.value)} className="w-full border border-slate-300 p-2 rounded text-xs bg-slate-50 text-slate-900" />
                      </div>
                      <div>
-                       <label className="text-[9px] font-bold text-slate-600 block mb-1">Pending</label>
-                       <input type="number" min="0" value={reportData.channels[ch].pending} onChange={e => handleUpdateChannel(ch, 'pending', e.target.value)} className="w-full border border-slate-300 p-2 rounded text-xs bg-slate-50 text-slate-900" />
+                       <label htmlFor="pages-customerservice-13" className="text-[9px] font-bold text-slate-600 block mb-1">Pending</label>
+                       <input id="pages-customerservice-13" type="number" min="0" value={reportData.channels[ch].pending} onChange={e => handleUpdateChannel(ch, 'pending', e.target.value)} className="w-full border border-slate-300 p-2 rounded text-xs bg-slate-50 text-slate-900" />
                      </div>
                    </div>
                  </div>
@@ -955,10 +960,10 @@ export default function CustomerService() {
             {/* 3. Ticketing */}
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 bg-blue-50 p-4 rounded-xl border border-blue-200">
                <h4 className="sm:col-span-2 md:col-span-4 font-bold text-blue-900 mb-1">3. Ticketing & Issue Tracking</h4>
-               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">New Raised</label><input type="number" min="0" value={reportData.ticketing.new} onChange={e => setReportData({...reportData, ticketing: {...reportData.ticketing, new: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
-               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Resolved</label><input type="number" min="0" value={reportData.ticketing.resolved} onChange={e => setReportData({...reportData, ticketing: {...reportData.ticketing, resolved: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
-               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Escalated</label><input type="number" min="0" value={reportData.ticketing.escalated} onChange={e => setReportData({...reportData, ticketing: {...reportData.ticketing, escalated: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
-               <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Top 3 Issue Categories</label><input type="text" placeholder="e.g. Service outage, Slow speeds" value={reportData.ticketing.top_issues} onChange={e => setReportData({...reportData, ticketing: {...reportData.ticketing, top_issues: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 placeholder-slate-400" /></div>
+               <div><label htmlFor="pages-customerservice-14" className="text-[10px] font-bold block mb-1 text-slate-900">New Raised</label><input id="pages-customerservice-14" type="number" min="0" value={reportData.ticketing.new} onChange={e => setReportData({...reportData, ticketing: {...reportData.ticketing, new: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
+               <div><label htmlFor="pages-customerservice-15" className="text-[10px] font-bold block mb-1 text-slate-900">Resolved</label><input id="pages-customerservice-15" type="number" min="0" value={reportData.ticketing.resolved} onChange={e => setReportData({...reportData, ticketing: {...reportData.ticketing, resolved: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
+               <div><label htmlFor="pages-customerservice-16" className="text-[10px] font-bold block mb-1 text-slate-900">Escalated</label><input id="pages-customerservice-16" type="number" min="0" value={reportData.ticketing.escalated} onChange={e => setReportData({...reportData, ticketing: {...reportData.ticketing, escalated: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
+               <div><label htmlFor="pages-customerservice-17" className="text-[10px] font-bold block mb-1 text-slate-900">Top 3 Issue Categories</label><input id="pages-customerservice-17" type="text" placeholder="e.g. Service outage, Slow speeds" value={reportData.ticketing.top_issues} onChange={e => setReportData({...reportData, ticketing: {...reportData.ticketing, top_issues: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 placeholder-slate-400" /></div>
             </div>
 
             {/* 4. Financial & 5. Social */}
@@ -966,21 +971,21 @@ export default function CustomerService() {
               <div className="bg-emerald-50 p-4 rounded-xl border border-emerald-200 space-y-3">
                 <h4 className="font-bold text-emerald-900 mb-1">4. Financial Transactions</h4>
                 <div className="grid grid-cols-2 gap-3">
-                  <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Total Payments</label><input type="number" min="0" value={reportData.financial.received} onChange={e => setReportData({...reportData, financial: {...reportData.financial, received: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
-                  <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Value documented (NGN)</label><input type="number" min="0" value={reportData.financial.value} onChange={e => setReportData({...reportData, financial: {...reportData.financial, value: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
+                  <div><label htmlFor="pages-customerservice-18" className="text-[10px] font-bold block mb-1 text-slate-900">Total Payments</label><input id="pages-customerservice-18" type="number" min="0" value={reportData.financial.received} onChange={e => setReportData({...reportData, financial: {...reportData.financial, received: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
+                  <div><label htmlFor="pages-customerservice-19" className="text-[10px] font-bold block mb-1 text-slate-900">Value documented (NGN)</label><input id="pages-customerservice-19" type="number" min="0" value={reportData.financial.value} onChange={e => setReportData({...reportData, financial: {...reportData.financial, value: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
                 </div>
-                <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Payment Methods</label><input type="text" placeholder="e.g. BANK TRANSFER" value={reportData.financial.methods} onChange={e => setReportData({...reportData, financial: {...reportData.financial, methods: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 placeholder-slate-400" /></div>
-                <div><label className="text-[10px] font-bold block mb-1 text-red-900">Discrepancies / Failed Attempts</label><input type="text" placeholder="NONE" value={reportData.financial.discrepancies} onChange={e => setReportData({...reportData, financial: {...reportData.financial, discrepancies: e.target.value}})} className="w-full border border-red-300 p-2.5 rounded-lg bg-red-50 text-slate-900 placeholder-slate-500" /></div>
+                <div><label htmlFor="pages-customerservice-20" className="text-[10px] font-bold block mb-1 text-slate-900">Payment Methods</label><input id="pages-customerservice-20" type="text" placeholder="e.g. BANK TRANSFER" value={reportData.financial.methods} onChange={e => setReportData({...reportData, financial: {...reportData.financial, methods: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 placeholder-slate-400" /></div>
+                <div><label htmlFor="pages-customerservice-21" className="text-[10px] font-bold block mb-1 text-red-900">Discrepancies / Failed Attempts</label><input id="pages-customerservice-21" type="text" placeholder="NONE" value={reportData.financial.discrepancies} onChange={e => setReportData({...reportData, financial: {...reportData.financial, discrepancies: e.target.value}})} className="w-full border border-red-300 p-2.5 rounded-lg bg-red-50 text-slate-900 placeholder-slate-500" /></div>
               </div>
 
               <div className="bg-purple-50 p-4 rounded-xl border border-purple-200 space-y-3">
                 <h4 className="font-bold text-purple-900 mb-1">5. Social Media Engagement</h4>
                 <div className="grid grid-cols-2 gap-3">
-                  <div><label className="text-[10px] font-bold block mb-1 text-slate-900">New Posts</label><input type="number" min="0" value={reportData.social.posts} onChange={e => setReportData({...reportData, social: {...reportData.social, posts: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
-                  <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Replies/Comments</label><input type="number" min="0" value={reportData.social.replies} onChange={e => setReportData({...reportData, social: {...reportData.social, replies: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
-                  <div><label className="text-[10px] font-bold block mb-1 text-slate-900">New Followers</label><input type="number" min="0" value={reportData.social.followers} onChange={e => setReportData({...reportData, social: {...reportData.social, followers: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
+                  <div><label htmlFor="pages-customerservice-22" className="text-[10px] font-bold block mb-1 text-slate-900">New Posts</label><input id="pages-customerservice-22" type="number" min="0" value={reportData.social.posts} onChange={e => setReportData({...reportData, social: {...reportData.social, posts: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
+                  <div><label htmlFor="pages-customerservice-23" className="text-[10px] font-bold block mb-1 text-slate-900">Replies/Comments</label><input id="pages-customerservice-23" type="number" min="0" value={reportData.social.replies} onChange={e => setReportData({...reportData, social: {...reportData.social, replies: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
+                  <div><label htmlFor="pages-customerservice-24" className="text-[10px] font-bold block mb-1 text-slate-900">New Followers</label><input id="pages-customerservice-24" type="number" min="0" value={reportData.social.followers} onChange={e => setReportData({...reportData, social: {...reportData.social, followers: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 font-mono" /></div>
                 </div>
-                <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Platforms Active</label><input type="text" placeholder="e.g. Instagram, LinkedIn, Twitter" value={reportData.social.platforms} onChange={e => setReportData({...reportData, social: {...reportData.social, platforms: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 placeholder-slate-400" /></div>
+                <div><label htmlFor="pages-customerservice-25" className="text-[10px] font-bold block mb-1 text-slate-900">Platforms Active</label><input id="pages-customerservice-25" type="text" placeholder="e.g. Instagram, LinkedIn, Twitter" value={reportData.social.platforms} onChange={e => setReportData({...reportData, social: {...reportData.social, platforms: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 placeholder-slate-400" /></div>
               </div>
             </div>
 
@@ -988,12 +993,12 @@ export default function CustomerService() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
                <h4 className="md:col-span-2 font-bold text-slate-900 mb-1">6. Summary & Observations</h4>
                <div>
-                 <label className="text-[10px] font-bold block mb-1 text-slate-900">Key Highlights</label>
-                 <textarea required value={reportData.summary.highlights} onChange={e => setReportData({...reportData, summary: {...reportData.summary, highlights: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-400" />
+                 <label htmlFor="pages-customerservice-26" className="text-[10px] font-bold block mb-1 text-slate-900">Key Highlights</label>
+                 <textarea id="pages-customerservice-26" required value={reportData.summary.highlights} onChange={e => setReportData({...reportData, summary: {...reportData.summary, highlights: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-400" />
                </div>
                <div>
-                 <label className="text-[10px] font-bold block mb-1 text-slate-900">Action Items for Tomorrow</label>
-                 <textarea required value={reportData.summary.action_items} onChange={e => setReportData({...reportData, summary: {...reportData.summary, action_items: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-400" />
+                 <label htmlFor="pages-customerservice-27" className="text-[10px] font-bold block mb-1 text-slate-900">Action Items for Tomorrow</label>
+                 <textarea id="pages-customerservice-27" required value={reportData.summary.action_items} onChange={e => setReportData({...reportData, summary: {...reportData.summary, action_items: e.target.value}})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-400" />
                </div>
             </div>
 
@@ -1007,20 +1012,20 @@ export default function CustomerService() {
       {/* NEW QUERY MODAL */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-busy={ticketSaving} aria-labelledby="new-query-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-3xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={queryDialogRef} role="dialog" aria-modal="true" aria-busy={ticketSaving} aria-labelledby="new-query-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-3xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="new-query-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Log Customer Query</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCreateTicket} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-sm">
               <fieldset disabled={ticketSaving} className="contents">
               <p className="sm:col-span-2 md:col-span-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">Customer name and IP are used to match an existing profile. If they are ambiguous or conflict, the query is not automatically linked to a reporting customer. Selected impact groups can still link their affected customers.</p>
               <div className="sm:col-span-2"><label htmlFor="new-query-customer-name" className="text-[10px] font-bold block mb-1 text-slate-900">Customer Name (Optional)</label><input id="new-query-customer-name" type="text" placeholder="Customer Name" onChange={e => setFormData({...formData, customer_name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Date Received</label><input type="date" required value={formData.date_received} onChange={e => setFormData({...formData, date_received: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Time</label><input type="text" placeholder="e.g. 09:15 AM" onChange={e => setFormData({...formData, time_received: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div><label htmlFor="pages-customerservice-28" className="text-[10px] font-bold block mb-1 text-slate-900">Date Received</label><input id="pages-customerservice-28" type="date" required value={formData.date_received} onChange={e => setFormData({...formData, date_received: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
+              <div><label htmlFor="pages-customerservice-29" className="text-[10px] font-bold block mb-1 text-slate-900">Time</label><input id="pages-customerservice-29" type="text" placeholder="e.g. 09:15 AM" onChange={e => setFormData({...formData, time_received: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               
               <div className="sm:col-span-2"><label htmlFor="new-query-customer-ip" className="text-[10px] font-bold block mb-1 text-slate-900">Customer IP Number</label><input id="new-query-customer-ip" type="text" placeholder="IP Address" onChange={e => setFormData({...formData, customer_ip: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400 font-mono" /></div>
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Query Type</label><input type="text" required placeholder="Nature of Query" onChange={e => setFormData({...formData, query_type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div className="sm:col-span-2"><label htmlFor="pages-customerservice-30" className="text-[10px] font-bold block mb-1 text-slate-900">Query Type</label><input id="pages-customerservice-30" type="text" required placeholder="Nature of Query" onChange={e => setFormData({...formData, query_type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Location</label><input type="text" required placeholder="Location" onChange={e => setFormData({...formData, location: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div className="sm:col-span-2"><label htmlFor="pages-customerservice-31" className="text-[10px] font-bold block mb-1 text-slate-900">Location</label><input id="pages-customerservice-31" type="text" required placeholder="Location" onChange={e => setFormData({...formData, location: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               <CustomerGroupScopeSelect authFetch={authFetch} value={formData.scope_group_ids} onChange={(scope_group_ids) => setFormData({ ...formData, scope_group_ids })} />
               <div className="sm:col-span-2 md:col-span-4 rounded-lg border border-rose-200 bg-rose-50 p-3">
                 <label className="flex items-start gap-2 text-xs font-bold text-rose-900">
@@ -1030,15 +1035,15 @@ export default function CustomerService() {
                 <p className="mt-1 text-[10px] text-rose-800">Mark only when affected customers had no service. The elapsed start-to-restoration time is recorded on every affected profile.</p>
                 {formData.is_full_outage && <label className="mt-3 block text-[10px] font-bold text-rose-900">Actual outage start date and time<input type="datetime-local" required value={formData.outage_start_at} onChange={(event) => setFormData({ ...formData, outage_start_at: event.target.value })} className="mt-1 w-full rounded-lg border border-rose-300 bg-white p-2.5 text-sm text-slate-900" /></label>}
               </div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Service Type</label><select value={formData.service_type} onChange={e => setFormData({...formData, service_type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option>FTTH</option><option>Enterprise</option></select></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Priority</label><select value={formData.priority} onChange={e => setFormData({...formData, priority: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option>Low</option><option>Medium</option><option>High</option></select></div>
+              <div><label htmlFor="pages-customerservice-32" className="text-[10px] font-bold block mb-1 text-slate-900">Service Type</label><select id="pages-customerservice-32" value={formData.service_type} onChange={e => setFormData({...formData, service_type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option>FTTH</option><option>Enterprise</option></select></div>
+              <div><label htmlFor="pages-customerservice-33" className="text-[10px] font-bold block mb-1 text-slate-900">Priority</label><select id="pages-customerservice-33" value={formData.priority} onChange={e => setFormData({...formData, priority: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option>Low</option><option>Medium</option><option>High</option></select></div>
               
-              <div className="sm:col-span-2 md:col-span-4"><label className="text-[10px] font-bold block mb-1 text-slate-900">Issue Description</label><textarea required placeholder="Detailed Issue Description" onChange={e => setFormData({...formData, description: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg h-24 bg-white text-slate-900 placeholder-slate-400" /></div>
+              <div className="sm:col-span-2 md:col-span-4"><label htmlFor="pages-customerservice-34" className="text-[10px] font-bold block mb-1 text-slate-900">Issue Description</label><textarea id="pages-customerservice-34" required placeholder="Detailed Issue Description" onChange={e => setFormData({...formData, description: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg h-24 bg-white text-slate-900 placeholder-slate-400" /></div>
               
               <div className="sm:col-span-2 flex items-center gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-300"><input type="checkbox" checked={formData.whatsapp_sos_sent} onChange={e => setFormData({...formData, whatsapp_sos_sent: e.target.checked})} className="w-5 h-5 sm:w-4 sm:h-4 rounded text-emerald-600 border-slate-400"/> <label className="text-[11px] font-bold text-slate-900">WhatsApp SOS Sent</label></div>
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Assigned To (Internal Team)</label><input type="text" placeholder="Assigned To (Fiber/NOC Team)" onChange={e => setFormData({...formData, assigned_to: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div className="sm:col-span-2"><label htmlFor="pages-customerservice-35" className="text-[10px] font-bold block mb-1 text-slate-900">Assigned To (Internal Team)</label><input id="pages-customerservice-35" type="text" placeholder="Assigned To (Fiber/NOC Team)" onChange={e => setFormData({...formData, assigned_to: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               
-              <div className="sm:col-span-2 md:col-span-4"><label className="text-[10px] font-bold block mb-1 text-slate-900">Ticket Opened By</label><input type="text" value={user?.fullname || 'System'} readOnly className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-200 text-slate-700 font-bold" /></div>
+              <div className="sm:col-span-2 md:col-span-4"><label htmlFor="pages-customerservice-36" className="text-[10px] font-bold block mb-1 text-slate-900">Ticket Opened By</label><input id="pages-customerservice-36" type="text" value={user?.fullname || 'System'} readOnly className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-200 text-slate-700 font-bold" /></div>
               
               <div className="sm:col-span-2 md:col-span-4 flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>
@@ -1054,12 +1059,12 @@ export default function CustomerService() {
       {/* CLOSE QUERY MODAL */}
       {closingTicket && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-busy={ticketSaving} aria-labelledby="cs-close-ticket-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={closeTicketDialogRef} role="dialog" aria-modal="true" aria-busy={ticketSaving} aria-labelledby="cs-close-ticket-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="cs-close-ticket-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Close Ticket: {closingTicket.id}</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCloseTicket} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-sm">
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Query Status</label><select required disabled={!canOverrideTicketClosure} value={closingTicket.status} onChange={e => setClosingTicket({...closingTicket, status: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold">{canOverrideTicketClosure ? <><option value="Resolved">Resolved</option><option value="Closed">Closed</option></> : <option value="Closed">Closed</option>}</select></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Resolution Date/Time</label><input type="datetime-local" value={closingTicket.resolution_datetime || ''} onChange={e => setClosingTicket({...closingTicket, resolution_datetime: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
+              <div><label htmlFor="pages-customerservice-37" className="text-[10px] font-bold block mb-1 text-slate-900">Query Status</label><select id="pages-customerservice-37" required disabled={!canOverrideTicketClosure} value={closingTicket.status} onChange={e => setClosingTicket({...closingTicket, status: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold">{canOverrideTicketClosure ? <><option value="Resolved">Resolved</option><option value="Closed">Closed</option></> : <option value="Closed">Closed</option>}</select></div>
+              <div><label htmlFor="pages-customerservice-38" className="text-[10px] font-bold block mb-1 text-slate-900">Resolution Date/Time</label><input id="pages-customerservice-38" type="datetime-local" value={closingTicket.resolution_datetime || ''} onChange={e => setClosingTicket({...closingTicket, resolution_datetime: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
               <div className="sm:col-span-2 rounded-lg border border-rose-200 bg-rose-50 p-3">
                 <label className="flex items-start gap-2 text-xs font-bold text-rose-900">
                   <input type="checkbox" checked={Boolean(closingTicket.is_full_outage)} onChange={(event) => setClosingTicket({ ...closingTicket, is_full_outage: event.target.checked, outage_start_at: event.target.checked ? closingTicket.outage_start_at : '', outage_restored_at: event.target.checked ? closingTicket.outage_restored_at : '' })} className="mt-0.5 h-4 w-4 rounded border-rose-300 text-rose-700" />
@@ -1073,13 +1078,13 @@ export default function CustomerService() {
                 </div>}
               </div>
               
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Mean Time to Resolve (MTTR)</label><input type="text" placeholder="e.g. 2 Hours" onChange={e => setClosingTicket({...closingTicket, mttr: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-500" /></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Resolved By (Tech Name)</label><input type="text" placeholder="Technician Name" onChange={e => setClosingTicket({...closingTicket, resolution_by: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-500" /></div>
+              <div><label htmlFor="pages-customerservice-39" className="text-[10px] font-bold block mb-1 text-slate-900">Mean Time to Resolve (MTTR)</label><input id="pages-customerservice-39" type="text" placeholder="e.g. 2 Hours" onChange={e => setClosingTicket({...closingTicket, mttr: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-500" /></div>
+              <div><label htmlFor="pages-customerservice-40" className="text-[10px] font-bold block mb-1 text-slate-900">Resolved By (Tech Name)</label><input id="pages-customerservice-40" type="text" placeholder="Technician Name" onChange={e => setClosingTicket({...closingTicket, resolution_by: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-500" /></div>
               
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Customer Feedback</label><textarea placeholder="Customer Feedback / Notes" onChange={e => setClosingTicket({...closingTicket, customer_feedback: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-500" /></div>
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Official Closure Notes</label><textarea required placeholder="Detailed Closure Notes" onChange={e => setClosingTicket({...closingTicket, closure_notes: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-500" /></div>
+              <div className="sm:col-span-2"><label htmlFor="pages-customerservice-41" className="text-[10px] font-bold block mb-1 text-slate-900">Customer Feedback</label><textarea id="pages-customerservice-41" placeholder="Customer Feedback / Notes" onChange={e => setClosingTicket({...closingTicket, customer_feedback: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-500" /></div>
+              <div className="sm:col-span-2"><label htmlFor="pages-customerservice-42" className="text-[10px] font-bold block mb-1 text-slate-900">Official Closure Notes</label><textarea id="pages-customerservice-42" required placeholder="Detailed Closure Notes" onChange={e => setClosingTicket({...closingTicket, closure_notes: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-500" /></div>
               
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Ticket Closed By</label><input type="text" value={user?.fullname || 'System'} readOnly className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-200 text-slate-700 font-bold" /></div>
+              <div className="sm:col-span-2"><label htmlFor="pages-customerservice-43" className="text-[10px] font-bold block mb-1 text-slate-900">Ticket Closed By</label><input id="pages-customerservice-43" type="text" value={user?.fullname || 'System'} readOnly className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-200 text-slate-700 font-bold" /></div>
               
               <div className="sm:col-span-2 flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
                 <button type="button" onClick={() => setClosingTicket(null)} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm">Cancel</button>

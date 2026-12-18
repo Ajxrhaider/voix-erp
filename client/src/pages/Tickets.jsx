@@ -1,12 +1,17 @@
 /**
- * Tickets
+ * Tickets (legacy, unrouted)
  *
- * Top-level routed page rendered inside the authenticated shell.
+ * An earlier standalone implementation of the log / close / dispatch flow that
+ * the Customer Service module (`/cs`, `client/src/pages/CustomerService.jsx`)
+ * supersedes. There is no route for it and no navigation entry, by design:
+ * exposing it would give staff two overlapping ticket boards that disagree on
+ * the same data. It stays in the tree so its UI tests keep covering the shared
+ * ticket/downtime logic the Customer Service page relies on.
  *
  * Keep behaviour changes covered by the matching *.test.js file; the README
  * describes how the client, server and shared modules fit together.
  */
-import React, { useMemo, useState, useContext } from 'react';
+import React, { useMemo, useRef, useState, useContext } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
@@ -45,9 +50,12 @@ export default function Tickets() {
   const [errorMessage, setErrorMessage] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   // Escape closes the top-most ticket dialog; a save in flight keeps it open.
-  useEscapeToClose(isModalOpen, () => { setIsModalOpen(false); setFormData(blankTicketForm()); setErrorMessage(''); }, { enabled: !isSaving });
-  useEscapeToClose(Boolean(closingTicket), () => { setClosingTicket(null); setErrorMessage(''); }, { enabled: !isSaving });
-  useEscapeToClose(Boolean(convertingTicket), () => { setConvertingTicket(null); setErrorMessage(''); }, { enabled: !isSaving });
+  const createDialogRef = useRef(null);
+  const closeDialogRef = useRef(null);
+  const dispatchDialogRef = useRef(null);
+  useEscapeToClose(isModalOpen, () => { setIsModalOpen(false); setFormData(blankTicketForm()); setErrorMessage(''); }, { enabled: !isSaving, containerRef: createDialogRef });
+  useEscapeToClose(Boolean(closingTicket), () => { setClosingTicket(null); setErrorMessage(''); }, { enabled: !isSaving, containerRef: closeDialogRef });
+  useEscapeToClose(Boolean(convertingTicket), () => { setConvertingTicket(null); setErrorMessage(''); }, { enabled: !isSaving, containerRef: dispatchDialogRef });
   const [ticketSearch, setTicketSearch] = useState('');
   const [ticketStatusFilter, setTicketStatusFilter] = useState('active');
 
@@ -319,18 +327,18 @@ export default function Tickets() {
       {/* NEW QUERY MODAL */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="ticket-create-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-3xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={createDialogRef} role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="ticket-create-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-3xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="ticket-create-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Log Customer Query</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCreateTicket} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Customer Name (Optional)</label><input type="text" placeholder="Customer Name" onChange={e => setFormData({...formData, customer_name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Date Received</label><input type="date" required value={formData.date_received} onChange={e => setFormData({...formData, date_received: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Time Received</label><input type="text" placeholder="e.g. 09:15 AM" onChange={e => setFormData({...formData, time_received: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div className="sm:col-span-2"><label htmlFor="pages-tickets-1" className="text-[10px] font-bold block mb-1 text-slate-900">Customer Name (Optional)</label><input id="pages-tickets-1" type="text" placeholder="Customer Name" onChange={e => setFormData({...formData, customer_name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div><label htmlFor="pages-tickets-2" className="text-[10px] font-bold block mb-1 text-slate-900">Date Received</label><input id="pages-tickets-2" type="date" required value={formData.date_received} onChange={e => setFormData({...formData, date_received: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
+              <div><label htmlFor="pages-tickets-3" className="text-[10px] font-bold block mb-1 text-slate-900">Time Received</label><input id="pages-tickets-3" type="text" placeholder="e.g. 09:15 AM" onChange={e => setFormData({...formData, time_received: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Customer IP NUMBER</label><input type="text" placeholder="IP Address" onChange={e => setFormData({...formData, customer_ip: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400 font-mono" /></div>
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Query Type</label><input type="text" required placeholder="Nature of Query" onChange={e => setFormData({...formData, query_type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div className="sm:col-span-2"><label htmlFor="pages-tickets-4" className="text-[10px] font-bold block mb-1 text-slate-900">Customer IP NUMBER</label><input id="pages-tickets-4" type="text" placeholder="IP Address" onChange={e => setFormData({...formData, customer_ip: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400 font-mono" /></div>
+              <div className="sm:col-span-2"><label htmlFor="pages-tickets-5" className="text-[10px] font-bold block mb-1 text-slate-900">Query Type</label><input id="pages-tickets-5" type="text" required placeholder="Nature of Query" onChange={e => setFormData({...formData, query_type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Location</label><input type="text" required placeholder="Location" onChange={e => setFormData({...formData, location: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div className="sm:col-span-2"><label htmlFor="pages-tickets-6" className="text-[10px] font-bold block mb-1 text-slate-900">Location</label><input id="pages-tickets-6" type="text" required placeholder="Location" onChange={e => setFormData({...formData, location: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               <CustomerGroupScopeSelect authFetch={authFetch} value={formData.scope_group_ids} onChange={(scope_group_ids) => setFormData({ ...formData, scope_group_ids })} />
               <div className="sm:col-span-2 md:col-span-4 rounded-lg border border-rose-200 bg-rose-50 p-3">
                 <label className="flex items-start gap-2 text-xs font-bold text-rose-900">
@@ -340,15 +348,15 @@ export default function Tickets() {
                 <p className="mt-1 text-[10px] text-rose-800">Mark only when affected customers had no service. The elapsed start-to-restoration time is recorded on every affected profile.</p>
                 {formData.is_full_outage && <label className="mt-3 block text-[10px] font-bold text-rose-900">Actual outage start date and time<input type="datetime-local" required value={formData.outage_start_at} onChange={(event) => setFormData({ ...formData, outage_start_at: event.target.value })} className="mt-1 w-full rounded-lg border border-rose-300 bg-white p-2.5 text-sm text-slate-900" /></label>}
               </div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Service Type</label><select value={formData.service_type} onChange={e => setFormData({...formData, service_type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option>FTTH</option><option>Enterprise</option></select></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Priority</label><select value={formData.priority} onChange={e => setFormData({...formData, priority: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option>Low</option><option>Medium</option><option>High</option></select></div>
+              <div><label htmlFor="pages-tickets-7" className="text-[10px] font-bold block mb-1 text-slate-900">Service Type</label><select id="pages-tickets-7" value={formData.service_type} onChange={e => setFormData({...formData, service_type: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option>FTTH</option><option>Enterprise</option></select></div>
+              <div><label htmlFor="pages-tickets-8" className="text-[10px] font-bold block mb-1 text-slate-900">Priority</label><select id="pages-tickets-8" value={formData.priority} onChange={e => setFormData({...formData, priority: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold"><option>Low</option><option>Medium</option><option>High</option></select></div>
               
-              <div className="sm:col-span-2 md:col-span-4"><label className="text-[10px] font-bold block mb-1 text-slate-900">Issue Description (Customer's Words OR ERROR Message)</label><textarea required placeholder="Detailed Issue Description" onChange={e => setFormData({...formData, description: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg h-24 bg-white text-slate-900 placeholder-slate-400" /></div>
+              <div className="sm:col-span-2 md:col-span-4"><label htmlFor="pages-tickets-9" className="text-[10px] font-bold block mb-1 text-slate-900">Issue Description (Customer's Words OR ERROR Message)</label><textarea id="pages-tickets-9" required placeholder="Detailed Issue Description" onChange={e => setFormData({...formData, description: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg h-24 bg-white text-slate-900 placeholder-slate-400" /></div>
               
               <div className="sm:col-span-2 flex items-center gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-300"><input type="checkbox" checked={formData.whatsapp_sos_sent} onChange={e => setFormData({...formData, whatsapp_sos_sent: e.target.checked})} className="w-5 h-5 sm:w-4 sm:h-4 rounded text-emerald-600 border-slate-400"/> <label className="text-[11px] font-bold text-slate-900">WhatsApp SOS Sent (Y/N)</label></div>
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Assigned To (Internal Team)</label><input type="text" placeholder="Assigned To (Fiber/NOC Team)" onChange={e => setFormData({...formData, assigned_to: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div className="sm:col-span-2"><label htmlFor="pages-tickets-10" className="text-[10px] font-bold block mb-1 text-slate-900">Assigned To (Internal Team)</label><input id="pages-tickets-10" type="text" placeholder="Assigned To (Fiber/NOC Team)" onChange={e => setFormData({...formData, assigned_to: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               
-              <div className="sm:col-span-2 md:col-span-4"><label className="text-[10px] font-bold block mb-1 text-slate-900">Ticket Opened By</label><input type="text" value={user?.fullname || 'System'} readOnly className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-200 text-slate-700 font-bold" /></div>
+              <div className="sm:col-span-2 md:col-span-4"><label htmlFor="pages-tickets-11" className="text-[10px] font-bold block mb-1 text-slate-900">Ticket Opened By</label><input id="pages-tickets-11" type="text" value={user?.fullname || 'System'} readOnly className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-200 text-slate-700 font-bold" /></div>
               
               <div className="sm:col-span-2 md:col-span-4 flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
                 <button type="button" disabled={isSaving} onClick={() => { setIsModalOpen(false); setFormData(blankTicketForm()); setErrorMessage(''); }} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm disabled:cursor-wait disabled:opacity-60">Cancel</button>
@@ -362,12 +370,12 @@ export default function Tickets() {
       {/* CLOSE QUERY MODAL */}
       {closingTicket && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="ticket-close-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={closeDialogRef} role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="ticket-close-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="ticket-close-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Close Ticket: {closingTicket.id}</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCloseTicket} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-sm">
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Query Status</label><select required disabled={!canOverrideTicketStatus} value={closingTicket.status} onChange={e => setClosingTicket({...closingTicket, status: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold">{canOverrideTicketStatus ? <><option value="Resolved">Resolved</option><option value="Closed">Closed</option></> : <option value="Closed">Closed</option>}</select></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Resolution Date/Time</label><input type="datetime-local" value={closingTicket.resolution_datetime || ''} onChange={e => setClosingTicket({...closingTicket, resolution_datetime: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
+              <div><label htmlFor="pages-tickets-12" className="text-[10px] font-bold block mb-1 text-slate-900">Query Status</label><select id="pages-tickets-12" required disabled={!canOverrideTicketStatus} value={closingTicket.status} onChange={e => setClosingTicket({...closingTicket, status: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900 font-bold">{canOverrideTicketStatus ? <><option value="Resolved">Resolved</option><option value="Closed">Closed</option></> : <option value="Closed">Closed</option>}</select></div>
+              <div><label htmlFor="pages-tickets-13" className="text-[10px] font-bold block mb-1 text-slate-900">Resolution Date/Time</label><input id="pages-tickets-13" type="datetime-local" value={closingTicket.resolution_datetime || ''} onChange={e => setClosingTicket({...closingTicket, resolution_datetime: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-50 text-slate-900" /></div>
               <div className="sm:col-span-2 rounded-lg border border-rose-200 bg-rose-50 p-3">
                 <label className="flex items-start gap-2 text-xs font-bold text-rose-900">
                   <input type="checkbox" checked={Boolean(closingTicket.is_full_outage)} onChange={(event) => setClosingTicket({ ...closingTicket, is_full_outage: event.target.checked, outage_start_at: event.target.checked ? closingTicket.outage_start_at : '', outage_restored_at: event.target.checked ? closingTicket.outage_restored_at : '' })} className="mt-0.5 h-4 w-4 rounded border-rose-300 text-rose-700" />
@@ -387,7 +395,7 @@ export default function Tickets() {
               <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Customer Feedback</label><textarea aria-label="Customer Feedback" value={closingTicket.customer_feedback || ''} placeholder="Customer Feedback / Notes" onChange={e => setClosingTicket({...closingTicket, customer_feedback: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-500" /></div>
               <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Official Closure Notes</label><textarea aria-label="Official Closure Notes" required value={closingTicket.closure_notes || ''} placeholder="Detailed Closure Notes" onChange={e => setClosingTicket({...closingTicket, closure_notes: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg bg-white text-slate-900 h-20 placeholder-slate-500" /></div>
               
-              <div className="sm:col-span-2"><label className="text-[10px] font-bold block mb-1 text-slate-900">Ticket Closed By</label><input type="text" value={user?.fullname || 'System'} readOnly className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-200 text-slate-700 font-bold" /></div>
+              <div className="sm:col-span-2"><label htmlFor="pages-tickets-18" className="text-[10px] font-bold block mb-1 text-slate-900">Ticket Closed By</label><input id="pages-tickets-18" type="text" value={user?.fullname || 'System'} readOnly className="w-full border border-slate-300 p-2.5 rounded-lg bg-slate-200 text-slate-700 font-bold" /></div>
               
               <div className="sm:col-span-2 flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">
                 <button type="button" disabled={isSaving} onClick={() => { setClosingTicket(null); setErrorMessage(''); }} className="px-4 py-2.5 sm:py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold rounded-lg text-sm w-full sm:w-auto transition shadow-sm disabled:cursor-wait disabled:opacity-60">Cancel</button>
@@ -401,24 +409,24 @@ export default function Tickets() {
       {/* CONVERT TO WO MODAL */}
       {convertingTicket && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="ticket-dispatch-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={dispatchDialogRef} role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="ticket-dispatch-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="ticket-dispatch-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Dispatch Work Order for {convertingTicket.id}</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleConvertToWO} className="space-y-4">
               <div>
-                <label className="text-[10px] font-bold block mb-1 text-slate-900">Assign to Field Team</label>
-                <select required onChange={e => setWoData({...woData, team_id: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
+                <label htmlFor="pages-tickets-19" className="text-[10px] font-bold block mb-1 text-slate-900">Assign to Field Team</label>
+                <select id="pages-tickets-19" required onChange={e => setWoData({...woData, team_id: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
                   <option value="">Select Team...</option>
                   {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
               </div>
               <div>
-                <label className="text-[10px] font-bold block mb-1 text-slate-900">Work Order Objective</label>
-                <textarea required value={woData.objective} onChange={e => setWoData({...woData, objective: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 h-20 placeholder-slate-400" placeholder="Dispatch objective..." />
+                <label htmlFor="pages-tickets-20" className="text-[10px] font-bold block mb-1 text-slate-900">Work Order Objective</label>
+                <textarea id="pages-tickets-20" required value={woData.objective} onChange={e => setWoData({...woData, objective: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 h-20 placeholder-slate-400" placeholder="Dispatch objective..." />
               </div>
               <div>
-                <label className="text-[10px] font-bold block mb-1 text-slate-900">Exact Location / Coordinates</label>
-                <input type="text" required value={woData.location} onChange={e => setWoData({...woData, location: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" />
+                <label htmlFor="pages-tickets-21" className="text-[10px] font-bold block mb-1 text-slate-900">Exact Location / Coordinates</label>
+                <input id="pages-tickets-21" type="text" required value={woData.location} onChange={e => setWoData({...woData, location: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" />
               </div>
 
               <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t border-slate-200 mt-2">

@@ -6,7 +6,7 @@
  * Keep behaviour changes covered by the matching *.test.js file; the README
  * describes how the client, server and shared modules fit together.
  */
-import React, { useState, useContext, useMemo } from 'react';
+import React, { useState, useContext, useMemo, useRef } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
@@ -31,7 +31,8 @@ export default function Sales() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   // Escape closes the new-lead dialog unless the lead is being saved.
-  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isSaving });
+  const leadDialogRef = useRef(null);
+  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isSaving, containerRef: leadDialogRef });
   const [updatingDealId, setUpdatingDealId] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -232,7 +233,7 @@ export default function Sales() {
 
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-labelledby="sales-lead-dialog-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={leadDialogRef} role="dialog" aria-modal="true" aria-labelledby="sales-lead-dialog-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="sales-lead-dialog-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Register Sales Lead</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleAddDeal} aria-busy={isSaving} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">

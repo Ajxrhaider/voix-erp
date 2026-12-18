@@ -1,0 +1,15 @@
+{
+  "id": "dialog-focus-management",
+  "title": "Dialogs focus their first field on open and return focus on close",
+  "kind": "Improvement",
+  "mergedAt": null,
+  "summary": "Every dialog in the app now follows the same keyboard contract: Escape closes the top-most open dialog (the shared useEscapeToClose hook), the first editable field takes focus when the dialog opens, and focus returns to the control that opened the dialog when it closes.",
+  "details": [
+    "useEscapeToClose gained a containerRef option and an internal return-focus slot, so a dialog landing on open no longer strands focus on the page behind it",
+    "the ref is wired through 17 pages and the shared components (InvoiceGenerator, ExpenseEntryModal, CustomerProfileModal, DowntimeCreditReviewModal, Customers, CustomerService and more) rather than hand-rolled per modal",
+    "a focused field means the operator lands in the form they came to fill out, and a keyboard or a screen reader lands in the same place",
+    "focus restoration targets only connected elements, so a stale reference can never throw on a closed dialog",
+    "the legacy, unrouted Tickets.jsx is kept in the tree with its stale docstring corrected \u2014 it is not a second ticket board, and wiring it into the nav is left to a deliberate module decision"
+  ],
+  "sequence": 50
+}

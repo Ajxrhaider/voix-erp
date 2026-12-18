@@ -1,5 +1,12 @@
-// Include the stable internal ID so identically named customers and duplicate
-// Voix numbers remain distinguishable in native datalists on desktop/mobile.
+/**
+ * Customer selection
+ *
+ * Native datalist entries carry the stable internal id alongside the name and
+ * Voix number so identically named customers remain distinguishable. Lookup
+ * stays strict: a value that maps to more than one profile is never guessed —
+ * the caller must show the operator the collision instead of linking a record
+ * to the wrong customer.
+ */
 export function customerSelectionLabel(customer) {
   return `${customer.name || 'Unnamed customer'} — ${customer.voix_no || 'No Voix number'} [${customer.id}]`;
 }

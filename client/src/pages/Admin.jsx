@@ -69,7 +69,8 @@ export default function Admin() {
     setResetError('');
   };
   // Escape dismisses the confirmation dialog without running the reset.
-  useEscapeToClose(resetDialogOpen, closeResetDialog, { enabled: !resetting });
+  const resetDialogRef = useRef(null);
+  useEscapeToClose(resetDialogOpen, closeResetDialog, { enabled: !resetting, containerRef: resetDialogRef });
 
   const submitReset = async (event) => {
     event.preventDefault();
@@ -209,7 +210,7 @@ export default function Admin() {
 
       {resetDialogOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/70 p-4" role="presentation">
-          <section role="dialog" aria-modal="true" aria-labelledby="confirm-test-reset-title" className="my-auto w-full max-w-lg rounded-2xl border border-rose-200 bg-white p-5 shadow-2xl sm:p-6">
+          <section ref={resetDialogRef} role="dialog" aria-modal="true" aria-labelledby="confirm-test-reset-title" className="my-auto w-full max-w-lg rounded-2xl border border-rose-200 bg-white p-5 shadow-2xl sm:p-6">
             <div className="flex items-start gap-3">
               <div className="rounded-full bg-rose-100 p-2 text-rose-700"><AlertTriangle className="h-5 w-5" /></div>
               <div>

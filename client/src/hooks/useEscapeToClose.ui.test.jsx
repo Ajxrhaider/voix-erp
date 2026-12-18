@@ -62,3 +62,58 @@ describe('useEscapeToClose', () => {
     expect(screen.queryByRole('dialog', { name: 'First dialog' })).toBeNull();
   });
 });
+
+describe('focus management', () => {
+  it('restores focus to the control that opened the dialog when it closes', () => {
+    function Harness() {
+      const [open, setOpen] = React.useState(false);
+      useEscapeToClose(open, () => setOpen(false));
+      return (
+        <>
+          <button type="button" data-testid="opener" onClick={() => setOpen(true)}>Open</button>
+          {open && <div role="dialog" aria-label="Focus dialog">body</div>}
+        </>
+      );
+    }
+    render(<Harness />);
+    const opener = screen.getByTestId('opener');
+    opener.focus();
+    fireEvent.click(opener);
+    expect(screen.getByRole('dialog', { name: 'Focus dialog' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Focus dialog' })).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('focuses the first editable control inside a dialogRef on open, and restores focus on close', () => {
+    function Harness() {
+      const [open, setOpen] = React.useState(false);
+      const containerRef = React.useRef(null);
+      useEscapeToClose(open, () => setOpen(false), { containerRef });
+      React.useEffect(() => {
+        // Simulate the button that opens the dialog.
+        const opener = document.querySelector('[data-testid="opener"]');
+        opener?.focus();
+        setOpen(true);
+      }, []);
+      return (
+        <>
+          <button type="button" data-testid="opener">Open</button>
+          {open && (
+            <div ref={containerRef} role="dialog" aria-modal="true" aria-label="Ref dialog">
+              <button type="button">Close X</button>
+              <input data-testid="first-field" aria-label="first-field" />
+            </div>
+          )}
+        </>
+      );
+    }
+    render(<Harness />);
+    const firstField = screen.getByTestId('first-field');
+    expect(document.activeElement).toBe(firstField);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    const opener = screen.getByTestId('opener');
+    expect(screen.queryByRole('dialog', { name: 'Ref dialog' })).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+});

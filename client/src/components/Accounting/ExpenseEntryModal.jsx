@@ -57,11 +57,12 @@ function blankExpense() {
 export default function ExpenseEntryModal({ authFetch, onClose, onSaved, approverName = '' }) {
   const [form, setForm] = useState(blankExpense);
   const [isSaving, setIsSaving] = useState(false);
-  // Escape dismisses the voucher unless it is being posted.
-  useEscapeToClose(true, onClose, { enabled: !isSaving });
   const [error, setError] = useState('');
   const submitting = useRef(false);
   const dialogRef = useRef(null);
+  // Escape dismisses the voucher unless it is being posted; passing the ref
+  // focuses the first field on open and returns focus to the opener on close.
+  useEscapeToClose(true, onClose, { enabled: !isSaving, containerRef: dialogRef });
 
   const split = useMemo(() => {
     const gross = Number(form.grossAmount);

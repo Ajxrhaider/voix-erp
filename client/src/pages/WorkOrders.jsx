@@ -34,8 +34,10 @@ export default function WorkOrders() {
   const [requestStatus, setRequestStatus] = useState('');
   const [isFulfillSubmitting, setIsFulfillSubmitting] = useState(false);
   // Escape closes the materials / completion dialogs unless a request is in flight.
-  useEscapeToClose(isMatReqModalOpen, () => { setErrorMessage(''); setIsMatReqModalOpen(false); }, { enabled: !isReqSubmitting && !checkingStatus });
-  useEscapeToClose(isFulfillModalOpen, () => { setErrorMessage(''); setIsFulfillModalOpen(false); }, { enabled: !isFulfillSubmitting });
+  const materialDialogRef = useRef(null);
+  const fulfillDialogRef = useRef(null);
+  useEscapeToClose(isMatReqModalOpen, () => { setErrorMessage(''); setIsMatReqModalOpen(false); }, { enabled: !isReqSubmitting && !checkingStatus, containerRef: materialDialogRef });
+  useEscapeToClose(isFulfillModalOpen, () => { setErrorMessage(''); setIsFulfillModalOpen(false); }, { enabled: !isFulfillSubmitting, containerRef: fulfillDialogRef });
   const [activeWO, setActiveWO] = useState(null);
   
   const [reqData, setReqData] = useState({ type: 'Materials', purpose: '', materials_list: [], work_order_id: '' });
@@ -317,7 +319,7 @@ export default function WorkOrders() {
       {/* Materials Requisition Modal */}
       {isMatReqModalOpen && activeWO && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-busy={isReqSubmitting} aria-labelledby="material-requisition-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={materialDialogRef} role="dialog" aria-modal="true" aria-busy={isReqSubmitting} aria-labelledby="material-requisition-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="material-requisition-title" className="font-bold text-base sm:text-lg border-b border-slate-200 pb-2 mb-4 leading-tight text-slate-900">Requisition Materials for {activeWO.id}</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleSubmitReq} aria-busy={isReqSubmitting} className="space-y-4">
@@ -367,7 +369,7 @@ export default function WorkOrders() {
       {/* Fulfill Work Order Modal */}
       {isFulfillModalOpen && activeWO && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-labelledby="work-order-completion-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={fulfillDialogRef} role="dialog" aria-modal="true" aria-labelledby="work-order-completion-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="work-order-completion-title" className="font-bold text-base sm:text-lg border-b border-slate-200 pb-2 mb-4 text-slate-900">Complete Work Order {activeWO.id}</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleFulfill} aria-busy={isFulfillSubmitting} className="space-y-4">

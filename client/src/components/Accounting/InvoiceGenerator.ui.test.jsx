@@ -333,6 +333,27 @@ describe('invoice settlement', () => {
     await waitFor(() => expect(within(dialog).queryByRole('button', { name: /Reverse the NGN 50\.00 payment/ })).toBeNull());
   });
 
+  it('focuses the first amount field on open and restores focus to the payment button on Escape', async () => {
+    const user = userEvent.setup();
+    const authFetch = vi.fn(async (url) => {
+      if (url === '/api/crm/customers') return jsonResponse([customer]);
+      if (url.endsWith('/payments')) return jsonResponse({ payments: [] });
+      if (url === '/api/accounting/invoices') return jsonResponse([issuedInvoice]);
+      return jsonResponse({ message: 'Unexpected request' }, false);
+    });
+    renderInvoiceGenerator({ authFetch });
+
+    const paymentButton = await screen.findByRole('button', { name: /payment/i });
+    await user.click(paymentButton);
+    const dialog = await screen.findByRole('dialog', { name: /record payment/i });
+    const amount = within(dialog).getByLabelText(/amount received/i);
+    await waitFor(() => expect(document.activeElement).toBe(amount));
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /record payment/i })).toBeNull());
+    expect(document.activeElement).toBe(paymentButton);
+  });
+
   it('keeps the dialog open with the server message when a payment is refused', async () => {
     const user = userEvent.setup();
     const authFetch = vi.fn(async (url, options = {}) => {

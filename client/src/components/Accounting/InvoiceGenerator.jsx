@@ -6,7 +6,7 @@
  * Keep behaviour changes covered by the matching *.test.js file; the README
  * describes how the client, server and shared modules fit together.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEscapeToClose } from '../../hooks/useEscapeToClose.js';
 import { Ban, Download, FilePlus2, FileText, LoaderCircle, Plus, Trash2, Undo2, Wallet, X } from 'lucide-react';
 import { getBusinessIsoDate } from '../../utils/billingDates.js';
@@ -110,8 +110,12 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
   const [reversalFor, setReversalFor] = useState(null);
   const [reversalReason, setReversalReason] = useState('');
   // Escape closes the newest invoice dialog; saves in flight keep theirs open.
-  useEscapeToClose(Boolean(voidTarget), () => setVoidTarget(null), { enabled: !voiding });
-  useEscapeToClose(Boolean(paymentTarget), () => setPaymentTarget(null), { enabled: !paymentSaving });
+  // Passing a containerRef makes the dialog focus its first editable control on
+  // open, so the operator lands in the form they came to fill out.
+  const voidDialogRef = useRef(null);
+  const paymentDialogRef = useRef(null);
+  useEscapeToClose(Boolean(voidTarget), () => setVoidTarget(null), { enabled: !voiding, containerRef: voidDialogRef });
+  useEscapeToClose(Boolean(paymentTarget), () => setPaymentTarget(null), { enabled: !paymentSaving, containerRef: paymentDialogRef });
   useEscapeToClose(formOpen, () => setFormOpen(false), { enabled: !saving });
 
   // Both requests share one signal so closing the tab or unmounting the panel
@@ -745,7 +749,7 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
 
       {paymentTarget && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/70 p-4" role="presentation">
-          <section role="dialog" aria-modal="true" aria-labelledby="record-payment-title" className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-emerald-200 bg-white p-5 shadow-2xl">
+          <section ref={paymentDialogRef} role="dialog" aria-modal="true" aria-labelledby="record-payment-title" className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-emerald-200 bg-white p-5 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 id="record-payment-title" className="text-lg font-black text-slate-950">Record payment</h3>
@@ -908,7 +912,7 @@ export default function InvoiceGenerator({ authFetch, hasRole }) {
 
       {voidTarget && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/70 p-4" role="presentation">
-          <section role="dialog" aria-modal="true" aria-labelledby="void-invoice-title" className="w-full max-w-lg rounded-2xl border border-rose-200 bg-white p-5 shadow-2xl">
+          <section ref={voidDialogRef} role="dialog" aria-modal="true" aria-labelledby="void-invoice-title" className="w-full max-w-lg rounded-2xl border border-rose-200 bg-white p-5 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 id="void-invoice-title" className="text-lg font-black text-slate-950">Void {voidTarget.invoice_number}?</h3>

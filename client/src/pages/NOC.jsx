@@ -6,7 +6,7 @@
  * Keep behaviour changes covered by the matching *.test.js file; the README
  * describes how the client, server and shared modules fit together.
  */
-import React, { useContext, useMemo, useState } from 'react';
+import React, { useContext, useMemo, useRef, useState } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
@@ -30,7 +30,8 @@ export default function NOC() {
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [activityTicket, setActivityTicket] = useState(null);
   // Escape closes the dispatch dialog unless the work order is being created.
-  useEscapeToClose(Boolean(convertTicket), () => { setConvertTicket(null); setErrorMessage(''); }, { enabled: !isDispatching });
+  const dispatchDialogRef = useRef(null);
+  useEscapeToClose(Boolean(convertTicket), () => { setConvertTicket(null); setErrorMessage(''); }, { enabled: !isDispatching, containerRef: dispatchDialogRef });
 
   const canEscalateTickets = typeof hasRole === 'function' && hasRole(['NOC', 'HOD NOC']);
   const networkTickets = useMemo(
@@ -308,7 +309,7 @@ export default function NOC() {
 
       {convertTicket && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="noc-dispatch-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 shadow-2xl sm:p-6">
+          <div ref={dispatchDialogRef} role="dialog" aria-modal="true" aria-labelledby="noc-dispatch-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 shadow-2xl sm:p-6">
             <h2 id="noc-dispatch-title" className="text-lg font-extrabold text-slate-950">Dispatch work order</h2>
             <p className="mt-1 text-sm text-slate-600">Assign <span className="font-mono font-bold">{convertTicket.external_ref || convertTicket.id}</span> to an active field team.</p>
             {errorMessage && <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}

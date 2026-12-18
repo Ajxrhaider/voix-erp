@@ -6,7 +6,7 @@
  * Keep behaviour changes covered by the matching *.test.js file; the README
  * describes how the client, server and shared modules fit together.
  */
-import React, { useState, useContext, useMemo } from 'react';
+import React, { useState, useContext, useMemo, useRef } from 'react';
 import { AppContext } from '../context/AppContext';
 import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { Users, UserPlus, Search, X, KeyRound, ShieldCheck } from 'lucide-react';
@@ -35,10 +35,14 @@ export default function HR() {
   const [resetError, setResetError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Escape closes whichever HR dialog is on top (role editor first if both are open).
-  useEscapeToClose(Boolean(editingRolesFor), () => setEditingRolesFor(null));
-  useEscapeToClose(isModalOpen, () => { setIsModalOpen(false); setFormData(createEmptyStaffForm()); });
-  useEscapeToClose(Boolean(resetFor), () => { setResetFor(null); setResetPassword(''); setResetConfirm(''); setResetError(''); }, { enabled: !isResetting });
+  // Escape closes whichever HR dialog is on top (role editor first if both are open);
+  // each dialog's ref focuses the first editable field on open and restores focus on close.
+  const rolesDialogRef = useRef(null);
+  const registerDialogRef = useRef(null);
+  const resetDialogRef = useRef(null);
+  useEscapeToClose(Boolean(editingRolesFor), () => setEditingRolesFor(null), { containerRef: rolesDialogRef });
+  useEscapeToClose(isModalOpen, () => { setIsModalOpen(false); setFormData(createEmptyStaffForm()); }, { containerRef: registerDialogRef });
+  useEscapeToClose(Boolean(resetFor), () => { setResetFor(null); setResetPassword(''); setResetConfirm(''); setResetError(''); }, { enabled: !isResetting, containerRef: resetDialogRef });
 
   const filteredStaff = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase();
@@ -221,7 +225,7 @@ export default function HR() {
       {/* Role Assignment Modal */}
       {editingRolesFor && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-labelledby="hr-roles-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={rolesDialogRef} role="dialog" aria-modal="true" aria-labelledby="hr-roles-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="hr-roles-title" className="font-bold text-lg mb-4 text-slate-900 border-b border-slate-200 pb-2">Edit Roles for {editingRolesFor.fullname}</h3>
             <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-lg border border-slate-300 h-48 overflow-y-auto custom-scrollbar">
               {assignableRoles.map(role => (
@@ -245,7 +249,7 @@ export default function HR() {
       {/* Reset Password Modal — an administrative act, so its text says exactly what it does: the new credential is not shown anywhere, and every live session for the target is revoked. */}
       {resetFor && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-labelledby="hr-reset-title" aria-busy={isResetting} className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={resetDialogRef} role="dialog" aria-modal="true" aria-labelledby="hr-reset-title" aria-busy={isResetting} className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <div className="flex items-center gap-2 mb-4 border-b border-slate-200 pb-2">
               <KeyRound aria-hidden="true" className="h-5 w-5 text-amber-600" />
               <h3 id="hr-reset-title" className="font-bold text-lg text-slate-900">Reset password — {resetFor.fullname}</h3>
@@ -297,12 +301,12 @@ export default function HR() {
       {/* Add Staff Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-labelledby="hr-register-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={registerDialogRef} role="dialog" aria-modal="true" aria-labelledby="hr-register-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="hr-register-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Register New Staff</h3>
             <form onSubmit={handleRegister} className="space-y-4">
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Full Name</label><input type="text" required placeholder="Full Name" onChange={e => setFormData({...formData, fullname: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Username</label><input type="text" required placeholder="Username" onChange={e => setFormData({...formData, username: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
-              <div><label className="text-[10px] font-bold block mb-1 text-slate-900">Email Address</label><input type="email" placeholder="Email Address" onChange={e => setFormData({...formData, email: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div><label htmlFor="pages-hr-1" className="text-[10px] font-bold block mb-1 text-slate-900">Full Name</label><input id="pages-hr-1" type="text" required placeholder="Full Name" onChange={e => setFormData({...formData, fullname: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div><label htmlFor="pages-hr-2" className="text-[10px] font-bold block mb-1 text-slate-900">Username</label><input id="pages-hr-2" type="text" required placeholder="Username" onChange={e => setFormData({...formData, username: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
+              <div><label htmlFor="pages-hr-3" className="text-[10px] font-bold block mb-1 text-slate-900">Email Address</label><input id="pages-hr-3" type="email" placeholder="Email Address" onChange={e => setFormData({...formData, email: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-400" /></div>
               <div>
                 <label htmlFor="hr-new-staff-password" className="text-[10px] font-bold block mb-1 text-slate-900">Password</label>
                 <input

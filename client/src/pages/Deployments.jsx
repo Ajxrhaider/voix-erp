@@ -6,7 +6,7 @@
  * Keep behaviour changes covered by the matching *.test.js file; the README
  * describes how the client, server and shared modules fit together.
  */
-import React, { useState, useContext, useMemo } from 'react';
+import React, { useState, useContext, useMemo, useRef } from 'react';
 import { AppContext } from '../context/AppContext';
 import ModuleLayout from '../components/layout/ModuleLayout';
 import { useEscapeToClose } from '../hooks/useEscapeToClose.js';
@@ -31,8 +31,10 @@ export default function Deployments() {
   const [successMessage, setSuccessMessage] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   // Escape closes the initialise / complete dialogs; a save in flight keeps them open.
-  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isSaving });
-  useEscapeToClose(Boolean(resolvingDeployment), () => setResolvingDeployment(null), { enabled: !isSaving });
+  const createDialogRef = useRef(null);
+  const completeDialogRef = useRef(null);
+  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isSaving, containerRef: createDialogRef });
+  useEscapeToClose(Boolean(resolvingDeployment), () => setResolvingDeployment(null), { enabled: !isSaving, containerRef: completeDialogRef });
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const deploymentRows = Array.isArray(deployments) ? deployments : [];
@@ -232,7 +234,7 @@ export default function Deployments() {
 
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="deployment-create-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={createDialogRef} role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="deployment-create-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="deployment-create-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Initialize Provisioning Deployment</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
@@ -272,7 +274,7 @@ export default function Deployments() {
 
       {resolvingDeployment && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="deployment-complete-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={completeDialogRef} role="dialog" aria-modal="true" aria-busy={isSaving} aria-labelledby="deployment-complete-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="deployment-complete-title" className="font-bold text-lg text-slate-900">Complete deployment</h3>
             {errorMessage && <div role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <p className="mt-1 mb-4 text-sm text-slate-600">{resolvingDeployment.customer_name} · {resolvingDeployment.id}. Completing this deployment activates the customer profile and records the initial payment in its history and the accounting ledger.</p>

@@ -1,4 +1,11 @@
-// datetime-local inputs use the browser timezone; API timestamps use ISO UTC.
+/**
+ * Downtime
+ *
+ * Datetime helpers for full-outage records. datetime-local inputs use browser
+ * time (the operator's wall clock) while the API stores ISO UTC, so every
+ * conversion here is explicit in both directions and rejects unparseable
+ * values instead of emitting NaN dates.
+ */
 export function toLocalDateTimeValue(value) {
   if (!value) return '';
   const parsed = new Date(value);
