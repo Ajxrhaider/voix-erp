@@ -44,6 +44,7 @@ import developerChangelogRoutes from './routes/developerChangelog.js';
 import workspaceRoutes from './routes/workspaces.js';
 import searchRoutes from './routes/search.js';
 import serviceLevelRoutes from './routes/serviceLevels.js';
+import briefRoutes from './routes/brief.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -117,6 +118,8 @@ app.use('/api/fiber-kpi', fiberKpiRoutes);
 app.use('/api/field-ops', fieldOpsRoutes);
 // Service-level clock: due times, breach reporting and compliance rates.
 app.use('/api/sla', serviceLevelRoutes);
+// Executive operating brief: today's numbers plus a watch list, as a PDF.
+app.use('/api/dashboard', briefRoutes);
 app.use('/api/inventory', inventoryRoutes);
 app.use('/api/accounting', accountingRoutes);
 app.use('/api/webhooks/payments', paymentWebhookRoutes);

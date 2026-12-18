@@ -1,0 +1,8 @@
+{
+  "id": "executive-operating-brief",
+  "title": "Executive operating brief — one-page PDF of today's numbers",
+  "kind": "Feature",
+  "mergedAt": null,
+  "summary": "The dashboard's executive snapshot is now printable: an authenticated, role-gated endpoint (/api/dashboard/brief.pdf, GM/Management/HR/Accounting/Sales) renders a branded A4 sheet with the same counts the dashboard shows (open tickets, work orders, installations, requisitions, subscribers, gross revenue, pipeline) plus a watch list of what is waiting on a person. The PDF service is pure — it receives the brief and returns a Buffer, sanitizes every string, and cannot move money or change a status. The dashboard gains a Download brief button that downloads the sheet via the same blob pattern used for invoices, reports the failure in a toast, and is hidden from roles without executive access.",
+  "sequence": 51
+}

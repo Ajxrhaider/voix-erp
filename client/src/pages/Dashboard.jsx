@@ -7,7 +7,7 @@
  * snapshots, so numbers may be stale during refresh; the panels below show
  * per-queue detail with the exact timestamps.
  */
-import React, { useContext } from 'react';
+import React, { useCallback, useContext, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -16,6 +16,7 @@ import {
   CalendarDays,
   ClipboardList,
   FileSignature,
+  FileText,
   Headset,
   PackageSearch,
   Server,
@@ -28,7 +29,9 @@ import { Link } from 'react-router-dom';
 import { AppContext } from '../context/AppContext';
 import RoleWorkspaceBar from '../components/RoleWorkspaceBar.jsx';
 import AttentionPanel from '../components/ServiceLevels/AttentionPanel.jsx';
+import { useFeedback } from '../components/feedback/FeedbackProvider.jsx';
 import { MODULE_NAV_ITEMS, hasModuleAccess } from '../utils/moduleAccess.js';
+import { downloadBlob } from '../utils/downloadBlob.js';
 import { formatMoney } from '../utils/money.js';
 import { buildPendingWork, pendingWorkTotal } from '../utils/pendingWork.js';
 
@@ -97,9 +100,34 @@ export default function Dashboard() {
     requisitions,
     ledger,
     revenueSummary,
+    authFetch,
     hasRole,
     pageGrants
   } = useContext(AppContext);
+  const { notify } = useFeedback();
+  const [briefDownloading, setBriefDownloading] = useState(false);
+
+  // The operating brief is a server-rendered A4 PDF — the same numbers shown in
+  // the executive snapshot, stamped with the company letterhead and the date.
+  const downloadBrief = useCallback(async () => {
+    if (!authFetch || briefDownloading) return;
+    setBriefDownloading(true);
+    try {
+      const response = await authFetch('/api/dashboard/brief.pdf');
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.message || 'The operating brief could not be downloaded.');
+      }
+      const blob = await response.blob();
+      const businessDate = new Date().toISOString().slice(0, 10);
+      downloadBlob(blob, `operating-brief-${businessDate}.pdf`);
+      notify('The operating brief is downloading.', { type: 'success' });
+    } catch (error) {
+      notify(error.message || 'The operating brief could not be downloaded.', { type: 'error' });
+    } finally {
+      setBriefDownloading(false);
+    }
+  }, [authFetch, briefDownloading, notify]);
 
   const kpis = {
     activeSubscribers: customerSummary
@@ -233,7 +261,19 @@ export default function Dashboard() {
               <h2 id="executive-snapshot-title" className="text-base font-extrabold tracking-tight text-slate-950">Executive snapshot</h2>
               <p className="mt-0.5 text-xs text-slate-500">Key numbers from the data available to your role</p>
             </div>
-            <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold text-slate-500">Live workspace data</span>
+            <span className="flex items-center gap-2">
+              <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold text-slate-500">Live workspace data</span>
+              <button
+                type="button"
+                onClick={downloadBrief}
+                disabled={briefDownloading || !authFetch}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-800 transition hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50"
+                aria-label="Download the operating brief as a PDF"
+              >
+                <FileText aria-hidden="true" className="h-3.5 w-3.5 text-slate-600" />
+                {briefDownloading ? 'Preparing…' : 'Download brief'}
+              </button>
+            </span>
           </div>
           <div className="erp-readable-list app-stagger grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard
