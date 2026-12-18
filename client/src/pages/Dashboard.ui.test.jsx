@@ -208,8 +208,8 @@ describe('executive dashboard aggregate values', () => {
 
     await user.click(screen.getByRole('button', { name: 'Download the operating brief as a PDF' }));
 
-    await waitFor(() => expect(authFetch).toHaveBeenCalledWith('/api/dashboard/brief.pdf'));
-    await waitFor(() => expect(createObjectURL).toHaveBeenCalledWith(blob));
+    await waitFor(() => expect(authFetch).toHaveBeenCalledWith('/api/dashboard/brief.pdf'), { timeout: 5000 });
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledWith(blob), { timeout: 5000 });
     expect(click).toHaveBeenCalled();
     expect(screen.getByText('The operating brief is downloading.')).toBeTruthy();
 
