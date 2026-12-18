@@ -188,9 +188,18 @@ describe('executive dashboard aggregate values', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
       downloadedNames.push(this.download);
     });
+    const serverFilename = 'operating-brief-2026-12-18.pdf';
     const authFetch = vi.fn(async (url) => {
       expect(url).toBe('/api/dashboard/brief.pdf');
-      return { ok: true, blob: async () => blob };
+      return {
+        ok: true,
+        blob: async () => blob,
+        headers: {
+          get: (name) => (name.toLowerCase() === 'content-disposition'
+            ? `attachment; filename="${serverFilename}"`
+            : null)
+        }
+      };
     });
 
     const contextValue = {
@@ -224,12 +233,63 @@ describe('executive dashboard aggregate values', () => {
     await waitFor(() => expect(authFetch).toHaveBeenCalledWith('/api/dashboard/brief.pdf'), { timeout: 5000 });
     await waitFor(() => expect(downloadedNames).toHaveLength(1), { timeout: 5000 });
     expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(downloadedNames[0]).toMatch(/^operating-brief-2026-/);
+    // The filename comes from the server's Content-Disposition, not the browser clock.
+    expect(downloadedNames[0]).toBe(serverFilename);
     // Let the deferred revoke timer fire while the stub is still in place, so
     // it never touches the real URL implementation after teardown.
     await new Promise((resolve) => window.setTimeout(resolve, 1100));
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:synthetic-brief');
     expect(screen.getByText('The operating brief is downloading.')).toBeTruthy();
+  });
+
+  it('falls back to a local filename when the response carries no Content-Disposition', async () => {
+    const user = userEvent.setup();
+    const roles = ['GM'];
+    const blob = new Blob(['%PDF-synthetic'], { type: 'application/pdf' });
+    const createObjectURL = vi.fn(() => 'blob:synthetic-brief');
+    const revokeObjectURL = vi.fn();
+    class DownloadUrl extends URL {}
+    DownloadUrl.createObjectURL = createObjectURL;
+    DownloadUrl.revokeObjectURL = revokeObjectURL;
+    vi.stubGlobal('URL', DownloadUrl);
+    const downloadedNames = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+      downloadedNames.push(this.download);
+    });
+    const authFetch = vi.fn(async () => ({ ok: true, blob: async () => blob, headers: { get: () => null } }));
+
+    const contextValue = {
+      user: { fullname: 'Synthetic Executive', roles },
+      customers: [],
+      customerSummary: { active_subscribers: 1 },
+      sales: [],
+      salesSummary: { pipeline_value: 100 },
+      deployments: [],
+      deploymentSummary: { pending_count: 0 },
+      tickets: [],
+      workOrders: [],
+      ledger: [],
+      revenueSummary: { gross_income_kobo: 100000 },
+      authFetch,
+      hasRole: (allowedRoles = []) => allowedRoles.some((role) => roles.includes(role))
+    };
+
+    render(
+      <MemoryRouter>
+        <AppContext.Provider value={contextValue}>
+          <FeedbackProvider>
+            <Dashboard />
+          </FeedbackProvider>
+        </AppContext.Provider>
+      </MemoryRouter>
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Download the operating brief as a PDF' }));
+
+    await waitFor(() => expect(downloadedNames).toHaveLength(1), { timeout: 5000 });
+    expect(downloadedNames[0]).toMatch(/^operating-brief-\d{4}-\d{2}-\d{2}\.pdf$/);
+    await new Promise((resolve) => window.setTimeout(resolve, 1100));
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:synthetic-brief');
   });
 
   it('does not show the brief button to roles without executive access', () => {

@@ -119,8 +119,12 @@ export default function Dashboard() {
         throw new Error(body.message || 'The operating brief could not be downloaded.');
       }
       const blob = await response.blob();
-      const businessDate = new Date().toISOString().slice(0, 10);
-      downloadBlob(blob, `operating-brief-${businessDate}.pdf`);
+      // Use the server-supplied filename (business date, not the browser's
+      // clock) so the download matches the stamp inside the PDF.
+      const disposition = response.headers?.get?.('content-disposition') || '';
+      const filenameMatch = disposition.match(/filename="?([^";]+)"?/);
+      const fallbackDate = new Date().toISOString().slice(0, 10);
+      downloadBlob(blob, filenameMatch ? filenameMatch[1].trim() : `operating-brief-${fallbackDate}.pdf`);
       notify('The operating brief is downloading.', { type: 'success' });
     } catch (error) {
       notify(error.message || 'The operating brief could not be downloaded.', { type: 'error' });

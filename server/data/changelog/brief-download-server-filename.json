@@ -1,0 +1,8 @@
+{
+  "id": "brief-download-server-filename",
+  "title": "Operating brief downloads keep the server-stamped date in the filename",
+  "kind": "Fix",
+  "mergedAt": null,
+  "summary": "The brief-download button previously named the file after the browser's UTC date, which could disagree with the business date stamped inside the PDF. It now reads the server's Content-Disposition filename (operating-brief-<YYYY-MM-DD>.pdf) and falls back to a local filename only when the header is absent. The UI test asserts the server filename and the fallback path separately.",
+  "sequence": 52
+}
