@@ -10,6 +10,12 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 import { MemoryRouter } from 'react-router-dom';
 import { AppContext } from '../context/AppContext.jsx';
 import { FeedbackProvider } from '../components/feedback/FeedbackProvider.jsx';
@@ -172,13 +178,20 @@ describe('executive dashboard aggregate values', () => {
     const user = userEvent.setup();
     const roles = ['GM'];
     const blob = new Blob(['%PDF-synthetic'], { type: 'application/pdf' });
+    const createObjectURL = vi.fn(() => 'blob:synthetic-brief');
+    const revokeObjectURL = vi.fn();
+    class DownloadUrl extends URL {}
+    DownloadUrl.createObjectURL = createObjectURL;
+    DownloadUrl.revokeObjectURL = revokeObjectURL;
+    vi.stubGlobal('URL', DownloadUrl);
+    const downloadedNames = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+      downloadedNames.push(this.download);
+    });
     const authFetch = vi.fn(async (url) => {
       expect(url).toBe('/api/dashboard/brief.pdf');
       return { ok: true, blob: async () => blob };
     });
-    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-brief');
-    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     const contextValue = {
       user: { fullname: 'Synthetic Executive', roles },
@@ -209,13 +222,14 @@ describe('executive dashboard aggregate values', () => {
     await user.click(screen.getByRole('button', { name: 'Download the operating brief as a PDF' }));
 
     await waitFor(() => expect(authFetch).toHaveBeenCalledWith('/api/dashboard/brief.pdf'), { timeout: 5000 });
-    await waitFor(() => expect(createObjectURL).toHaveBeenCalledWith(blob), { timeout: 5000 });
-    expect(click).toHaveBeenCalled();
+    await waitFor(() => expect(downloadedNames).toHaveLength(1), { timeout: 5000 });
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(downloadedNames[0]).toMatch(/^operating-brief-2026-/);
+    // Let the deferred revoke timer fire while the stub is still in place, so
+    // it never touches the real URL implementation after teardown.
+    await new Promise((resolve) => window.setTimeout(resolve, 1100));
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:synthetic-brief');
     expect(screen.getByText('The operating brief is downloading.')).toBeTruthy();
-
-    createObjectURL.mockRestore();
-    revokeObjectURL.mockRestore();
-    click.mockRestore();
   });
 
   it('does not show the brief button to roles without executive access', () => {
