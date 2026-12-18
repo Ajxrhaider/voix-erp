@@ -6,7 +6,7 @@
  * Keep behaviour changes covered by the matching *.test.js file; the README
  * describes how the client, server and shared modules fit together.
  */
-import React, { useState, useContext, useEffect, useMemo } from 'react';
+import React, { useState, useContext, useEffect, useMemo, useRef } from 'react';
 import { AppContext } from '../context/AppContext';
 import { getBusinessIsoDate } from '../utils/billingDates.js';
 import ModuleLayout from '../components/layout/ModuleLayout';
@@ -39,9 +39,12 @@ export default function Fiber() {
   const [splittingTeam, setSplittingTeam] = useState(null);
   // Escape closes the team / split / report dialogs; a report submission in
   // flight keeps its dialog open.
-  useEscapeToClose(Boolean(splittingTeam), () => setSplittingTeam(null));
-  useEscapeToClose(isTeamModal, () => setIsTeamModal(false));
-  useEscapeToClose(isReportModal, () => setIsReportModal(false), { enabled: !isReportSubmitting });
+  const teamDialogRef = useRef(null);
+  const splitDialogRef = useRef(null);
+  const reportDialogRef = useRef(null);
+  useEscapeToClose(Boolean(splittingTeam), () => setSplittingTeam(null), { containerRef: splitDialogRef });
+  useEscapeToClose(isTeamModal, () => setIsTeamModal(false), { containerRef: teamDialogRef });
+  useEscapeToClose(isReportModal, () => setIsReportModal(false), { enabled: !isReportSubmitting, containerRef: reportDialogRef });
   const [fiberReports, setFiberReports] = useState([]);
   const [reportSearch, setReportSearch] = useState('');
   const [reportReviewFilter, setReportReviewFilter] = useState('all');
@@ -424,21 +427,21 @@ export default function Fiber() {
       {/* TEAM CREATION MODAL */}
       {isTeamModal && !splittingTeam && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-labelledby="fiber-team-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar">
+          <div ref={teamDialogRef} role="dialog" aria-modal="true" aria-labelledby="fiber-team-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar">
             <h3 id="fiber-team-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Mobilize Daily Team</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCreateTeam} className="space-y-4">
               <div>
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Team Name</label>
-                <input type="text" required placeholder="Team Name (e.g. Wuse Alpha Team)" onChange={e => setTeamData({...teamData, name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
+                <label htmlFor="pages-fiber-1" className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Team Name</label>
+                <input id="pages-fiber-1" type="text" required placeholder="Team Name (e.g. Wuse Alpha Team)" onChange={e => setTeamData({...teamData, name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
               </div>
               <div>
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Assigned Vehicle</label>
-                <input type="text" required placeholder="Assigned Vehicle" onChange={e => setTeamData({...teamData, assigned_vehicle: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
+                <label htmlFor="pages-fiber-2" className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Assigned Vehicle</label>
+                <input id="pages-fiber-2" type="text" required placeholder="Assigned Vehicle" onChange={e => setTeamData({...teamData, assigned_vehicle: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
               </div>
               <div>
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Team Leader</label>
-                <select required onChange={e => setTeamData({...teamData, leader_id: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
+                <label htmlFor="pages-fiber-3" className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Team Leader</label>
+                <select id="pages-fiber-3" required onChange={e => setTeamData({...teamData, leader_id: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
                   <option value="">Select Appointed Team Leader...</option>
                   {fiberStaff.map(s => <option key={s.id} value={s.id}>{s.fullname}</option>)}
                 </select>
@@ -462,18 +465,18 @@ export default function Fiber() {
       {/* TEAM SPLITTING MODAL */}
       {splittingTeam && (
          <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-         <div role="dialog" aria-modal="true" aria-labelledby="fiber-split-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar">
+         <div ref={splitDialogRef} role="dialog" aria-modal="true" aria-labelledby="fiber-split-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar">
            <h3 id="fiber-split-title" className="font-bold text-lg mb-2 border-b border-slate-200 pb-2 text-slate-900">Split Team: {splittingTeam.name}</h3>
            {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
            <p className="text-[11px] sm:text-xs text-slate-600 mb-4 font-medium">Select members to detach and form a new temporary sub-team.</p>
            <form onSubmit={handleSplitTeam} className="space-y-4">
              <div>
-               <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">New Sub-Team Name</label>
-               <input type="text" required placeholder="New Sub-Team Name" value={teamData.name} onChange={e => setTeamData({...teamData, name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
+               <label htmlFor="pages-fiber-4" className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">New Sub-Team Name</label>
+               <input id="pages-fiber-4" type="text" required placeholder="New Sub-Team Name" value={teamData.name} onChange={e => setTeamData({...teamData, name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
              </div>
              <div>
-               <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Assigned Vehicle</label>
-               <input type="text" required placeholder="Assigned Vehicle / Transport" onChange={e => setTeamData({...teamData, assigned_vehicle: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
+               <label htmlFor="pages-fiber-5" className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Assigned Vehicle</label>
+               <input id="pages-fiber-5" type="text" required placeholder="Assigned Vehicle / Transport" onChange={e => setTeamData({...teamData, assigned_vehicle: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500" />
              </div>
              
              <div>
@@ -487,8 +490,8 @@ export default function Fiber() {
              </div>
              
              <div>
-               <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Sub-Team Leader</label>
-               <select required onChange={e => setTeamData({...teamData, leader_id: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
+               <label htmlFor="pages-fiber-6" className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Sub-Team Leader</label>
+               <select id="pages-fiber-6" required onChange={e => setTeamData({...teamData, leader_id: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold">
                  <option value="">Promote Sub-Team Leader...</option>
                  {teamData.member_ids.map(mId => <option key={mId} value={mId}>{staff.find(s => s.id === mId)?.fullname || mId}</option>)}
                </select>
@@ -506,14 +509,14 @@ export default function Fiber() {
       {/* OFFICIAL FIBER REPORT MODAL */}
       {isReportModal && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-labelledby="fiber-report-modal-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
+          <div ref={reportDialogRef} role="dialog" aria-modal="true" aria-labelledby="fiber-report-modal-title" className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
             <h3 id="fiber-report-modal-title" className="font-bold text-lg sm:text-xl border-b border-slate-200 pb-3 mb-4 sm:mb-5 text-slate-900">Daily Fiber Restoration & Splicing Report</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleSubmitReport} aria-busy={isReportSubmitting} className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
               
               <div className="sm:col-span-2">
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Associated Work Order</label>
-                <select required disabled={isReportSubmitting} value={reportData.work_order_id} onChange={e => {
+                <label htmlFor="pages-fiber-7" className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Associated Work Order</label>
+                <select id="pages-fiber-7" required disabled={isReportSubmitting} value={reportData.work_order_id} onChange={e => {
                   const wo = workOrders.find(w => w.id === e.target.value);
                   setReportData({ ...reportData, work_order_id: e.target.value, ticket_no: wo?.ticket_id || '', leftover_materials: [] });
                   setSelectedLeftoverItem('');
@@ -526,54 +529,54 @@ export default function Fiber() {
               </div>
 
               <div>
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Report Date</label>
-                <input type="date" required disabled={isReportSubmitting} value={reportData.report_date} onChange={e => setReportData({...reportData, report_date: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 disabled:cursor-wait disabled:opacity-60" />
+                <label htmlFor="pages-fiber-8" className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Report Date</label>
+                <input id="pages-fiber-8" type="date" required disabled={isReportSubmitting} value={reportData.report_date} onChange={e => setReportData({...reportData, report_date: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 disabled:cursor-wait disabled:opacity-60" />
               </div>
               <div>
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Team Lead</label>
-                <input type="text" readOnly value={user?.fullname || 'System User'} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-200 text-slate-600 font-bold" />
-              </div>
-              
-              <div>
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Assigned Vehicle/Route</label>
-                <input type="text" required disabled={isReportSubmitting} placeholder="e.g. Route A / Hilux 2" onChange={e => setReportData({...reportData, vehicle_route: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
-              </div>
-              <div>
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Restoration Ticket No.</label>
-                <input type="text" required disabled={isReportSubmitting} placeholder="Ticket No" value={reportData.ticket_no} onChange={e => setReportData({...reportData, ticket_no: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
+                <label htmlFor="pages-fiber-9" className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Team Lead</label>
+                <input id="pages-fiber-9" type="text" readOnly value={user?.fullname || 'System User'} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-200 text-slate-600 font-bold" />
               </div>
               
               <div>
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Time Arrived</label>
-                <input type="text" required disabled={isReportSubmitting} placeholder="e.g. 08:45 AM" onChange={e => setReportData({...reportData, time_arrived: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
+                <label htmlFor="pages-fiber-10" className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Assigned Vehicle/Route</label>
+                <input id="pages-fiber-10" type="text" required disabled={isReportSubmitting} placeholder="e.g. Route A / Hilux 2" onChange={e => setReportData({...reportData, vehicle_route: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
               <div>
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Splicer Responsible</label>
-                <input type="text" required disabled={isReportSubmitting} placeholder="Exact Technician Name" onChange={e => setReportData({...reportData, splicer_name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
+                <label htmlFor="pages-fiber-11" className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Restoration Ticket No.</label>
+                <input id="pages-fiber-11" type="text" required disabled={isReportSubmitting} placeholder="Ticket No" value={reportData.ticket_no} onChange={e => setReportData({...reportData, ticket_no: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 font-bold placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
+              </div>
+              
+              <div>
+                <label htmlFor="pages-fiber-12" className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Time Arrived</label>
+                <input id="pages-fiber-12" type="text" required disabled={isReportSubmitting} placeholder="e.g. 08:45 AM" onChange={e => setReportData({...reportData, time_arrived: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
+              </div>
+              <div>
+                <label htmlFor="pages-fiber-13" className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Splicer Responsible</label>
+                <input id="pages-fiber-13" type="text" required disabled={isReportSubmitting} placeholder="Exact Technician Name" onChange={e => setReportData({...reportData, splicer_name: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Closure Location & GPS / Identifier</label>
-                <input type="text" required disabled={isReportSubmitting} placeholder="e.g. Manhole 12, Wuse Zone 5" onChange={e => setReportData({...reportData, closure_location_gps: e.target.value})} aria-describedby="closure-location-hint" className={`w-full border p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60 ${reportAttempted && !closureCheck.ok ? 'border-rose-400' : 'border-slate-300'}`} />
+                <label htmlFor="pages-fiber-14" className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Closure Location & GPS / Identifier</label>
+                <input id="pages-fiber-14" type="text" required disabled={isReportSubmitting} placeholder="e.g. Manhole 12, Wuse Zone 5" onChange={e => setReportData({...reportData, closure_location_gps: e.target.value})} aria-describedby="closure-location-hint" className={`w-full border p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60 ${reportAttempted && !closureCheck.ok ? 'border-rose-400' : 'border-slate-300'}`} />
                 <p id="closure-location-hint" className={`mt-1 text-[11px] ${reportAttempted && !closureCheck.ok ? 'font-semibold text-rose-700' : 'text-slate-600'}`}>
                   {reportData.closure_location_gps ? closureCheck.message : 'Use a manhole, pole, cabinet or OLT identifier — not only a neighbourhood.'}
                 </p>
               </div>
               <div className="sm:col-span-2">
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Failure Point Description</label>
-                <input type="text" required disabled={isReportSubmitting} placeholder="e.g. Total fiber cut / High loss on Core 4" onChange={e => setReportData({...reportData, failure_point_desc: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
+                <label htmlFor="pages-fiber-15" className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Failure Point Description</label>
+                <input id="pages-fiber-15" type="text" required disabled={isReportSubmitting} placeholder="e.g. Total fiber cut / High loss on Core 4" onChange={e => setReportData({...reportData, failure_point_desc: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
               <div className="sm:col-span-2">
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Manipulations & Changes Made</label>
-                <textarea required disabled={isReportSubmitting} placeholder="e.g. Spliced cores 1-12; replaced damaged tray..." onChange={e => setReportData({...reportData, manipulations_made: e.target.value})} aria-describedby="manipulations-hint" className={`w-full border p-2.5 rounded-lg text-sm bg-white text-slate-900 h-20 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60 ${reportAttempted && !manipulationCheck.ok ? 'border-rose-400' : 'border-slate-300'}`} />
+                <label htmlFor="pages-fiber-16" className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Manipulations & Changes Made</label>
+                <textarea id="pages-fiber-16" required disabled={isReportSubmitting} placeholder="e.g. Spliced cores 1-12; replaced damaged tray..." onChange={e => setReportData({...reportData, manipulations_made: e.target.value})} aria-describedby="manipulations-hint" className={`w-full border p-2.5 rounded-lg text-sm bg-white text-slate-900 h-20 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60 ${reportAttempted && !manipulationCheck.ok ? 'border-rose-400' : 'border-slate-300'}`} />
                 <p id="manipulations-hint" className={`mt-1 text-[11px] ${reportAttempted && !manipulationCheck.ok ? 'font-semibold text-rose-700' : 'text-slate-600'}`}>
                   {reportData.manipulations_made ? manipulationCheck.message : 'Exact work only: which cores, hardware or closures changed. “Fixed cable” is rejected.'}
                 </p>
               </div>
 
               <div>
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Route Segment</label>
-                <input type="text" required disabled={isReportSubmitting} placeholder="e.g. Node A to Wuse Hub" onChange={e => setReportData({...reportData, route_segment: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
+                <label htmlFor="pages-fiber-17" className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">Route Segment</label>
+                <input id="pages-fiber-17" type="text" required disabled={isReportSubmitting} placeholder="e.g. Node A to Wuse Hub" onChange={e => setReportData({...reportData, route_segment: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-slate-50 text-slate-900 placeholder-slate-500 disabled:cursor-wait disabled:opacity-60" />
               </div>
               <div>
                 <label className="text-[10px] sm:text-xs font-bold text-slate-900 mb-1 block">OTDR Distance to Cut</label>

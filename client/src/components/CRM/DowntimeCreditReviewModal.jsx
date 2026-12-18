@@ -6,7 +6,7 @@
  * Keep behaviour changes covered by the matching *.test.js file; the README
  * describes how the client, server and shared modules fit together.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useEscapeToClose } from '../../hooks/useEscapeToClose.js';
 import { CalendarClock, CheckCircle2, Clock3, LoaderCircle, X } from 'lucide-react';
 import { formatDowntimeDate, formatDowntimeDateTime, formatDowntimeDuration } from '../../utils/downtime.js';
@@ -24,8 +24,10 @@ export default function DowntimeCreditReviewModal({ ticket, authFetch, onClose, 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [refreshWarning, setRefreshWarning] = useState('');
-  // Escape dismisses the review only when it is not mid-apply.
-  useEscapeToClose(true, onClose, { enabled: !saving });
+  const dialogRef = useRef(null);
+  // Escape dismisses the review only when it is not mid-apply; the ref focuses
+  // the first editable control on open and restores focus on close.
+  useEscapeToClose(true, onClose, { enabled: !saving, containerRef: dialogRef });
 
   useEffect(() => {
     let cancelled = false;
@@ -67,7 +69,7 @@ export default function DowntimeCreditReviewModal({ ticket, authFetch, onClose, 
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/65 p-2 sm:p-4" onMouseDown={(event) => event.target === event.currentTarget && !saving && onClose()}>
-      <section role="dialog" aria-modal="true" aria-labelledby="downtime-review-title" className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="downtime-review-title" className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         <header className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-6">
           <div>
             <h2 id="downtime-review-title" className="flex items-center gap-2 text-base font-black text-slate-900"><CalendarClock className="h-5 w-5 text-violet-700" /> Review outage due-date credits</h2>

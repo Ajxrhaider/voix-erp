@@ -1,4 +1,12 @@
-// Prefix formula-like text when exporting so spreadsheet apps treat it as data.
+/**
+ * CSV export
+ *
+ * Turns a set of rows into a spreadsheet-safe CSV. Values that look like
+ * formulas (=, +, -, @) are prefixed so spreadsheet apps render them as data,
+ * not as computed expressions — a stray '=' in a customer name must never
+ * become a formula. Circular structures degrade to '[Circular]' instead of
+ * throwing, and unreadable cells degrade to '[unavailable]'.
+ */
 const FORMULA_PREFIX = /^[\s\uFEFF]*[=+\-@]/u;
 
 function valueForColumn(row, column) {

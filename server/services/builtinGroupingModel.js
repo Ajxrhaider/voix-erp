@@ -1,6 +1,11 @@
-// A small, deterministic example-based model, not a language model. It is built
-// from the current assignments in memory on each request; no weights or data
-// are downloaded or persisted. It deliberately abstains on disagreement.
+/**
+ * Built-in grouping model
+ *
+ * A small, deterministic, example-based model — not a language model. It is
+ * built from the current assignments in memory on each request; no weights or
+ * data are downloaded or persisted. It abstains on disagreement (returning
+ * null) rather than guessing a group the assignment does not support.
+ */
 function customerPrefix(value) {
   const match = String(value || '').trim().match(/^(VN-[^-]+-[^-]+-(?:OLT|RB|SW)\d+)-[^-]+/i);
   return match ? match[1].toUpperCase() : '';

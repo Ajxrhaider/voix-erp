@@ -1,9 +1,12 @@
-// Month-by-month income/expense trend built from the accounting ledger.
-//
-// Month buckets use the stored ledger entry date (YYYY-MM-DD) so the report
-// matches what accounting staff see in the Income Day Book. The range always
-// ends on the requested month, so a quiet month is never silently dropped:
-// each month in the window is returned once, even when it has no transactions.
+/**
+ * Finance trends
+ *
+ * Month-by-month income/expense trend built from the accounting ledger. Month
+ * buckets use the stored ledger entry date (YYYY-MM-DD) so the report matches
+ * what accounting staff see in the Income Day Book. The window always ends on
+ * the requested month, so a quiet month is never silently dropped: each month
+ * in the range is returned once, even when it has no transactions.
+ */
 const MAX_TREND_MONTHS = 24;
 const MIN_TREND_MONTHS = 3;
 

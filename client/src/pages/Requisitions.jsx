@@ -44,7 +44,8 @@ export default function Requisitions() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
   // Escape closes the request dialog unless a submission is in flight.
-  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isSubmittingRequest });
+  const requestDialogRef = useRef(null);
+  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isSubmittingRequest, containerRef: requestDialogRef });
   const createRequestPendingRef = useRef(false);
   const createOutcomeUnknownRef = useRef(false);
   const [createOutcomeUnknown, setCreateOutcomeUnknown] = useState(false);
@@ -437,7 +438,7 @@ export default function Requisitions() {
 
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <div role="dialog" aria-modal="true" aria-labelledby="requisition-dialog-title" aria-busy={isSubmittingRequest} className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <div ref={requestDialogRef} role="dialog" aria-modal="true" aria-labelledby="requisition-dialog-title" aria-busy={isSubmittingRequest} className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="requisition-dialog-title" className="font-bold text-lg mb-4 border-b border-slate-200 pb-2 text-slate-900">Submit Requisition</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <form onSubmit={handleCreate} aria-busy={isSubmittingRequest}>
@@ -450,8 +451,8 @@ export default function Requisitions() {
                 </select>
               </div>
               <div>
-                <label className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Purpose / Justification</label>
-                <textarea required value={formData.purpose} placeholder="Detailed justification..." onChange={e => setFormData({...formData, purpose: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 placeholder:text-slate-500 h-20" />
+                <label htmlFor="pages-requisitions-2" className="text-[10px] sm:text-xs font-bold text-slate-900 block mb-1">Purpose / Justification</label>
+                <textarea id="pages-requisitions-2" required value={formData.purpose} placeholder="Detailed justification..." onChange={e => setFormData({...formData, purpose: e.target.value})} className="w-full border border-slate-300 p-2.5 rounded-lg text-sm bg-white text-slate-900 placeholder:text-slate-500 h-20" />
               </div>
               {formData.type === 'Cash' ? (
                 <div>

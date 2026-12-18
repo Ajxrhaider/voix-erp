@@ -6,7 +6,7 @@
  * Keep behaviour changes covered by the matching *.test.js file; the README
  * describes how the client, server and shared modules fit together.
  */
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { useEscapeToClose } from '../../hooks/useEscapeToClose.js';
 import { formatDowntimeDateTime, formatDowntimeDuration } from '../../utils/downtime.js';
 import { formatMoney as formatMoneyUtil } from '../../utils/money.js';
@@ -92,8 +92,11 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
   const [reminderConsentSource, setReminderConsentSource] = React.useState('');
   const [reminderPreferenceError, setReminderPreferenceError] = React.useState('');
   const [reminderPreferenceMessage, setReminderPreferenceMessage] = React.useState('');
-  // Escape closes the profile sheet unless an identity action is in flight.
-  useEscapeToClose(true, onClose, { enabled: !identitySaving && !identityVerifying });
+  const dialogRef = useRef(null);
+  // Escape closes the profile sheet unless an identity action is in flight;
+  // the ref focuses the first editable control on open and restores focus on
+  // close.
+  useEscapeToClose(true, onClose, { enabled: !identitySaving && !identityVerifying, containerRef: dialogRef });
   const canManageIdentity = Boolean(hasRole?.(['Customer Service', 'HR', 'Admin', 'Management', 'GM', 'Dev']));
   const canManagePaymentReminders = Boolean(hasRole?.(['Customer Service', 'Accounting', 'Admin', 'Management', 'GM', 'Dev']));
   const canViewReceipts = Boolean(hasRole?.(['Accounting', 'Customer Service', 'Admin', 'Management', 'GM', 'Dev']));
@@ -329,7 +332,7 @@ export default function CustomerProfileModal({ customer, profileData, loading, p
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section role="dialog" aria-modal="true" aria-labelledby="customer-profile-title" className="max-h-[94vh] w-full max-w-6xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+      <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="customer-profile-title" className="max-h-[94vh] w-full max-w-6xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
         <div className="sticky top-0 z-10 flex flex-col gap-3 border-b border-slate-200 bg-white/95 px-4 py-4 backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-voix-50 text-voix-700">

@@ -1,4 +1,11 @@
-// Billing and operational records share a business day independent of server timezone.
+/**
+ * Business date
+ *
+ * Billing and operational records share a business day independent of the
+ * server timezone (Africa/Lagos). All date math goes through this helper so a
+ * server hosting anywhere else still records the same calendar day as the
+ * office.
+ */
 const BUSINESS_TIME_ZONE = 'Africa/Lagos';
 
 export function getBusinessDateIso(date = new Date()) {

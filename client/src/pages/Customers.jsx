@@ -124,9 +124,15 @@ export default function Customers() {
   // Escape closes the customer form, payment sheet and group dialog one at a
   // time (newest on top). Saves in flight keep their dialog open; the legacy
   // import confirmation keeps its own listener because it also traps Tab.
-  useEscapeToClose(isGroupModalOpen, () => setIsGroupModalOpen(false));
-  useEscapeToClose(isPaymentModalOpen, () => setIsPaymentModalOpen(false), { enabled: !isPaymentSaving });
-  useEscapeToClose(isCustomerModalOpen, () => cancelCustomerModal(), { enabled: !isCustomerSaving });
+  const paymentDialogRef = useRef(null);
+  const customerDialogRef = useRef(null);
+  const groupDialogRef = useRef(null);
+  // Escape closes the newest modal; saves in flight keep theirs open. Passing a
+  // containerRef focuses the first field inside each dialog on open and returns
+  // focus to the opener when the dialog closes.
+  useEscapeToClose(isGroupModalOpen, () => setIsGroupModalOpen(false), { containerRef: groupDialogRef });
+  useEscapeToClose(isPaymentModalOpen, () => setIsPaymentModalOpen(false), { enabled: !isPaymentSaving, containerRef: paymentDialogRef });
+  useEscapeToClose(isCustomerModalOpen, () => cancelCustomerModal(), { enabled: !isCustomerSaving, containerRef: customerDialogRef });
   const [pendingImportFiles, setPendingImportFiles] = useState([]);
   const [importAcknowledged, setImportAcknowledged] = useState(false);
   const [customerForm, setCustomerForm] = useState(blankCustomer);
@@ -1083,7 +1089,7 @@ export default function Customers() {
 
       {isPaymentModalOpen && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4" onMouseDown={(event) => event.target === event.currentTarget && !isPaymentSaving && setIsPaymentModalOpen(false)}>
-          <section role="dialog" aria-modal="true" aria-labelledby="payment-modal-title" className="max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
+          <section ref={paymentDialogRef} role="dialog" aria-modal="true" aria-labelledby="payment-modal-title" className="max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
             <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h2 id="payment-modal-title" className="flex items-center gap-2 text-lg font-black text-slate-900"><CreditCard className="h-5 w-5 text-emerald-700" /> Record subscription payment</h2>
@@ -1227,7 +1233,7 @@ export default function Customers() {
 
       {isCustomerModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-2 sm:p-4" onMouseDown={(event) => event.target === event.currentTarget && !isCustomerSaving && cancelCustomerModal()}>
-          <section role="dialog" aria-modal="true" aria-labelledby="customer-create-title" aria-busy={isCustomerSaving} className="max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
+          <section ref={customerDialogRef} role="dialog" aria-modal="true" aria-labelledby="customer-create-title" aria-busy={isCustomerSaving} className="max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
             <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h2 id="customer-create-title" className="text-lg font-black text-slate-900">Create customer profile</h2>
@@ -1283,7 +1289,7 @@ export default function Customers() {
 
       {isGroupModalOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4" onMouseDown={(event) => event.target === event.currentTarget && setIsGroupModalOpen(false)}>
-          <section role="dialog" aria-modal="true" aria-labelledby="customer-groups-title" className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
+          <section ref={groupDialogRef} role="dialog" aria-modal="true" aria-labelledby="customer-groups-title" className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
             <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h2 id="customer-groups-title" className="text-lg font-black text-slate-900">Network location groups</h2>

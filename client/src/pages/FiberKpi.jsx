@@ -131,7 +131,8 @@ export default function FiberKpi() {
   const [isSaving, setIsSaving] = useState(false);
   const [draft, setDraft] = useState(() => blankDraft());
   // Escape closes the scorecard dialog unless a score is being saved.
-  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isSaving });
+  const kpiDialogRef = useRef(null);
+  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isSaving, containerRef: kpiDialogRef });
   const requestGeneration = useRef(0);
 
   /** Technicians that can be scored: active staff with a field-facing role. */
@@ -453,7 +454,7 @@ export default function FiberKpi() {
 
       {isModalOpen && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4">
-          <section role="dialog" aria-modal="true" aria-labelledby="kpi-dialog-title" aria-busy={isSaving} className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
+          <section ref={kpiDialogRef} role="dialog" aria-modal="true" aria-labelledby="kpi-dialog-title" aria-busy={isSaving} className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
               <div>
                 <h2 id="kpi-dialog-title" className="text-lg font-black text-slate-900">Daily KPI scorecard</h2>

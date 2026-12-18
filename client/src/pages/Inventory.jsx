@@ -41,8 +41,10 @@ export default function Inventory() {
   const [issuingRequisitionIds, setIssuingRequisitionIds] = useState(() => new Set());
   // Escape closes the count and procurement dialogs unless a save is in flight
   // or an outcome is unknown and needs the operator's explicit acknowledgement.
-  useEscapeToClose(Boolean(adjustingItem), () => { setAdjustingItem(null); setErrorMessage(''); }, { enabled: !isAdjusting && !adjustmentUnknown });
-  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isAddingItem && !procurementUnknown });
+  const adjustDialogRef = useRef(null);
+  const procurementDialogRef = useRef(null);
+  useEscapeToClose(Boolean(adjustingItem), () => { setAdjustingItem(null); setErrorMessage(''); }, { enabled: !isAdjusting && !adjustmentUnknown, containerRef: adjustDialogRef });
+  useEscapeToClose(isModalOpen, () => setIsModalOpen(false), { enabled: !isAddingItem && !procurementUnknown, containerRef: procurementDialogRef });
   const [formData, setFormData] = useState(blankInventoryForm);
   const [errorMessage, setErrorMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -324,7 +326,7 @@ export default function Inventory() {
 
       {adjustingItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4">
-          <div role="dialog" aria-modal="true" aria-busy={isAdjusting} aria-labelledby="inventory-count-title" className="max-h-[90vh] w-[95%] max-w-md overflow-y-auto rounded-xl bg-white p-4 shadow-2xl sm:p-6">
+          <div ref={adjustDialogRef} role="dialog" aria-modal="true" aria-busy={isAdjusting} aria-labelledby="inventory-count-title" className="max-h-[90vh] w-[95%] max-w-md overflow-y-auto rounded-xl bg-white p-4 shadow-2xl sm:p-6">
             <h3 id="inventory-count-title" className="mb-1 border-b border-slate-200 pb-2 text-lg font-bold text-slate-950">Reconcile stock count</h3>
             <p className="mb-4 text-sm text-slate-600">{adjustingItem.item_name} · system quantity: <strong>{adjustingItem.qty}</strong></p>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
@@ -350,7 +352,7 @@ export default function Inventory() {
 
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 z-50">
-          <section role="dialog" aria-modal="true" aria-labelledby="inventory-procurement-title" aria-busy={isAddingItem} className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
+          <section ref={procurementDialogRef} role="dialog" aria-modal="true" aria-labelledby="inventory-procurement-title" aria-busy={isAddingItem} className="bg-white rounded-xl p-4 sm:p-6 w-[95%] sm:w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl">
             <h3 id="inventory-procurement-title" className="font-bold text-lg mb-2 text-slate-900 border-b border-slate-200 pb-2">Procure New Stock</h3>
             {errorMessage && <div role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{errorMessage}</div>}
             <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[11px] font-bold leading-tight text-amber-900 sm:text-xs">The total procurement value will be posted automatically to the Accounting Expense Ledger.</p>

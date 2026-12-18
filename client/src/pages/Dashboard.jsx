@@ -1,4 +1,12 @@
-// Dashboard metrics are aggregate snapshots and may be unavailable during refresh.
+/**
+ * Dashboard
+ *
+ * Landing screen for the authenticated shell: an at-a-glance slice of the work
+ * queues (tickets, work orders, cash/income, deployments, inventory) plus the
+ * per-role workspace bar and the service-level attention panel. Reads aggregate
+ * snapshots, so numbers may be stale during refresh; the panels below show
+ * per-queue detail with the exact timestamps.
+ */
 import React, { useContext } from 'react';
 import {
   Activity,

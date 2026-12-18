@@ -1,5 +1,12 @@
-// This endpoint is deliberately fixed to loopback: customer data must not be
-// sent to an arbitrary URL or a cloud provider by configuration or model output.
+/**
+ * Grouping assistant
+ *
+ * Local-only grouping helper. The endpoint is deliberately fixed to loopback
+ * (http://127.0.0.1:11434): customer data must not be sent to an arbitrary URL
+ * or a cloud provider by configuration or model output. Only runs when
+ * GROUPING_AI_ENABLED=true with an allowlisted model, and proposals are
+ * validated before anything is returned.
+ */
 const OLLAMA_URL = 'http://127.0.0.1:11434/api/generate';
 export const GROUPING_BATCH_LIMIT = 20;
 
